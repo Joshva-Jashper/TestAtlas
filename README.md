@@ -52,4 +52,4 @@ See [Phase 1 scope and acceptance criteria](docs/phase-1-scope.md), [runner thre
 
 ## Important boundary
 
-A run reports what TestAtlas discovered and tested, plus items blocked or left uncovered. It does not claim complete coverage of every possible behavior. Repository code is untrusted and must execute only in a constrained disposable environment.
+A run reports what TestAtlas discovered and tested, plus items blocked or left uncovered. It does not claim complete coverage of every possible behavior. Repository code is untrusted and must execute only in a constrained disposable environment .
