@@ -10,7 +10,7 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.domain.setup import SetupSnapshot
@@ -18,6 +18,8 @@ from testatlas.domain.setup import SetupSnapshot
 GITHUB_API_BASE_URL = "https://api.github.com"
 MAX_METADATA_BYTES = 256 * 1024
 MAX_DIRECTORY_BYTES = 2 * 1024 * 1024
+MAX_TREE_BYTES = 2 * 1024 * 1024
+MAX_TREE_ENTRIES = 5000
 MAX_FILE_BYTES = 64 * 1024
 MAX_CONTENT_RESPONSE_BYTES = 128 * 1024
 _SHA_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -62,6 +64,54 @@ class GitHubRootEntry(BaseModel):
     size: int = Field(default=0, ge=0)
 
 
+class GitHubTreeEntry(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    path: str = Field(min_length=1, max_length=1024)
+    mode: Literal["040000", "100644", "100755", "120000", "160000"]
+    type: Literal["blob", "tree", "commit"]
+    size: int | None = Field(default=None, ge=0)
+
+    @field_validator("path")
+    @classmethod
+    def validate_path(cls, value: str) -> str:
+        parts = value.split("/")
+        if (
+            value.startswith("/")
+            or "\\" in value
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)
+            or any(part in {"", ".", ".."} for part in parts)
+        ):
+            raise ValueError("GitHub tree paths must be normalized relative POSIX paths.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_mode_for_type(self) -> GitHubTreeEntry:
+        allowed_modes = {
+            "blob": {"100644", "100755", "120000"},
+            "tree": {"040000"},
+            "commit": {"160000"},
+        }
+        if self.mode not in allowed_modes[self.type]:
+            raise ValueError("GitHub tree entry mode does not match its type.")
+        return self
+
+
+class GitHubTree(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    sha: str = Field(pattern=_SHA_PATTERN.pattern)
+    tree: tuple[GitHubTreeEntry, ...] = Field(max_length=MAX_TREE_ENTRIES)
+    truncated: bool = False
+
+    @model_validator(mode="after")
+    def validate_unique_paths(self) -> GitHubTree:
+        paths = [entry.path for entry in self.tree]
+        if len(paths) != len(set(paths)):
+            raise ValueError("GitHub tree paths must be unique.")
+        return self
+
+
 class GitHubMetadataError(Exception):
     """Base error for failures retrieving repository metadata or setup files."""
 
@@ -99,7 +149,7 @@ class GitHubMetadataClient:
         default_branch: str,
     ) -> SetupSnapshot:
         """Resolve a branch to a commit and read only bounded root setup files."""
-        commit_sha = await self._resolve_commit(repository, default_branch)
+        commit_sha = await self.resolve_commit(repository, default_branch)
         owner, name = self._repository_path(repository)
         root_payload = await self._get_json(
             f"/repos/{owner}/{name}/contents",
@@ -167,7 +217,7 @@ class GitHubMetadataClient:
             warnings=tuple(warnings),
         )
 
-    async def _resolve_commit(self, repository: GitHubRepositoryRef, branch: str) -> str:
+    async def resolve_commit(self, repository: GitHubRepositoryRef, branch: str) -> str:
         owner, name = self._repository_path(repository)
         payload = await self._get_json(
             f"/repos/{owner}/{name}/commits",
@@ -183,6 +233,37 @@ class GitHubMetadataClient:
         if not _SHA_PATTERN.fullmatch(commit.sha):
             raise GitHubUpstreamUnavailable("GitHub returned an invalid commit identifier.")
         return commit.sha.lower()
+
+    async def list_commit_files(
+        self,
+        repository: GitHubRepositoryRef,
+        commit_sha: str,
+    ) -> tuple[str, ...]:
+        """List bounded regular file paths from one exact commit; never fetch file contents."""
+        if not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+            raise ValueError("Tree inspection requires a full lowercase commit SHA.")
+        owner, name = self._repository_path(repository)
+        payload = await self._get_json(
+            f"/repos/{owner}/{name}/git/trees/{commit_sha}",
+            params={"recursive": 1},
+            max_bytes=MAX_TREE_BYTES,
+        )
+        try:
+            tree = GitHubTree.model_validate(payload)
+        except (ValueError, TypeError) as exc:
+            raise GitHubUpstreamUnavailable(
+                "GitHub returned an invalid repository file tree."
+            ) from exc
+        if tree.truncated:
+            raise GitHubUpstreamUnavailable(
+                "Repository file tree exceeded discovery limits; "
+                "no partial module map was returned."
+            )
+        return tuple(
+            entry.path
+            for entry in tree.tree
+            if entry.type == "blob" and entry.mode in {"100644", "100755"}
+        )
 
     async def _read_root_file(
         self,

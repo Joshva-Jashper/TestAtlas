@@ -30,8 +30,10 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 ## 4. Module map, AI planning, and execution
 
-- [ ] The system identifies routes/pages, important UI components, API endpoints, existing tests, and supported deterministic services, with a source path/URL and discovery confidence for each item.
-- [ ] PydanticAI produces validated candidate test cases containing module link, goal, setup assumptions, steps, assertions, rationale, and confidence.
+- [x] A bounded recursive GitHub file-tree listing pinned to a full commit SHA classifies conventional page, component, API, service, and existing-test paths. Each emitted item has path-only evidence, confidence, and a source URL pinned to that commit; inventories over 2 MiB, over 5,000 entries, invalid, or truncated fail rather than return a partial map. Discovery fetches no source blobs and executes no repository code.
+- [ ] Source-aware discovery identifies complete routes/pages, important UI components, API endpoints, existing tests, and supported deterministic services, with a source path/URL and discovery confidence for each item. The current path-only map is a conservative first step, not a complete inventory.
+- [x] Immutable candidate-test schemas bound case count and field sizes, require a discovered module reference, tie batches to repository and commit identity, and require evidence whenever expected behavior is labeled documented. Natural-language steps are proposals, not executable instructions.
+- [ ] PydanticAI produces candidate test cases containing module link, goal, setup assumptions, steps, assertions, rationale, and confidence using the validated schema; no model call or test generation is implemented yet.
 - [ ] Unclear expected behavior is labeled as an assumption or inconclusive; it is not reported as a confirmed product bug.
 - [ ] pytest and Playwright for Python execute generated/approved tests deterministically and provide structured pass/fail/skip/block results.
 - [ ] Tests and results are stored in a portable form users can review, rerun, and export.
@@ -39,6 +41,7 @@ Status follows repository evidence, not intention. Complete items only when the 
 ## 5. Dashboard, evidence, and fixes
 
 - [ ] The dashboard shows discovered, tested, passed, failed, not-tested, blocked, and inconclusive modules with explicit definitions and gap reasons.
+- [x] The dashboard includes a per-module test-count graph: show generated/executed totals, break executed tests down by outcome when available, label exact counts, distinguish zero-test/not-yet-run modules, and let users open the module's test list. Executed counts include passed, failed, skipped, and inconclusive tests; blocked and not-run tests are separate. The accessible graph, exact-count table, drill-down, and empty state are implemented; the default data source remains empty until run-result persistence is built.
 - [ ] A failure links to the exact test, assertion/error, screenshot, trace, relevant console output, network failure, duration, and commit.
 - [ ] AI failure explanations separate likely app defects from setup errors, test defects, flakiness, and unavailable dependencies, and cite the supporting evidence.
 - [ ] Suggested code changes remain advisory until the user explicitly enables a reviewed branch/pull-request workflow.
@@ -65,6 +68,10 @@ Status follows repository evidence, not intention. Complete items only when the 
 - [x] Safe repository-intake slice: typed FastAPI app, strict GitHub URL parser, fixed-origin public metadata client, and `POST /api/v1/repositories/inspect`; no clone or code execution.
 - [x] Commit-pinned bounded setup inspection and deterministic Node/npm/Vite inference; the live public Sauce fixture returned a ready static plan at the recorded SHA in [fixture evidence](docs/fixture-setup-evidence.md).
 - [x] Backend-neutral sandbox contract and threat model: strict initial-profile argv, immutable commit, bounded policy/result schemas, and a fail-closed placeholder; no Docker executor is configured.
-- [x] Verification: 65 unit/API/contract tests pass, Ruff and locked dependency checks pass, and total coverage is 97.15% against the 95% CI gate.
-- [ ] Remaining foundation: private-repository authorization, persistence, run lifecycle/queue, and an independently reviewed isolated execution backend.
+- [x] Server-rendered module test-count graph at `/dashboard`, backed by a typed, injectable result-source contract; the default is an honest no-results state until persistence and execution results exist.
+- [x] Immutable run lifecycle domain model validates commit-pinned run identity, legal monotonic state transitions, cancellation, terminal states, timestamps, and bounded reason codes; it does not persist or execute runs.
+- [x] Verification before module discovery: 80 unit/API/contract tests passed, Ruff and locked dependency checks passed, and total coverage was 97.64% against the 95% CI gate. No target repository code was executed.
+- [x] Module-discovery slice: 90 total tests pass; formatting and Ruff checks pass; total coverage is 97.01% against the 95% gate. Focused discovery tests cover classification, commit-pinned/encoded URLs, invalid paths, request bounds, entry-cap enforcement, truncation failure, and absence of blob fetches. No target repository code was executed.
+- [x] Candidate-test contract slice: immutable bounded Pydantic schemas bind natural-language proposals to a discovered module and commit; documented expected behavior requires evidence. Full verification: 96 tests pass, Ruff format/lint clean, 97.16% total coverage against the 95% gate, and `git diff --check` clean. No AI model was called and no target repository code was executed.
+- [ ] Remaining foundation: private-repository authorization, durable run persistence, queue/coordinator, and an independently reviewed isolated execution backend.
 - [ ] Fixture preflight: deferred until an isolated runner is available; no repository-defined scripts have been run in the API process or this sandbox.

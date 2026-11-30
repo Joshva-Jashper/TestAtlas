@@ -3,6 +3,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Request, status
 
 from testatlas.api.schemas import RepositoryInspectRequest, RepositoryInspectResponse
+from testatlas.domain.modules import RepositoryModuleMap, discover_repository_modules
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.services.github_metadata import (
     GitHubMetadataClient,
@@ -75,3 +76,40 @@ async def inspect_repository(
         setup_plan=setup_plan,
         next_step=next_step,
     )
+
+
+@router.post("/discover", response_model=RepositoryModuleMap)
+async def discover_repository(
+    payload: RepositoryInspectRequest,
+    request: Request,
+) -> RepositoryModuleMap:
+    try:
+        repository = parse_github_repository_url(payload.repository_url)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    client: GitHubMetadataClient = request.app.state.github_metadata_client
+    try:
+        async with asyncio.timeout(request.app.state.github_total_timeout_seconds):
+            metadata = await client.inspect(repository)
+            commit_sha = await client.resolve_commit(repository, metadata.default_branch)
+            paths = await client.list_commit_files(repository, commit_sha)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Repository module discovery exceeded the time limit; try again later.",
+        ) from exc
+    except RepositoryUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except GitHubRateLimited as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except GitHubUpstreamUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    return discover_repository_modules(repository, commit_sha, paths)

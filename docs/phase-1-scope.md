@@ -25,7 +25,7 @@ The system will infer those values from repository metadata and validate them th
 6. Start the app using a detected command; wait for a health check and capture startup logs. Do not assume localhost:3000 or any one framework convention.
 7. Discover modules and generate candidate tests with explicit assumptions and source/evidence links.
 8. Execute tests using pytest and Playwright for Python (initial UI path), then save reports, screenshots, traces, console messages, and network errors.
-9. Show module coverage, passes, failures, blocked items, and evidence in the dashboard.
+9. Show module coverage, passes, failures, blocked items, and evidence in the dashboard. Include a per-module test-count graph with exact numeric labels; show generated and executed totals, break executed tests down by outcome when available, and distinguish modules with zero tests from modules not yet run. Executed totals include passed, failed, skipped, and inconclusive tests; blocked and not-run tests are counted separately. Allow drill-down to each module's test list. The graph supplements, rather than replaces, accessible text/counts and detailed results.
 10. Offer the same generated test bundle for download and local execution.
 
 ## Selected public fixture

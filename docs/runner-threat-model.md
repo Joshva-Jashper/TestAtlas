@@ -23,6 +23,8 @@ The current development environment has no Docker CLI or daemon. This phase ther
 
 These checks validate a data contract only. A Pydantic object cannot enforce kernel isolation, network policy, credential removal, quota enforcement, image provenance, or cleanup. A passing contract test is not evidence that a Docker backend is safe.
 
+`src/testatlas/domain/run.py` adds a pure, immutable lifecycle model for commit-pinned runs. It validates monotonic timestamps and legal transitions through queued, preparing, running, collecting, cancellation-requested, and terminal states; failure, blocked, and timeout states require bounded reason codes rather than raw error text. This model is not connected to persistence, a queue, or a coordinator, and it does not enforce backend cancellation, deadlines, retries, quotas, or cleanup.
+
 ## Backend requirements before enabling execution
 
 - **Immutable source and image identity:** fetch and verify the full commit SHA immediately before execution; reject mismatch rather than re-resolving a branch. Use approved OCI images by immutable digest and platform/architecture. Verify provenance and update images through a reviewed process. Treat repository Dockerfiles and compose files as evidence only; never build or run them as trusted platform configuration.
