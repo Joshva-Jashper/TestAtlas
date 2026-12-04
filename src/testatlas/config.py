@@ -1,7 +1,9 @@
+from __future__ import annotations
+
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +21,35 @@ class Settings(BaseSettings):
     github_total_timeout_seconds: float = Field(default=30.0, gt=0, le=90)
     planning_total_timeout_seconds: float = Field(default=60.0, gt=0, le=180)
     github_user_agent: str = "TestAtlas/0.1.0"
+    ai_provider: Literal["openai"] | None = None
+    ai_model: str | None = Field(default=None, min_length=1, max_length=100)
+    openai_api_key: SecretStr | None = Field(default=None, repr=False)
+
+    @field_validator("ai_model")
+    @classmethod
+    def strip_ai_model(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("AI model name cannot be blank.")
+        return value.strip() if value is not None else None
+
+    @field_validator("openai_api_key")
+    @classmethod
+    def reject_blank_openai_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("OpenAI API key cannot be blank.")
+        return value
+
+    @model_validator(mode="after")
+    def require_complete_ai_configuration(self) -> Settings:
+        configured = (self.ai_provider, self.ai_model, self.openai_api_key)
+        if any(value is not None for value in configured) and any(
+            value is None for value in configured
+        ):
+            raise ValueError(
+                "AI configuration requires TESTATLAS_AI_PROVIDER, TESTATLAS_AI_MODEL, "
+                "and TESTATLAS_OPENAI_API_KEY together."
+            )
+        return self
 
 
 @lru_cache(maxsize=1)

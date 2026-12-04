@@ -8,6 +8,10 @@ from fastapi import FastAPI
 from pydantic_ai import Agent
 
 from testatlas.ai.planning import CandidateTestSet
+from testatlas.ai.provider_config import (
+    build_configured_candidate_test_agent,
+    close_configured_candidate_test_agent,
+)
 from testatlas.api.repositories import router as repositories_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
@@ -40,10 +44,18 @@ def create_app(
         app.state.github_http_client = http_client
         app.state.github_metadata_client = GitHubMetadataClient(http_client)
         app.state.github_total_timeout_seconds = app_settings.github_total_timeout_seconds
+        managed_agent = None
         try:
+            if candidate_test_agent is None:
+                managed_agent = build_configured_candidate_test_agent(app_settings)
+                app.state.candidate_test_agent = managed_agent
             yield
         finally:
-            await http_client.aclose()
+            try:
+                if managed_agent is not None:
+                    await close_configured_candidate_test_agent(managed_agent)
+            finally:
+                await http_client.aclose()
 
     app = FastAPI(
         title=app_settings.app_name,
