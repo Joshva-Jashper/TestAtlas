@@ -5,9 +5,12 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
+from pydantic_ai import Agent
 
+from testatlas.ai.planning import CandidateTestSet
 from testatlas.api.repositories import router as repositories_router
 from testatlas.config import Settings, get_settings
+from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.services.github_metadata import GitHubMetadataClient, build_github_http_client
 from testatlas.web.dashboard import (
     DashboardModuleSource,
@@ -23,6 +26,7 @@ def create_app(
     settings: Settings | None = None,
     github_transport: httpx.AsyncBaseTransport | None = None,
     dashboard_module_source: DashboardModuleSource | None = None,
+    candidate_test_agent: Agent[RepositoryModuleMap, CandidateTestSet] | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
 
@@ -48,6 +52,8 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.dashboard_module_source = dashboard_module_source or EmptyDashboardModuleSource()
+    app.state.candidate_test_agent = candidate_test_agent
+    app.state.planning_total_timeout_seconds = app_settings.planning_total_timeout_seconds
     app.include_router(repositories_router)
     app.include_router(dashboard_router)
 
