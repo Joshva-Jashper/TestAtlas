@@ -51,6 +51,7 @@ def evidence_tar(plan, *, failed=False, extra=None, reports=None):
                 "actual_http_status": 500 if failed and i == 0 else 200,
                 "error_code": "assertion_failed" if failed and i == 0 else None,
                 "duration_ms": 12,
+                "body_visible": test.kind == "ui" and not (failed and i == 0),
             }
         ).encode()
     if extra:

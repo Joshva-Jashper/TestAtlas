@@ -14,6 +14,7 @@ class TestOutcome(BaseModel):
     test_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     status: Literal["passed", "failed", "skipped"]
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
+    body_visible: bool | None = None
     error_code: Literal["assertion_failed", "browser_or_request_error", "runner_error"] | None = (
         None
     )

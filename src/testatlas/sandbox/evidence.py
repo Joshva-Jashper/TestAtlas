@@ -30,6 +30,7 @@ class _Reports(BaseModel):
 class _Observation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
+    body_visible: bool | None = None
     error_code: str | None = None
     duration_ms: int = Field(ge=0, le=1800000)
 
@@ -100,7 +101,9 @@ def validate_evidence(
                 else _Observation(duration_ms=0, error_code="runner_error")
             )
             if report.status == "passed" and (
-                observed.actual_http_status != 200 or observed.error_code is not None
+                observed.actual_http_status != 200
+                or observed.error_code is not None
+                or (expected[report.test_id].kind == "ui" and observed.body_visible is not True)
             ):
                 raise EvidenceRejected("result_observation_mismatch")
             outcomes.append(
@@ -109,6 +112,7 @@ def validate_evidence(
                     status=report.status,
                     actual_http_status=observed.actual_http_status,
                     error_code=observed.error_code,
+                    body_visible=observed.body_visible,
                     duration_ms=observed.duration_ms,
                 )
             )

@@ -75,6 +75,9 @@ def test_dashboard_uses_actual_outcomes_and_downloads_scoped_integrity_checked_e
         assert "assertion_failed" in page.text
         assert "Failed: 1" in page.text
         assert artifact.relative_path in page.text
+        listing = client.get("/dashboard/runs", auth=AUTH).text
+        assert "smoke tests — failed" in listing
+        assert "No test executions have occurred" not in listing
         path = (
             f"/api/v1/runs/{run_id}/executions/{attempt.attempt_id}/artifacts/"
             f"{artifact.artifact_id}"

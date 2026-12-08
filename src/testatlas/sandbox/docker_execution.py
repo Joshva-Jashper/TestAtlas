@@ -40,6 +40,11 @@ class DockerExecutionBackend:
     ) -> ExecutionBundle:
         from testatlas.sandbox.docker_setup import DockerProfiles, SetupFailure
 
+        if (
+            request.commit_sha != plan.inventory.commit_sha
+            or request.repository != plan.inventory.repository
+        ):
+            raise SetupFailure("suite_identity_mismatch")
         # Reuse profile validation, without changing the app's execution request or policy.
         security = request.security.model_copy(
             update={

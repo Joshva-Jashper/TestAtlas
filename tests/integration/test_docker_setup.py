@@ -37,6 +37,7 @@ class FixtureCLI(DockerCLI):
                 args[:2],
                 result.code,
                 result.stderr.decode(errors="replace")[:4000],
+                result.stdout.decode(errors="replace")[-8000:],
             )
         return result
 

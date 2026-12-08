@@ -133,16 +133,20 @@ def _page(html: str) -> HTMLResponse:
 @router.get("/dashboard/runs", response_class=HTMLResponse, include_in_schema=False)
 async def runs_page(request: Request) -> HTMLResponse:
     plans = await asyncio.to_thread(_store(request).list_recent)
+    executions = await asyncio.gather(
+        *(asyncio.to_thread(_store(request).latest_execution, plan.run_id) for plan in plans)
+    )
     rows = "".join(
         f'<li><a href="/dashboard/runs/{plan.run_id}">'
         f"{escape(plan.inventory.repository)}</a> — {plan.created_at.isoformat()} "
-        f"— {len(plan.tests)} smoke tests — not run</li>"
-        for plan in plans
+        f"— {len(plan.tests)} smoke tests — "
+        f"{execution.status if execution else 'not run'}</li>"
+        for plan, execution in zip(plans, executions, strict=True)
     )
     return _page(
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         "<title>TestAtlas runs</title><h1>Saved run plans</h1>"
-        f"<ul>{rows}</ul><p>No test executions have occurred.</p></html>"
+        f"<ul>{rows}</ul><p>Open a run to review verified outcomes and evidence.</p></html>"
     )
 
 
@@ -174,7 +178,11 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                     )
                 )
     blockers = "".join(f"<li>{escape(value)}</li>" for value in plan.setup.blockers)
-    limitations = "".join(f"<li>{escape(value)}</li>" for value in plan.limitations)
+    limitations = "".join(
+        f"<li>{escape(value)}</li>"
+        for value in plan.limitations
+        if value != "No application was started and no test was executed."
+    )
     preflight = await asyncio.to_thread(_store(request).latest_preflight, run_id)
     preflight_html = "<p>Application preflight: not requested.</p>"
     if preflight is not None:
@@ -184,7 +192,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             f"<p>Reason: {preflight.reason_code or 'none'}. "
             f"Cleanup confirmed: {str(preflight.cleanup_confirmed).lower()}.</p>"
             f"<ol>{events}</ol><p>A ready preflight means temporary readiness was observed; "
-            "its container has been removed. Smoke tests have not been executed.</p>"
+            "its container has been removed. Preflight itself does not execute smoke tests.</p>"
         )
     execution_html = "<p>No verified test execution results yet.</p>"
     if execution is not None:
@@ -200,6 +208,8 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 f"<details><summary>{escape(test.title)} — {outcome.status}</summary>"
                 f"<p>Expected (assumption): {escape(test.expectation)}. "
                 f"Actual HTTP status: {outcome.actual_http_status or 'unavailable'}. "
+                "Visible body: "
+                f"{outcome.body_visible if outcome.body_visible is not None else 'unavailable'}. "
                 f"Error: {outcome.error_code or 'none'}. Duration: {outcome.duration_ms} ms.</p>"
                 "<p>An assertion failure is an observed result, "
                 "not a confirmed root cause.</p></details>"
@@ -212,10 +222,15 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 f"({artifact.size_bytes} bytes)</li>"
             )
         execution_html += "</ul><p>Artifacts can contain sensitive application data.</p>"
+    execution_label = (
+        (execution.status if execution.outcomes else "no verified results")
+        if execution
+        else "not run"
+    )
     details = (
         f'<section class="panel"><h2>{escape(plan.inventory.repository)}</h2>'
         f"<p>Commit: {plan.inventory.commit_sha} · Execution: "
-        f"{execution.status if execution and execution.outcomes else 'not run'}</p>"
+        f"{execution_label}</p>"
         f"<p>Setup: {plan.setup.status}. Discovered modules: {len(plan.inventory.modules)}. "
         "Only concrete page/API routes receive smoke tests; other modules remain uncovered.</p>"
         f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}{execution_html}"

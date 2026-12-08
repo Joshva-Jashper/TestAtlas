@@ -78,7 +78,8 @@ def test_smoke(case):
     evidence = Path(os.environ.get("TESTATLAS_EVIDENCE_DIR", "evidence")) / case["test_id"]
     evidence.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    observed = {"actual_http_status": None, "error_code": None, "duration_ms": 0}
+    observed = {"actual_http_status": None, "error_code": None,
+                "duration_ms": 0, "body_visible": None}
     target = base.rstrip("/") + case["path"]
     try:
         with sync_playwright() as pw:
@@ -105,7 +106,9 @@ def test_smoke(case):
                         "Expected HTTP 200; actual " + str(observed["actual_http_status"])
                         + "; expectation basis: assumption"
                     )
+                    observed["body_visible"] = False
                     expect(page.locator("body")).to_be_visible(timeout=5000)
+                    observed["body_visible"] = True
                 finally:
                     try:
                         page.screenshot(path=str(evidence / "page.png"), timeout=5000)
@@ -153,7 +156,7 @@ Use a disposable environment. Install requirements.txt, then run:
 This bundle does not clone, install, build, start, or isolate your application.
 UI screenshots/traces and JUnit XML are saved under evidence/. Artifacts can contain sensitive
 application data; review them before sharing. API response bodies and credentials are not saved.
-Results are local files; dashboard upload/execution is a later milestone.
+Results from this export stay local. Hosted execution uses the separate dedicated worker.
 """,
         )
     return output.getvalue()
