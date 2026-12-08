@@ -26,11 +26,13 @@ The default API stays disabled for execution. Live fixture validation and the in
 gates must pass before enabling untrusted workloads. Uncached npm dependencies remain unsupported;
 a controlled package proxy and external orphan reconciliation are not yet implemented.
 
-## 3. Execution and evidence
+## 3. Execution and evidence — experimental implementation
 
-Run UI/API suites in isolated workers, persist per-test outcomes and bounded evidence, and connect
-those results to graphs. Validate result identity and artifact boundaries. Add queued jobs,
-reconciliation, and worker failure handling. No process fallback on the API host.
+Implemented a separate offline pytest/Playwright runner, per-test outcomes, bounded private SQLite
+evidence, authenticated downloads, real-result dashboard graphs, cancellation, and shared worker
+exclusion. See [the execution worker guide](execution-worker.md). Hosted smoke suites are limited
+to 25 tests. Distributed queueing, orphan reconciliation, retention/quotas, and full production
+security validation remain outstanding. No process fallback runs tests on the API host.
 
 ## 4. Behavior analysis and product completion
 

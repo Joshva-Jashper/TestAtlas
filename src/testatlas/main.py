@@ -16,6 +16,7 @@ from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
+from testatlas.services.execution import ExecutionService
 from testatlas.services.github_metadata import GitHubMetadataClient, build_github_http_client
 from testatlas.services.preflight import PreflightService, SetupBackend, WorkerPolicy
 from testatlas.services.run_store import RunPlanStore
@@ -36,6 +37,7 @@ def create_app(
     candidate_test_agent: Agent[RepositoryModuleMap, CandidateTestSet] | None = None,
     preflight_backend: SetupBackend | None = None,
     preflight_policy: WorkerPolicy | None = None,
+    execution_backend=None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
 
@@ -55,6 +57,9 @@ def create_app(
             app.state.preflight_service = PreflightService(
                 app.state.run_plan_store, backend=preflight_backend, policy=preflight_policy
             )
+            app.state.execution_service = ExecutionService(
+                app.state.run_plan_store, backend=execution_backend, policy=preflight_policy
+            )
         managed_agent = None
         try:
             if candidate_test_agent is None:
@@ -68,6 +73,7 @@ def create_app(
             finally:
                 if app_settings.run_access_token is not None:
                     await app.state.preflight_service.close()
+                    await app.state.execution_service.close()
                 await http_client.aclose()
 
     app = FastAPI(

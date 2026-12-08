@@ -47,7 +47,7 @@ class PreflightService:
         self.source = source or GitHubSource()
         self.tasks: dict[UUID, asyncio.Task] = {}
         self.lock = asyncio.Lock()
-        self.store.initialize_preflights()
+        self.store.initialize_executions()
 
     async def start(self, plan: SavedRunPlan) -> PreflightAttempt:
         async with self.lock:
@@ -66,7 +66,12 @@ class PreflightService:
                 events=(PreflightEvent(phase="queued"),),
             )
             try:
-                await asyncio.to_thread(self.store.save_preflight, attempt)
+                await asyncio.to_thread(self.store.claim_worker, attempt.attempt_id)
+                try:
+                    await asyncio.to_thread(self.store.save_preflight, attempt)
+                except Exception:
+                    await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
+                    raise
             except sqlite3.IntegrityError as exc:
                 raise PreflightBusy("Another worker owns an active preflight.") from exc
             task = asyncio.create_task(self._run(plan, attempt))
@@ -122,6 +127,10 @@ class PreflightService:
         except Exception:
             # Do not persist credentials, raw daemon output, tracebacks, or repository logs.
             await save(status="failed", reason_code="worker_error", cleanup_confirmed=False)
+
+        finally:
+            if attempt.cleanup_confirmed:
+                await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
 
     async def cancel(self, run_id: UUID) -> bool:
         task = self.tasks.get(run_id)

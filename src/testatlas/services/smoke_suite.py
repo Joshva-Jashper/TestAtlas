@@ -55,11 +55,12 @@ def build_run_plan(
 
 _TEST_SOURCE = """import json
 import os
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import Error, expect, sync_playwright
 
 PLAN = json.loads(Path(__file__).with_name("plan.json").read_text())
 CASES = PLAN["tests"]
@@ -74,39 +75,58 @@ def test_smoke(case):
             and parsed.path in {"", "/"} and not parsed.query and not parsed.fragment), (
         "Set TESTATLAS_TARGET_URL to the origin of your authorized test application"
     )
+    evidence = Path(os.environ.get("TESTATLAS_EVIDENCE_DIR", "evidence")) / case["test_id"]
+    evidence.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    observed = {"actual_http_status": None, "error_code": None,
+                "duration_ms": 0, "body_visible": None}
     target = base.rstrip("/") + case["path"]
-    with sync_playwright() as pw:
-        if case["kind"] == "api":
-            context = pw.request.new_context(timeout=15000, ignore_https_errors=False)
-            try:
-                response = context.get(target, max_redirects=0)
-                assert response.status == 200, (
-                    f"Expected HTTP 200; actual HTTP {response.status}; "
-                    "expectation basis: assumption"
-                )
-            finally:
-                context.dispose()
-        else:
-            browser = pw.chromium.launch()
-            context = browser.new_context()
-            context.tracing.start(screenshots=True, snapshots=True, sources=False)
-            evidence = Path("evidence") / case["test_id"]
-            evidence.mkdir(parents=True, exist_ok=True)
-            page = context.new_page()
-            try:
-                response = page.goto(target, timeout=15000, wait_until="domcontentloaded")
-                assert response is not None and response.status == 200, (
-                    "Expected HTTP 200; actual "
-                    + str(response.status if response else "no response")
-                    + "; expectation basis: assumption"
-                )
-                expect(page.locator("body")).to_be_visible()
-            finally:
+    try:
+        with sync_playwright() as pw:
+            if case["kind"] == "api":
+                context = pw.request.new_context(timeout=15000, ignore_https_errors=False)
                 try:
-                    page.screenshot(path=str(evidence / "page.png"), timeout=5000)
+                    response = context.get(target, max_redirects=0)
+                    observed["actual_http_status"] = response.status
+                    assert response.status == 200, (
+                        f"Expected HTTP 200; actual HTTP {response.status}; "
+                        "expectation basis: assumption"
+                    )
                 finally:
-                    context.tracing.stop(path=str(evidence / "trace.zip"))
-                    browser.close()
+                    context.dispose()
+            else:
+                browser = pw.chromium.launch(chromium_sandbox=True)
+                context = browser.new_context()
+                context.tracing.start(screenshots=True, snapshots=True, sources=False)
+                page = context.new_page()
+                try:
+                    response = page.goto(target, timeout=15000, wait_until="domcontentloaded")
+                    observed["actual_http_status"] = response.status if response else None
+                    assert response is not None and response.status == 200, (
+                        "Expected HTTP 200; actual " + str(observed["actual_http_status"])
+                        + "; expectation basis: assumption"
+                    )
+                    observed["body_visible"] = False
+                    expect(page.locator("body")).to_be_visible(timeout=5000)
+                    observed["body_visible"] = True
+                finally:
+                    try:
+                        page.screenshot(path=str(evidence / "page.png"), timeout=5000)
+                    except Error:
+                        pass
+                    try:
+                        context.tracing.stop(path=str(evidence / "trace.zip"))
+                    finally:
+                        browser.close()
+    except AssertionError:
+        observed["error_code"] = "assertion_failed"
+        raise
+    except Exception:
+        observed["error_code"] = "browser_or_request_error"
+        raise
+    finally:
+        observed["duration_ms"] = min(int((time.monotonic() - started) * 1000), 1800000)
+        (evidence / "observation.json").write_text(json.dumps(observed))
 """
 
 
@@ -136,7 +156,7 @@ Use a disposable environment. Install requirements.txt, then run:
 This bundle does not clone, install, build, start, or isolate your application.
 UI screenshots/traces and JUnit XML are saved under evidence/. Artifacts can contain sensitive
 application data; review them before sharing. API response bodies and credentials are not saved.
-Results are local files; dashboard upload/execution is a later milestone.
+Results from this export stay local. Hosted execution uses the separate dedicated worker.
 """,
         )
     return output.getvalue()

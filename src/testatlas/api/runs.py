@@ -12,6 +12,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from testatlas.api.schemas import RepositoryInspectRequest
 from testatlas.domain.dashboard import DashboardTestCase, ModuleTestSummary, TestStatus
+from testatlas.domain.execution import ExecutionAttempt
 from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.preflight import PreflightAttempt
 from testatlas.domain.repository import parse_github_repository_url
@@ -132,28 +133,38 @@ def _page(html: str) -> HTMLResponse:
 @router.get("/dashboard/runs", response_class=HTMLResponse, include_in_schema=False)
 async def runs_page(request: Request) -> HTMLResponse:
     plans = await asyncio.to_thread(_store(request).list_recent)
+    executions = await asyncio.gather(
+        *(asyncio.to_thread(_store(request).latest_execution, plan.run_id) for plan in plans)
+    )
     rows = "".join(
         f'<li><a href="/dashboard/runs/{plan.run_id}">'
         f"{escape(plan.inventory.repository)}</a> — {plan.created_at.isoformat()} "
-        f"— {len(plan.tests)} smoke tests — not run</li>"
-        for plan in plans
+        f"— {len(plan.tests)} smoke tests — "
+        f"{execution.status if execution else 'not run'}</li>"
+        for plan, execution in zip(plans, executions, strict=True)
     )
     return _page(
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         "<title>TestAtlas runs</title><h1>Saved run plans</h1>"
-        f"<ul>{rows}</ul><p>No test executions have occurred.</p></html>"
+        f"<ul>{rows}</ul><p>Open a run to review verified outcomes and evidence.</p></html>"
     )
 
 
 @router.get("/dashboard/runs/{run_id}", response_class=HTMLResponse, include_in_schema=False)
 async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     plan = await _get(request, run_id)
+    execution = await asyncio.to_thread(_store(request).latest_execution, run_id)
+    outcomes = {outcome.test_id: outcome for outcome in execution.outcomes} if execution else {}
     summaries = []
     for module in plan.inventory.modules:
         for kind in ("ui", "api"):
             tests = tuple(
                 DashboardTestCase(
-                    test_id=test.test_id, title=test.title, status=TestStatus(test.status)
+                    test_id=test.test_id,
+                    title=test.title,
+                    status=TestStatus(
+                        outcomes[test.test_id].status if test.test_id in outcomes else test.status
+                    ),
                 )
                 for test in plan.tests
                 if test.module_id == module.module_id and test.kind == kind
@@ -167,7 +178,11 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                     )
                 )
     blockers = "".join(f"<li>{escape(value)}</li>" for value in plan.setup.blockers)
-    limitations = "".join(f"<li>{escape(value)}</li>" for value in plan.limitations)
+    limitations = "".join(
+        f"<li>{escape(value)}</li>"
+        for value in plan.limitations
+        if value != "No application was started and no test was executed."
+    )
     preflight = await asyncio.to_thread(_store(request).latest_preflight, run_id)
     preflight_html = "<p>Application preflight: not requested.</p>"
     if preflight is not None:
@@ -177,14 +192,48 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             f"<p>Reason: {preflight.reason_code or 'none'}. "
             f"Cleanup confirmed: {str(preflight.cleanup_confirmed).lower()}.</p>"
             f"<ol>{events}</ol><p>A ready preflight means temporary readiness was observed; "
-            "its container has been removed. Smoke tests have not been executed.</p>"
+            "its container has been removed. Preflight itself does not execute smoke tests.</p>"
         )
+    execution_html = "<p>No verified test execution results yet.</p>"
+    if execution is not None:
+        execution_html = (
+            f"<h3>Test execution: {execution.status}</h3>"
+            f"<p>Reason: {execution.reason_code or 'none'}. "
+            f"Cleanup confirmed: {str(execution.cleanup_confirmed).lower()}.</p>"
+        )
+        definitions = {test.test_id: test for test in plan.tests}
+        for outcome in execution.outcomes:
+            test = definitions[outcome.test_id]
+            execution_html += (
+                f"<details><summary>{escape(test.title)} — {outcome.status}</summary>"
+                f"<p>Expected (assumption): {escape(test.expectation)}. "
+                f"Actual HTTP status: {outcome.actual_http_status or 'unavailable'}. "
+                "Visible body: "
+                f"{outcome.body_visible if outcome.body_visible is not None else 'unavailable'}. "
+                f"Error: {outcome.error_code or 'none'}. Duration: {outcome.duration_ms} ms.</p>"
+                "<p>An assertion failure is an observed result, "
+                "not a confirmed root cause.</p></details>"
+            )
+        execution_html += "<ul>"
+        for artifact in execution.artifacts:
+            execution_html += (
+                f'<li><a href="/api/v1/runs/{run_id}/executions/{execution.attempt_id}/artifacts/'
+                f'{artifact.artifact_id}">{escape(artifact.relative_path)}</a> '
+                f"({artifact.size_bytes} bytes)</li>"
+            )
+        execution_html += "</ul><p>Artifacts can contain sensitive application data.</p>"
+    execution_label = (
+        (execution.status if execution.outcomes else "no verified results")
+        if execution
+        else "not run"
+    )
     details = (
         f'<section class="panel"><h2>{escape(plan.inventory.repository)}</h2>'
-        f"<p>Commit: {plan.inventory.commit_sha} · Execution: not run</p>"
+        f"<p>Commit: {plan.inventory.commit_sha} · Execution: "
+        f"{execution_label}</p>"
         f"<p>Setup: {plan.setup.status}. Discovered modules: {len(plan.inventory.modules)}. "
         "Only concrete page/API routes receive smoke tests; other modules remain uncovered.</p>"
-        f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}"
+        f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}{execution_html}"
         f'<a href="/api/v1/runs/{plan.run_id}/bundle">Download executable smoke tests</a>'
         ' · <a href="/dashboard/runs">All runs</a></section>'
     )
@@ -216,3 +265,61 @@ async def cancel_preflight(run_id: UUID, request: Request) -> dict[str, bool]:
     if not cancelled:
         raise HTTPException(409, "No active preflight exists on this worker.")
     return {"cancelled": True}
+
+
+@router.post("/api/v1/runs/{run_id}/executions", response_model=ExecutionAttempt, status_code=202)
+async def start_execution(run_id: UUID, request: Request) -> ExecutionAttempt:
+    plan = await _get(request, run_id)
+    try:
+        return await request.app.state.execution_service.start(plan)
+    except PreflightBusy as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/api/v1/runs/{run_id}/executions/latest", response_model=ExecutionAttempt)
+async def latest_execution(run_id: UUID, request: Request) -> ExecutionAttempt:
+    await _get(request, run_id)
+    attempt = await asyncio.to_thread(_store(request).latest_execution, run_id)
+    if attempt is None:
+        raise HTTPException(404, "No execution has been requested.")
+    return attempt
+
+
+@router.post("/api/v1/runs/{run_id}/executions/cancel")
+async def cancel_execution(run_id: UUID, request: Request) -> dict[str, bool]:
+    await _get(request, run_id)
+    if not await request.app.state.execution_service.cancel(run_id):
+        raise HTTPException(409, "No active execution exists on this worker.")
+    return {"cancelled": True}
+
+
+@router.get("/api/v1/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}")
+async def download_artifact(
+    run_id: UUID, attempt_id: UUID, artifact_id: str, request: Request
+) -> Response:
+    attempt = await asyncio.to_thread(_store(request).get_execution, run_id, attempt_id)
+    artifact = (
+        next((item for item in attempt.artifacts if item.artifact_id == artifact_id), None)
+        if attempt
+        else None
+    )
+    if artifact is None:
+        raise HTTPException(404, "Artifact not found.")
+    content = await asyncio.to_thread(_store(request).read_artifact, attempt_id, artifact_id)
+    if content is None:
+        raise HTTPException(404, "Artifact not found.")
+    from hashlib import sha256
+
+    if len(content) != artifact.size_bytes or sha256(content).hexdigest() != artifact.sha256:
+        raise HTTPException(502, "Stored artifact failed integrity validation.")
+    filename = artifact.relative_path.replace("/", "-")
+    return Response(
+        content,
+        media_type=artifact.media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )

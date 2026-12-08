@@ -1,0 +1,161 @@
+"""Validate untrusted runner output without extracting files on the host."""
+
+import io
+import re
+import tarfile
+from dataclasses import dataclass
+from hashlib import sha256
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from testatlas.domain.execution import StoredArtifact, TestOutcome
+from testatlas.domain.run_plan import SavedRunPlan
+
+
+class EvidenceRejected(ValueError):
+    pass
+
+
+class _Report(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    test_id: str
+    status: str
+
+
+class _Reports(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tests: tuple[_Report, ...] = Field(max_length=25)
+
+
+class _Observation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actual_http_status: int | None = Field(default=None, ge=100, le=599)
+    body_visible: bool | None = None
+    error_code: str | None = None
+    duration_ms: int = Field(ge=0, le=1800000)
+
+
+@dataclass(frozen=True)
+class ExecutionBundle:
+    outcomes: tuple[TestOutcome, ...]
+    artifacts: tuple[tuple[StoredArtifact, bytes], ...]
+
+
+def validate_evidence(
+    data: bytes,
+    plan: SavedRunPlan,
+    exit_code: int,
+    budget: int,
+) -> ExecutionBundle:
+    expected = {case.test_id: case for case in plan.tests}
+    files: dict[str, bytes] = {}
+    total = 0
+    try:
+        if len(data) > budget + 128 * 1024:
+            raise EvidenceRejected("evidence_size_limit")
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+            for entry in archive:
+                path = entry.name.removeprefix("./")
+                if entry.isdir() and path in {".", "", *expected}:
+                    continue
+                allowed = (
+                    path in {"results.json", "junit.xml"}
+                    or re.fullmatch(r"[0-9a-f]{24}/(?:observation.json|page.png|trace.zip)", path)
+                    and path.split("/")[0] in expected
+                )
+                if not entry.isfile() or not allowed or path in files:
+                    raise EvidenceRejected("evidence_path_invalid")
+                total += entry.size
+                if (
+                    entry.size < 1
+                    or entry.size > 5 * 1024**2
+                    or total > budget
+                    or len(files) >= 100
+                ):
+                    raise EvidenceRejected("evidence_size_limit")
+                stream = archive.extractfile(entry)
+                body = stream.read(5 * 1024**2 + 1)
+                if len(body) != entry.size:
+                    raise EvidenceRejected("evidence_size_invalid")
+                if path.endswith(".png") and not body.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise EvidenceRejected("evidence_media_invalid")
+                if path.endswith(".zip") and not body.startswith(b"PK\x03\x04"):
+                    raise EvidenceRejected("evidence_media_invalid")
+                files[path] = body
+        reports = _Reports.model_validate_json(files["results.json"])
+        ids = [test.test_id for test in reports.tests]
+        if set(ids) != set(expected) or len(ids) != len(set(ids)):
+            raise EvidenceRejected("result_identity_mismatch")
+        if exit_code not in {0, 1} or (exit_code == 1) != any(
+            t.status == "failed" for t in reports.tests
+        ):
+            raise EvidenceRejected("result_exit_mismatch")
+        outcomes = []
+        for report in reports.tests:
+            observation = files.get(f"{report.test_id}/observation.json")
+            if report.status == "passed" and observation is None:
+                raise EvidenceRejected("result_observation_missing")
+            observed = (
+                _Observation.model_validate_json(observation)
+                if observation
+                else _Observation(duration_ms=0, error_code="runner_error")
+            )
+            if report.status == "passed" and (
+                observed.actual_http_status != 200
+                or observed.error_code is not None
+                or (expected[report.test_id].kind == "ui" and observed.body_visible is not True)
+            ):
+                raise EvidenceRejected("result_observation_mismatch")
+            outcomes.append(
+                TestOutcome(
+                    test_id=report.test_id,
+                    status=report.status,
+                    actual_http_status=observed.actual_http_status,
+                    error_code=observed.error_code,
+                    body_visible=observed.body_visible,
+                    duration_ms=observed.duration_ms,
+                )
+            )
+        artifacts = []
+        for path, content in sorted(files.items()):
+            media = {
+                "json": "application/json",
+                "xml": "application/xml",
+                "png": "image/png",
+                "zip": "application/zip",
+            }[path.rsplit(".", 1)[1]]
+            metadata = StoredArtifact(
+                artifact_id=sha256(path.encode()).hexdigest()[:32],
+                relative_path=path,
+                media_type=media,
+                sha256=sha256(content).hexdigest(),
+                size_bytes=len(content),
+            )
+            artifacts.append((metadata, content))
+        return ExecutionBundle(tuple(outcomes), tuple(artifacts))
+    except (ValueError, KeyError, OSError, tarfile.TarError, EOFError) as exc:
+        if isinstance(exc, EvidenceRejected):
+            raise
+        raise EvidenceRejected("evidence_invalid") from exc
+
+
+def revalidate_bundle(bundle: ExecutionBundle, plan: SavedRunPlan, budget: int) -> ExecutionBundle:
+    """Coordinator-side validation prevents an adapter from supplying unchecked metadata."""
+    if len(bundle.artifacts) > 100 or sum(len(body) for _, body in bundle.artifacts) > budget:
+        raise EvidenceRejected("evidence_size_limit")
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode="w") as archive:
+        for metadata, content in bundle.artifacts:
+            if (
+                len(content) != metadata.size_bytes
+                or sha256(content).hexdigest() != metadata.sha256
+            ):
+                raise EvidenceRejected("evidence_integrity_mismatch")
+            entry = tarfile.TarInfo(metadata.relative_path)
+            entry.size = len(content)
+            archive.addfile(entry, io.BytesIO(content))
+    exit_code = 1 if any(test.status == "failed" for test in bundle.outcomes) else 0
+    checked = validate_evidence(output.getvalue(), plan, exit_code, budget)
+    if checked != bundle:
+        raise EvidenceRejected("result_metadata_mismatch")
+    return checked
