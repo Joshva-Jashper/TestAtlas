@@ -31,16 +31,19 @@ def mixed_plan():
     return build_run_plan(base.run_id, inventory, base.setup)
 
 
-def evidence_tar(plan, *, failed=False, extra=None, reports=None):
+def evidence_tar(plan, *, failed=False, extra=None, reports=None, attempt_id=None):
     entries = {
         "results.json": json.dumps(
             {
+                "run_id": str(plan.run_id),
+                "attempt_id": str(attempt_id or plan.run_id),
+                "commit_sha": plan.inventory.commit_sha,
                 "tests": reports
                 if reports is not None
                 else [
                     {"test_id": test.test_id, "status": "failed" if failed and i == 0 else "passed"}
                     for i, test in enumerate(plan.tests)
-                ]
+                ],
             }
         ).encode(),
         "junit.xml": b"<testsuites/>",
@@ -72,8 +75,14 @@ def pack(entries):
     return output.getvalue()
 
 
-def bundle_for(plan, failed=False):
-    return validate_evidence(evidence_tar(plan, failed=failed), plan, int(failed), 20 * 1024**2)
+def bundle_for(plan, failed=False, attempt_id=None):
+    return validate_evidence(
+        evidence_tar(plan, failed=failed, attempt_id=attempt_id),
+        plan,
+        int(failed),
+        20 * 1024**2,
+        attempt_id,
+    )
 
 
 def test_evidence_binds_results_to_exact_test_ids_and_http_observations():
@@ -178,7 +187,7 @@ class FixtureExecution:
             if self.error:
                 raise self.error
             await phase("collecting")
-            return bundle_for(plan, self.failed)
+            return bundle_for(plan, self.failed, request.run_id)
         finally:
             self.cleaned = True
 
@@ -296,7 +305,7 @@ async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_networ
 
             if args[0] == "exec" and "tar" in args and "-c" in args:
                 self.calls.append((args, kw))
-                return CommandResult(0, evidence_tar(plan))
+                return CommandResult(0, evidence_tar(plan, attempt_id=request.run_id))
             return await super().call(*args, **kw)
 
     cli = CLI()
@@ -358,7 +367,7 @@ async def test_runner_failure_or_cancellation_always_tears_down_application(prof
                     raise TimeoutError
             if args[0] == "exec" and "tar" in args and "-c" in args:
                 self.calls.append((args, kw))
-                return CommandResult(0, evidence_tar(plan))
+                return CommandResult(0, evidence_tar(plan, attempt_id=request.run_id))
             if args[0] == "rm" and "testatlas-tests-" in args[-1] and failure == "cleanup":
                 self.calls.append((args, kw))
                 return CommandResult(1, b"")
@@ -447,3 +456,16 @@ async def test_cancellation_waits_for_inflight_database_write():
     with pytest.raises(asyncio.CancelledError):
         await task
     assert committed.is_set()
+
+
+def test_report_from_another_attempt_or_commit_cannot_be_replayed():
+    plan = mixed_plan()
+    attempt_id = uuid4()
+    bundle = bundle_for(plan, attempt_id=attempt_id)
+    with pytest.raises(EvidenceRejected, match="identity"):
+        revalidate_bundle(bundle, plan, 20 * 1024**2, uuid4())
+    different_commit = plan.model_copy(
+        update={"inventory": plan.inventory.model_copy(update={"commit_sha": "b" * 40})}
+    )
+    with pytest.raises(EvidenceRejected, match="identity"):
+        revalidate_bundle(bundle, different_commit, 20 * 1024**2, attempt_id)

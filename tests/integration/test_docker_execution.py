@@ -63,7 +63,10 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
         phases.append(name)
 
     bundle = await backend.execute(request, source, plan, phase)
-    assert revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes) == bundle
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
     outcomes = {item.test_id: item for item in bundle.outcomes}
     for test in plan.tests:
         outcome = outcomes[test.test_id]

@@ -92,7 +92,9 @@ class ExecutionService:
                 source = await self.source.fetch(request)
                 await save(source_sha256=source.sha256)
                 bundle = await self.backend.execute(request, source, plan, phase)
-            bundle = revalidate_bundle(bundle, plan, self.policy.limits.total_artifact_bytes)
+            bundle = revalidate_bundle(
+                bundle, plan, self.policy.limits.total_artifact_bytes, attempt.attempt_id
+            )
             passed = all(outcome.status == "passed" for outcome in bundle.outcomes)
             # Commit outcomes and evidence bytes atomically after both containers are removed.
             attempt = ExecutionAttempt.model_validate(
