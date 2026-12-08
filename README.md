@@ -67,8 +67,8 @@ commit-pinned path inventory and returns natural-language candidates through Pyd
 server-wide provider is configured. It sends at most 40 modules and 48 KiB of metadata, has no
 source-code or execution tools, and cannot claim documented behavior from paths alone. The separate authenticated source planner reads bounded source evidence and supports request-scoped
 provider/model selection. Reviewed GET contracts can now be [compiled into executable Playwright
-status and JSON-shape checks](docs/contract-tests.md); UI interactions and broader behavioral
-compilation remain future work.
+status and JSON-shape checks](docs/contract-tests.md); [declared UI flows](docs/ui-interaction-tests.md) can also compile fill/click/check actions and
+visible/text/value assertions. Automatic workflow inference and richer behavior remain future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke
 tests. The dedicated offline setup worker can install/build/start supported applications temporarily.

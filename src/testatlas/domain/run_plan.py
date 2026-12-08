@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.setup import RepositorySetupPlan
+from testatlas.domain.ui_flow import UiFlow
 
 
 class CompilationOrigin(BaseModel):
@@ -43,6 +44,7 @@ class SmokeTest(BaseModel):
     expectation_basis: Literal["assumption", "documented"] = "assumption"
     expected_http_status: int = Field(default=200, ge=200, le=299)
     response_shape: ResponseShape | None = None
+    ui_flow: UiFlow | None = None
     provenance: ContractProvenance | None = None
     status: Literal["not_run", "blocked"] = "not_run"
 
@@ -76,15 +78,27 @@ class SavedRunPlan(BaseModel):
                 or any(
                     test.provenance is None
                     or test.expectation_basis != "documented"
-                    or test.kind != "api"
+                    or (
+                        test.kind == "ui"
+                        and (
+                            test.ui_flow is None
+                            or test.response_shape is not None
+                            or test.path != test.ui_flow.path
+                            or test.expected_http_status != 200
+                        )
+                    )
+                    or (test.kind == "api" and test.ui_flow is not None)
                     for test in self.tests
                 )
             ):
-                raise ValueError("Contract runs require reviewed provenance for every API test.")
+                raise ValueError(
+                    "Contract runs require reviewed provenance and matching API/UI definitions."
+                )
         elif self.compilation is not None or any(
             test.provenance is not None
             or test.expectation_basis != "assumption"
             or test.response_shape is not None
+            or test.ui_flow is not None
             or test.expected_http_status != 200
             for test in self.tests
         ):

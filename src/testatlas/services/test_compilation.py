@@ -16,6 +16,7 @@ from testatlas.domain.run_plan import (
     SmokeTest,
 )
 from testatlas.domain.source_analysis import bind_source_proposals
+from testatlas.domain.ui_flow import UiFlow, ui_expectation
 
 
 class CompilationRequest(BaseModel):
@@ -55,6 +56,8 @@ def compile_case(analysis, proposal):
     facts = {fact.fact_id: fact for fact in analysis.facts}
     evidence = {item.evidence_id: item for item in analysis.evidence}
     fact = facts.get(proposal.contract_fact_id)
+    if fact is not None and fact.kind == "ui_contract":
+        return compile_ui_case(analysis, proposal, fact, evidence[fact.evidence_id])
     if proposal.expectation_basis != "documented" or fact is None or not fact.automatic_proposal:
         raise CompilationBlocked(
             "Only documented GET contracts without unresolved prerequisites compile."
@@ -142,6 +145,63 @@ def compile_case(analysis, proposal):
     return test, module
 
 
+def compile_ui_case(analysis, proposal, fact, evidence):
+    if (
+        proposal.kind != "browser"
+        or fact.ui_flow is None
+        or evidence.redacted
+        or evidence.kind != "contract"
+        or not fact.automatic_proposal
+    ):
+        raise CompilationBlocked("UI tests require an explicit unredacted UI contract.")
+    try:
+        flow = UiFlow.model_validate_json(evidence.excerpt)
+        if (
+            flow != fact.ui_flow
+            or fact.route != flow.path
+            or fact.method != "GET"
+            or fact.expected_behavior != ui_expectation(flow)
+        ):
+            raise ValueError("UI contract mismatch")
+    except ValueError as exc:
+        raise CompilationBlocked(
+            "UI evidence is incomplete or does not match the reviewed flow."
+        ) from exc
+    test = SmokeTest(
+        test_id=sha256(
+            (str(analysis.analysis_id) + proposal.case_id + flow.model_dump_json()).encode()
+        ).hexdigest()[:24],
+        module_id=fact.module_id,
+        module_name=evidence.source_path,
+        kind="ui",
+        path=flow.path,
+        title=f"UI {flow.title}",
+        expectation=fact.expected_behavior,
+        expectation_basis="documented",
+        ui_flow=flow,
+        provenance=ContractProvenance(
+            case_id=proposal.case_id,
+            fact_id=fact.fact_id,
+            evidence_id=evidence.evidence_id,
+            content_sha256=evidence.content_sha256,
+            source_path=evidence.source_path,
+            source_url=evidence.source_url,
+            locator=evidence.locator,
+        ),
+    )
+    module = DiscoveredModule(
+        module_id=fact.module_id,
+        name=flow.title,
+        kind="page",
+        source_path=evidence.source_path,
+        source_url=evidence.source_url,
+        route_path=flow.path,
+        confidence="high",
+        evidence="Explicit pinned UI contract; runtime behavior unverified.",
+    )
+    return test, module
+
+
 def proposal_digest_data(*values):
     return json.dumps(values, sort_keys=True, separators=(",", ":"))
 
@@ -221,9 +281,9 @@ def compile_plan(plan, analysis, batch, selection: CompilationRequest):
             proposal_digest=selection.proposal_digest,
         ),
         limitations=(
-            "Only the selected GET status and supported JSON-shape checks are compiled.",
-            "No business rules, mutation flows, UI interactions, or full JSON Schema coverage.",
-            "Review server prefixes, application state and GET side effects before running.",
+            "Only selected API contract checks and declared UI interactions are compiled.",
+            "No inferred business rules, arbitrary code, authentication, or full schema coverage.",
+            "Review paths, application state, synthetic input values and interaction side effects.",
             "This immutable plan is not an execution result.",
         ),
     )

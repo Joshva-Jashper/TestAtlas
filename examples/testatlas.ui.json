@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "flows": [
+    {
+      "id": "greeting",
+      "title": "Greeting form",
+      "path": "/",
+      "actions": [
+        {"action": "fill", "locator": {"by": "label", "name": "Name"}, "value": "Tester"},
+        {"action": "check", "locator": {"by": "role", "role": "checkbox", "name": "Agree"}},
+        {"action": "uncheck", "locator": {"by": "role", "role": "checkbox", "name": "Agree"}},
+        {"action": "click", "locator": {"by": "role", "role": "button", "name": "Save"}}
+      ],
+      "assertions": [
+        {"assertion": "visible", "locator": {"by": "test_id", "name": "message"}},
+        {"assertion": "text", "locator": {"by": "test_id", "name": "message"}, "value": "Hello, Tester"},
+        {"assertion": "value", "locator": {"by": "label", "name": "Name"}, "value": "Tester"}
+      ]
+    }
+  ]
+}

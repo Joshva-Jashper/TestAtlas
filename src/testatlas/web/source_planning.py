@@ -152,7 +152,7 @@ def render_source_panel(plan, analysis, proposals, providers):
     if proposals is not None and proposals.analysis_id == analysis.analysis_id:
         preview = compilation_preview(analysis, proposals)
         html += (
-            "<h3>Compile reviewed API tests</h3><p>Select supported contract checks. "
+            "<h3>Compile reviewed tests</h3><p>Select supported contract checks. "
             "Creating a new run preserves this source plan and does not start execution.</p>"
             f'<form data-compile-form data-analysis-id="{analysis.analysis_id}" '
             f'data-proposal-digest="{preview["proposal_digest"]}">'
@@ -165,7 +165,13 @@ def render_source_panel(plan, analysis, proposals, providers):
                     f'value="{escape(item["case_id"], quote=True)}"> '
                     f"{escape(test['title'])} — HTTP {test['expected_http_status']}</label></p>"
                 )
-                if test["response_shape"] is not None:
+                if test["ui_flow"] is not None:
+                    html += "<pre>" + escape(json.dumps(test["ui_flow"], indent=2)) + "</pre>"
+                    html += (
+                        "<p>Synthetic public test data only. Interactions can change application "
+                        "state; screenshots and traces may contain entered values.</p>"
+                    )
+                elif test["response_shape"] is not None:
                     html += (
                         "<pre>" + escape(json.dumps(test["response_shape"], indent=2)) + "</pre>"
                     )

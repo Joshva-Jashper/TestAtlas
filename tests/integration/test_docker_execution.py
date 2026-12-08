@@ -212,3 +212,85 @@ async def test_real_compiled_contract_status_and_json_failures(tmp_path):
         "{{.Names}}",
     )
     assert remaining.code == 0 and not remaining.stdout.strip()
+
+
+@pytest.mark.asyncio
+async def test_real_reviewed_ui_interactions_and_exact_failure_steps(tmp_path):
+    import copy
+    import json
+
+    from testatlas.services.source_analysis import analyze_sources, contract_proposals
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    server = """require('node:http').createServer((q,r)=>{
+      r.writeHead(200, {'Content-Type':'text/html'});
+      r.end(`<html><body><label>Name<input id="name"></label>
+        <label><input type="checkbox">Agree</label>
+        <button onclick="document.getElementById('message').textContent=
+          'Hello, '+document.getElementById('name').value">
+          ${q.url==='/missing' ? 'Other' : 'Save'}</button>
+        <p id="message" data-testid="message">Waiting</p></body></html>`);
+    }).listen(3000,'127.0.0.1')"""
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    example = json.loads((Path(__file__).parents[2] / "examples/testatlas.ui.json").read_text())
+    flows = []
+    for identifier in ("good", "wrong", "missing"):
+        flow = copy.deepcopy(example["flows"][0])
+        flow.update(id=identifier, path="/" + identifier)
+        if identifier == "wrong":
+            flow["assertions"][1]["value"] = "Wrong expected greeting"
+        flows.append(flow)
+    document = json.dumps({"version": 1, "flows": flows})
+    analysis = analyze_sources(original, ("testatlas.ui.json",), 0, {"testatlas.ui.json": document})
+    batch = contract_proposals(analysis)
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase)
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
+    outcomes = {result.test_id: result for result in bundle.outcomes}
+    files = {metadata.relative_path for metadata, _ in bundle.artifacts}
+    for test in plan.tests:
+        outcome = outcomes[test.test_id]
+        assert outcome.actual_http_status == 200
+        assert outcome.status == ("passed" if test.path == "/good" else "failed")
+        if test.path == "/good":
+            assert outcome.ui_actions_completed == 4 and outcome.ui_assertions_passed == 3
+            assert outcome.ui_failed_step is None
+        elif test.path == "/wrong":
+            assert (
+                outcome.ui_actions_completed == 4 and outcome.ui_failed_step == "assertion:2:text"
+            )
+        else:
+            assert outcome.ui_actions_completed == 3 and outcome.ui_failed_step == "action:4:click"
+        assert f"{test.test_id}/page.png" in files
+        assert f"{test.test_id}/trace.zip" in files
+    await assert_removed(backend.setup, request)
+    remaining = await backend.setup.cli.call(
+        "ps",
+        "--all",
+        "--filter",
+        f"name=^/testatlas-tests-{request.run_id.hex}$",
+        "--format",
+        "{{.Names}}",
+    )
+    assert remaining.code == 0 and not remaining.stdout.strip()

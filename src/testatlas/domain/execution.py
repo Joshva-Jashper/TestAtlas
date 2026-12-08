@@ -15,6 +15,9 @@ class TestOutcome(BaseModel):
     status: Literal["passed", "failed", "skipped"]
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
+    ui_actions_completed: int = Field(default=0, ge=0, le=10)
+    ui_assertions_passed: int = Field(default=0, ge=0, le=10)
+    ui_failed_step: str | None = Field(default=None, max_length=80)
     expected_http_status: int = Field(default=200, ge=200, le=299)
     json_shape_matches: bool | None = None
     json_error_path: str | None = Field(default=None, max_length=1200)
@@ -30,6 +33,7 @@ class TestOutcome(BaseModel):
             or self.error_code is not None
             or self.json_shape_matches is False
             or self.json_error_path is not None
+            or self.ui_failed_step is not None
         ):
             raise ValueError("Passed tests require matching observations without assertion errors.")
         return self

@@ -72,7 +72,9 @@ The milestone guide is the current acceptance summary; older entries below recor
 - [x] Reviewed contract compilation: new immutable executable runs for a bounded GET status/JSON-shape
   subset, with fixed Playwright templates, revision checks, provenance, local export and existing
   isolated execution/evidence integration. Dashboard controls support compile/start/cancel.
-- [ ] Extend compilation to UI interactions, authenticated/mutation flows and richer API schemas.
+- [x] Explicit UI contracts compile reviewed fill/click/check/uncheck actions and visible/text/value
+  assertions; saved evidence records completed counts and the exact failed step.
+- [ ] Infer UI workflows automatically; add authenticated/mutation flows and richer API schemas.
 
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
   Python AST observations, explicit evidence binding, deterministic contract proposals and persisted

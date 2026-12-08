@@ -16,12 +16,13 @@ from testatlas.domain.source_analysis import (
     SourceProposal,
     bind_source_proposals,
 )
+from testatlas.domain.ui_flow import UiContractDocument, ui_expectation
 
 MAX_SOURCE_FILES = 8
 MAX_SOURCE_FILE_BYTES = 24 * 1024
 MAX_FACTS = 64
 MAX_CONTRACT_OPERATIONS = 32
-_CONTRACT_NAMES = {"openapi.json", "swagger.json"}
+_CONTRACT_NAMES = {"openapi.json", "swagger.json", "testatlas.ui.json"}
 _METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 _SECRET = re.compile(
     r"(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|"
@@ -162,7 +163,36 @@ def analyze_sources(
             "excerpt:lines-1-60",
             "\n".join(content.splitlines()[:60])[:4000],
         )
-        if path.rsplit("/", 1)[-1].lower() in _CONTRACT_NAMES:
+        if path.rsplit("/", 1)[-1].lower() == "testatlas.ui.json":
+            try:
+                document = UiContractDocument.model_validate(
+                    json.loads(content, object_pairs_hook=unique_object)
+                )
+                if _SECRET.search(document.model_dump_json()):
+                    raise ValueError("Credential-like literals cannot become UI contracts.")
+                for index, flow in enumerate(document.flows):
+                    identifier = f"ui-contract:{path}:{flow.id}"
+                    modules[identifier] = AnalysisModule(
+                        module_id=identifier, source_path=path, kind="ui_contract"
+                    )
+                    fragment = flow.model_dump_json()
+                    ref = add_evidence(path, content, "contract", f"/flows/{index}", fragment)
+                    facts.append(
+                        SourceFact(
+                            fact_id=_digest(identifier + fragment),
+                            module_id=identifier,
+                            kind="ui_contract",
+                            method="GET",
+                            route=flow.path,
+                            evidence_id=ref,
+                            expected_behavior=ui_expectation(flow),
+                            automatic_proposal=True,
+                            ui_flow=flow,
+                        )
+                    )
+            except (ValueError, TypeError, RecursionError):
+                warnings.append(f"{path}: unsupported UI contract or credential-like test data.")
+        elif path.rsplit("/", 1)[-1].lower() in _CONTRACT_NAMES:
             try:
                 document = json.loads(content, object_pairs_hook=unique_object)
                 if not isinstance(document, dict) or not re.fullmatch(
@@ -350,22 +380,38 @@ def contract_proposals(analysis: SourceAnalysis):
         SourceProposal(
             case_id="contract-" + fact.fact_id,
             module_id=fact.module_id,
-            kind="api",
-            goal=f"Check the documented success response for {fact.method} {fact.route}.",
+            kind="browser" if fact.kind == "ui_contract" else "api",
+            goal=(
+                fact.ui_flow.title
+                if fact.ui_flow
+                else f"Check the documented success response for {fact.method} {fact.route}."
+            ),
             setup_assumptions=(
                 "Resolve the documented server base URL and prepare required application state.",
-                "Review this GET operation for side effects before executing it.",
+                "Review interaction side effects; use synthetic public test data only.",
             ),
             steps=(
-                f"Send a valid {fact.method} request to {fact.route}.",
-                "Inspect the response status.",
+                (
+                    f"Open {fact.route}.",
+                    *(
+                        f"{step.action} control {step.locator.name}."
+                        for step in fact.ui_flow.actions
+                    ),
+                    "Check the declared UI assertions.",
+                )
+                if fact.ui_flow
+                else (
+                    f"Send a valid {fact.method} request to {fact.route}.",
+                    "Inspect the response status.",
+                )
             ),
             assertions=(fact.expected_behavior,),
             expected_behavior=fact.expected_behavior,
             expectation_basis="documented",
             expectation_evidence=(fact.evidence_id,),
             rationale=(
-                "Derived from an explicit API contract; not verified against a running application."
+                "Derived from an explicit source contract; "
+                "not verified against a running application."
             ),
             confidence="high",
             evidence_ids=(fact.evidence_id,),
@@ -375,5 +421,5 @@ def contract_proposals(analysis: SourceAnalysis):
         if fact.automatic_proposal
     )
     return bind_source_proposals(
-        analysis, proposals, provider="deterministic", model="openapi-contract"
+        analysis, proposals, provider="deterministic", model="source-contract"
     )
