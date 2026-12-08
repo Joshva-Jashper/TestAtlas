@@ -44,7 +44,10 @@ Proposals remain separate from executed counts. A [reviewed contract compiler](c
 creates new immutable Playwright runs for a bounded GET status/JSON-shape subset, with exports,
 execution controls and observed failure paths. It never executes model-authored code.
 
-Remaining: UI/mutation and richer contract compilation, browser evidence discovery, grounded failure
+Declared [UI contracts](ui-interaction-tests.md) now compile bounded interactions and assertions,
+with exact failed-step observations, screenshots and traces. Arbitrary UI workflow inference is absent.
+
+Remaining: inferred UI workflows, mutation and richer API compilation, browser evidence discovery, grounded failure
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
 quotas and production orchestration. These milestones are not equal percentages of completion.
 

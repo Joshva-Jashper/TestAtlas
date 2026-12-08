@@ -35,6 +35,9 @@ class _Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
+    ui_actions_completed: int = Field(default=0, ge=0, le=10)
+    ui_assertions_passed: int = Field(default=0, ge=0, le=10)
+    ui_failed_step: str | None = Field(default=None, max_length=80)
     json_shape_matches: bool | None = None
     json_error_path: str | None = Field(default=None, max_length=1200)
     error_code: str | None = None
@@ -125,6 +128,19 @@ def validate_evidence(
                 or (expected[report.test_id].kind == "ui" and observed.body_visible is not True)
             ):
                 raise EvidenceRejected("result_observation_mismatch")
+            case = expected[report.test_id]
+            if (
+                report.status == "passed"
+                and case.ui_flow is not None
+                and (
+                    observed.ui_actions_completed != len(case.ui_flow.actions)
+                    or observed.ui_assertions_passed != len(case.ui_flow.assertions)
+                    or observed.ui_failed_step is not None
+                    or f"{report.test_id}/page.png" not in files
+                    or f"{report.test_id}/trace.zip" not in files
+                )
+            ):
+                raise EvidenceRejected("result_ui_observation_mismatch")
             outcomes.append(
                 TestOutcome(
                     test_id=report.test_id,
@@ -132,6 +148,9 @@ def validate_evidence(
                     actual_http_status=observed.actual_http_status,
                     error_code=observed.error_code,
                     body_visible=observed.body_visible,
+                    ui_actions_completed=observed.ui_actions_completed,
+                    ui_assertions_passed=observed.ui_assertions_passed,
+                    ui_failed_step=observed.ui_failed_step,
                     expected_http_status=expected[report.test_id].expected_http_status,
                     json_shape_matches=observed.json_shape_matches,
                     json_error_path=observed.json_error_path,

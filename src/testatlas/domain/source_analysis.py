@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from testatlas.domain.testcases import CandidateTestCase
+from testatlas.domain.ui_flow import UiFlow
 
 
 class SourceEvidence(BaseModel):
@@ -24,12 +25,13 @@ class SourceFact(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     fact_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     module_id: str = Field(min_length=1, max_length=1200)
-    kind: Literal["api_contract", "python_route"]
+    kind: Literal["api_contract", "python_route", "ui_contract"]
     method: str = Field(max_length=10)
     route: str = Field(max_length=500)
     evidence_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     expected_behavior: str = Field(max_length=500)
     automatic_proposal: bool = False
+    ui_flow: UiFlow | None = None
 
 
 class AnalysisModule(BaseModel):
@@ -100,7 +102,7 @@ def bind_source_proposals(analysis: SourceAnalysis, proposals, *, provider: str,
             fact = facts.get(proposal.contract_fact_id)
             if (
                 fact is None
-                or fact.kind != "api_contract"
+                or fact.kind not in {"api_contract", "ui_contract"}
                 or fact.module_id != proposal.module_id
                 or fact.evidence_id not in proposal.evidence_ids
                 or proposal.expected_behavior != fact.expected_behavior

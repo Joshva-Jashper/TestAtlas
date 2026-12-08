@@ -21,6 +21,8 @@ The initial profile supports:
 - OpenAPI 3.0/3.1 **JSON**: explicit HTTP methods, concrete paths and one explicit success status.
   References are not fetched or resolved; ambiguous success responses, default/wildcard success
   profiles and duplicate JSON keys do not establish contract expectations.
+- `testatlas.ui.json`: explicit bounded [UI flow contracts](ui-interaction-tests.md), with typed
+  controls/actions/assertions and pinned evidence. They do not infer selectors or business behavior.
 - Python: literal route decorators found through a bounded AST. These describe implementation
   observations; router prefixes, framework semantics and actual behavior remain unverified.
 - Other selected source and documentation: bounded excerpts with pinned links and content digests.

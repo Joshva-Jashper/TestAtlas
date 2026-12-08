@@ -40,7 +40,8 @@ formats, nullable/union schemas, item schemas, bounds, patterns, enums, composit
 `additionalProperties` rules need further compiler support. Limits are 25 selected tests, 40 shape
 nodes, four nested property levels, 100-character nonempty property names and 64 KiB of JSON for
 validation. Complex or truncated/redacted contract evidence cannot compile. Mutation operations,
-UI interactions, credentials and business rules are not inferred or executed by this compiler.
+Credentials and business rules are not inferred by this compiler. Explicit
+[UI contracts](ui-interaction-tests.md) now provide a separate supported interaction subset.
 
 ## Results and evidence
 

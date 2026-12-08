@@ -2,7 +2,7 @@ name: Offline preflight fixture
 
 on:
   push:
-    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution]
+    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution, codex/ui-interaction-tests]
   workflow_dispatch:
 
 permissions:

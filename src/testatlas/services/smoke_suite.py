@@ -96,6 +96,53 @@ def shape_error(value, schema, path="$", depth=0):
     return None
 
 
+
+def ui_origin(url):
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+        return None
+    return (parsed.scheme, parsed.hostname, parsed.port or
+            (443 if parsed.scheme == "https" else 80))
+
+
+def ui_locator(page, definition):
+    if definition["by"] == "role":
+        return page.get_by_role(definition["role"], name=definition["name"], exact=True)
+    if definition["by"] == "label":
+        return page.get_by_label(definition["name"], exact=True)
+    return page.get_by_test_id(definition["name"])
+
+
+def run_ui_flow(page, flow, observed):
+    for index, action in enumerate(flow["actions"]):
+        observed["ui_failed_step"] = "action:" + str(index + 1) + ":" + action["action"]
+        locator = ui_locator(page, action["locator"])
+        expect(locator).to_have_count(1, timeout=5000)
+        if action["action"] == "fill":
+            assert (locator.get_attribute("type") or "").lower() != "password", (
+                "Password fields are unsupported"
+            )
+            locator.fill(action["value"], timeout=5000)
+        elif action["action"] == "click":
+            locator.click(timeout=5000)
+        elif action["action"] == "check":
+            locator.check(timeout=5000)
+        else:
+            locator.uncheck(timeout=5000)
+        observed["ui_actions_completed"] += 1
+    for index, assertion in enumerate(flow["assertions"]):
+        observed["ui_failed_step"] = "assertion:" + str(index + 1) + ":" + assertion["assertion"]
+        locator = ui_locator(page, assertion["locator"])
+        expect(locator).to_have_count(1, timeout=5000)
+        if assertion["assertion"] == "visible":
+            expect(locator).to_be_visible(timeout=5000)
+        elif assertion["assertion"] == "text":
+            expect(locator).to_have_text(assertion["value"], timeout=5000)
+        else:
+            expect(locator).to_have_value(assertion["value"], timeout=5000)
+        observed["ui_assertions_passed"] += 1
+    observed["ui_failed_step"] = None
+
 def reject_constant(value):
     raise ValueError("Non-finite numbers are not valid JSON")
 
@@ -114,7 +161,8 @@ def test_smoke(case):
     started = time.monotonic()
     observed = {"actual_http_status": None, "error_code": None,
                 "duration_ms": 0, "body_visible": None,
-                "json_shape_matches": None, "json_error_path": None}
+                "json_shape_matches": None, "json_error_path": None,
+                "ui_actions_completed": 0, "ui_assertions_passed": 0, "ui_failed_step": None}
     target = base.rstrip("/") + case["path"]
     try:
         with sync_playwright() as pw:
@@ -152,19 +200,32 @@ def test_smoke(case):
                     context.dispose()
             else:
                 browser = pw.chromium.launch(chromium_sandbox=True)
-                context = browser.new_context()
+                context = (browser.new_context(accept_downloads=False, service_workers="block")
+                           if case.get("ui_flow") else browser.new_context())
+                if case.get("ui_flow"):
+                    origin = ui_origin(base)
+                    def same_origin(route):
+                        if ui_origin(route.request.url) == origin:
+                            route.continue_()
+                        else:
+                            route.abort()
+                    context.route("**/*", same_origin)
                 context.tracing.start(screenshots=True, snapshots=True, sources=False)
                 page = context.new_page()
                 try:
+                    if case.get("ui_flow"):
+                        observed["ui_failed_step"] = "navigation"
                     response = page.goto(target, timeout=15000, wait_until="domcontentloaded")
                     observed["actual_http_status"] = response.status if response else None
                     assert response is not None and response.status == 200, (
                         "Expected HTTP 200; actual " + str(observed["actual_http_status"])
-                        + "; expectation basis: assumption"
+                        + "; expectation basis: " + case["expectation_basis"]
                     )
                     observed["body_visible"] = False
                     expect(page.locator("body")).to_be_visible(timeout=5000)
                     observed["body_visible"] = True
+                    if case.get("ui_flow"):
+                        run_ui_flow(page, case["ui_flow"], observed)
                 finally:
                     try:
                         page.screenshot(path=str(evidence / "page.png"), timeout=5000)
@@ -200,7 +261,9 @@ def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
 
 Review plan.json before running against an authorized test application. Smoke suites use
 path-derived HTTP 200 assumptions. Contract suites use reviewed pinned GET status expectations
-and a limited JSON type/required-property shape; provenance and assertions are in each test.
+a limited JSON type/required-property shape, or declared UI flows. Review ui_flow actions and
+assertions before execution. Fill values must be synthetic public test data, never credentials.
+UI screenshots/traces can capture entered values. Provenance is stored in each test.
 These are platform-owned Playwright/pytest templates; no AI-written code is executed.
 Review GET side effects, server prefixes and application state. Unsupported schemas and
 unselected proposals are not covered. No tests means no coverage.
