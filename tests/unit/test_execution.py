@@ -210,6 +210,7 @@ async def test_execution_persists_verified_results_and_evidence_atomically(tmp_p
         len(service.store.read_artifact(result.attempt_id, artifact.artifact_id))
         == artifact.size_bytes
     )
+    assert service.store.path.stat().st_mode & 0o777 == 0o600
     reopened = RunPlanStore(service.store.path)
     assert reopened.get_execution(plan.run_id, result.attempt_id) == result
     assert reopened.get_execution(uuid4(), result.attempt_id) is None
@@ -293,7 +294,7 @@ async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_networ
         async def call(self, *args, **kw):
             from testatlas.sandbox.process import CommandResult
 
-            if args[0] == "cp":
+            if args[0] == "exec" and "tar" in args and "-c" in args:
                 self.calls.append((args, kw))
                 return CommandResult(0, evidence_tar(plan))
             return await super().call(*args, **kw)
@@ -333,3 +334,73 @@ async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_networ
         f"testatlas-tests-{request.run_id.hex}",
         f"testatlas-setup-{request.run_id.hex}",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["cleanup", "cancel", "deadline", "image"])
+async def test_runner_failure_or_cancellation_always_tears_down_application(profiles, failure):
+    from test_preflight_backend import FakeDocker
+
+    from testatlas.sandbox.process import CommandResult
+
+    plan = mixed_plan()
+    started = asyncio.Event()
+
+    class CLI(FakeDocker):
+        async def call(self, *args, **kw):
+            if args[0] == "image" and failure == "image":
+                self.image["Config"] = {"Volumes": {"/private": {}}}
+            if "pytest" in args:
+                started.set()
+                if failure == "cancel":
+                    await asyncio.Event().wait()
+                if failure == "deadline":
+                    raise TimeoutError
+            if args[0] == "exec" and "tar" in args and "-c" in args:
+                self.calls.append((args, kw))
+                return CommandResult(0, evidence_tar(plan))
+            if args[0] == "rm" and "testatlas-tests-" in args[-1] and failure == "cleanup":
+                self.calls.append((args, kw))
+                return CommandResult(1, b"")
+            return await super().call(*args, **kw)
+
+    cli = CLI()
+    request = request_for(profiles)
+    runner = RunnerPolicy(
+        image_ref=request.security.image_ref,
+        seccomp_digest=request.security.seccomp_profile_digest,
+        apparmor_digest=request.security.mandatory_lsm_profile_digest,
+    )
+    backend = DockerExecutionBackend(
+        DockerSetupBackend(profiles, cli),
+        runner,
+        profiles.seccomp_path,
+        profiles.apparmor_path,
+        profiles.apparmor_name,
+    )
+
+    async def phase(name):
+        pass
+
+    task = asyncio.create_task(
+        backend.execute(request, normalize_archive(archive_for(request), request), plan, phase)
+    )
+    if failure == "cancel":
+        await started.wait()
+        task.cancel()
+    expected_error = {
+        "cleanup": CleanupFailure,
+        "cancel": asyncio.CancelledError,
+        "deadline": TimeoutError,
+        "image": SetupFailure,
+    }[failure]
+    with pytest.raises(expected_error):
+        await task
+    removed = [args[-1] for args, _ in cli.calls if args[0] == "rm"]
+    if failure == "image":
+        assert not removed and not any(args[0] == "create" for args, _ in cli.calls)
+    else:
+        assert removed == [
+            f"testatlas-tests-{request.run_id.hex}",
+            f"testatlas-setup-{request.run_id.hex}",
+        ]

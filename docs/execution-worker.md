@@ -11,7 +11,8 @@ into the runner. Inputs to the test template are serialized JSON. Chromium's san
 After execution, validate all test IDs against the saved suite, exit-code consistency, observed
 HTTP statuses, artifact paths/types/sizes, and checksums. Both containers must be removed before a
 successful result is stored. Test outcomes and private evidence BLOBs commit in one SQLite
-transaction. Readiness alone never generates passes. Partial/unverifiable output is rejected and
+transaction. The database is owner-readable/writable only; newly created storage directories are
+private. Existing parent directories must still be operator-controlled. Readiness alone never generates passes. Partial/unverifiable output is rejected and
 leaves no verified per-test results; a failed worker does not mean every test failed.
 
 The initial hosted suite limit is 25 tests. Larger/empty suites are blocked without truncation.
@@ -48,7 +49,8 @@ Python, pytest, GNU tar, Playwright's Python package, matching Chromium binaries
 dependencies. Preload it by a real manifest digest. Image-declared volumes are rejected.
 
 Chromium sandboxing needs appropriate nested namespace permissions in the reviewed runner profiles;
-missing browser support causes failed tests, not a fallback to `--no-sandbox`. The fixture profiles
+the namespace sandbox also needs its chroot syscall permitted inside that nested namespace.
+No host capability is added to enable it. Missing browser support causes failed tests, not a fallback to `--no-sandbox`. The fixture profiles
 are only for controlled CI, not approval for arbitrary hosted repositories. Runner IPC is private
 with a bounded 256 MiB shm; `--ipc=host` is never used. Container memory/CPU/PID limits apply to each
 of the two containers; the worker's whole-run deadline covers both. Budget host capacity accordingly.

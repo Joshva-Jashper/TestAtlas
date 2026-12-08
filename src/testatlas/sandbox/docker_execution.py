@@ -168,9 +168,17 @@ class DockerExecutionBackend:
             )
             await phase("collecting")
             archive = await self.setup._checked(
-                "cp",
-                f"{name}:/evidence/.",
+                "exec",
+                "--user",
+                f"{uid}:{uid}",
+                name,
+                "tar",
+                "-c",
+                "-f",
                 "-",
+                "-C",
+                "/evidence",
+                ".",
                 output_limit=limits.total_artifact_bytes + 128 * 1024,
             )
             return validate_evidence(archive, plan, result.code, limits.total_artifact_bytes)

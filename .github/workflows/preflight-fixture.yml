@@ -65,7 +65,7 @@ jobs:
           from pathlib import Path
           profile = Path(os.environ['TESTATLAS_DOCKER_SECCOMP'])
           data = json.loads(profile.read_text())
-          data['syscalls'].insert(0, {'names': ['clone', 'clone3', 'setns', 'unshare'], 'action': 'SCMP_ACT_ALLOW'})
+          data['syscalls'].insert(0, {'names': ['clone', 'clone3', 'setns', 'unshare', 'chroot'], 'action': 'SCMP_ACT_ALLOW'})
           target = Path(os.environ['RUNNER_TEMP']) / 'testatlas-runner-seccomp.json'
           target.write_text(json.dumps(data))
           PY

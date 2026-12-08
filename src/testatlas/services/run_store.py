@@ -1,5 +1,6 @@
 """Small single-owner SQLite store. All values use parameterized SQL."""
 
+import os
 import sqlite3
 from pathlib import Path
 from uuid import UUID
@@ -10,7 +11,13 @@ from testatlas.domain.run_plan import SavedRunPlan
 class RunPlanStore:
     def __init__(self, path: Path) -> None:
         self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Evidence can include private page data; do not create a world-readable database.
+        descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fchmod(descriptor, 0o600)
+        finally:
+            os.close(descriptor)
         with self._connect() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS run_plans "
