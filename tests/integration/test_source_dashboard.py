@@ -112,6 +112,20 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                     page.get_by_role("heading", name="Proposed tests (1)")
                 ).to_be_visible()
                 assert page.locator("script:not([src])").count() == 0
+                original_url = page.url
+                compile_form = page.locator("[data-compile-form]")
+                compile_form.locator("[name=case_select]").check()
+                compile_form.locator("[name=reviewed]").check()
+                page.get_by_role("button", name="Create executable contract run").click()
+                playwright.expect(
+                    page.get_by_text("Reviewed contract run derived from", exact=False)
+                ).to_be_visible()
+                assert page.url != original_url
+                page.get_by_role("button", name="Start isolated execution").click()
+                playwright.expect(
+                    page.get_by_text("Reason: execution_not_configured", exact=False)
+                ).to_be_visible(timeout=10000)
+                page.goto(original_url)
                 page.locator("[name=model]").fill("my-exact-model-id")
                 page.locator("[name=api_key]").fill("dummy-browser-key")
                 button = page.get_by_role("button", name="Generate reviewable test proposals")

@@ -40,9 +40,11 @@ Implemented [bounded source-backed planning](source-planning.md): pinned excerpt
 JSON contract profile, literal Python route observations, evidence-bound proposals and request-only
 BYOK. Users choose a provider and exact model ID; native OpenAI/Anthropic/Google and approved
 OpenAI-compatible endpoints have separate adapters. The dashboard reviews source before consent.
-Proposals remain separate from executable smoke tests and executed counts.
+Proposals remain separate from executed counts. A [reviewed contract compiler](contract-tests.md)
+creates new immutable Playwright runs for a bounded GET status/JSON-shape subset, with exports,
+execution controls and observed failure paths. It never executes model-authored code.
 
-Remaining: executable behavioral test compilation, browser evidence discovery, grounded failure
+Remaining: UI/mutation and richer contract compilation, browser evidence discovery, grounded failure
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
 quotas and production orchestration. These milestones are not equal percentages of completion.
 

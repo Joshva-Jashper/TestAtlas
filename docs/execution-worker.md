@@ -3,7 +3,7 @@
 ## Behavior
 
 The dedicated worker now performs setup and keeps the application alive while a separate container
-runs platform-owned pytest/Playwright smoke templates. The runner shares only that application's
+runs platform-owned pytest/Playwright test templates. The runner shares only that application's
 network namespace, which has no egress; it has separate filesystem, PID, and IPC namespaces. No
 repository files, generated shell commands, provider keys, host paths, or Docker socket are mounted
 into the runner. Inputs to the test template are serialized JSON. Chromium's sandbox stays enabled.
@@ -30,7 +30,7 @@ training.
 - `POST /api/v1/runs/{id}/executions/cancel`: cancel work owned by this worker.
 - `GET /api/v1/runs/{id}/executions/{attempt}/artifacts/{artifact}`: download verified bytes.
 
-The run dashboard reads actual test outcomes and shows expected assumptions, actual HTTP status,
+The run dashboard reads actual test outcomes and shows the expectation basis, expected/actual HTTP status, JSON-shape failures,
 duration, error category, and evidence links. Artifacts are scoped to the run/attempt, require the
 same authentication, use attachment disposition/no-store/nosniff, and are integrity-checked on read.
 The legacy `/dashboard` still uses its separate result-source interface; saved results are under
@@ -89,3 +89,9 @@ Remaining: controlled package access, queue/lease recovery, retention/deletion a
 source/API-contract-backed test expectations, private checkout, deployed URL intake, per-user AI
 provider keys, and evidence-grounded AI failure explanations. The current error categories explain
 observations and execution blockers; they do not assert application root causes.
+
+
+Reviewed GET contract runs use the same isolated runner and evidence path. See the
+[contract compiler guide](contract-tests.md) for the bounded schema subset and immutable review
+provenance. A passed contract test must report the plan's expected status and, when required, a
+positive JSON-shape observation. Existing smoke tests retain their HTTP 200/visible-body checks.

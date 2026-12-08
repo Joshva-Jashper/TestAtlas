@@ -10,6 +10,7 @@ from testatlas.ai.byok import SourcePlanningRequest, source_agent_for
 from testatlas.ai.source_planning import generate_source_proposals, source_context
 from testatlas.api.runs import _get, _store, require_run_access
 from testatlas.domain.repository import GitHubRepositoryRef
+from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import SourceAnalysis, SourceProposalBatch
 from testatlas.services.github_metadata import (
     GitHubRateLimited,
@@ -22,6 +23,7 @@ from testatlas.services.source_analysis import (
     contract_proposals,
     select_source_files,
 )
+from testatlas.services.test_compilation import CompilationRequest
 from testatlas.services.worker_tasks import durable_write
 
 router = APIRouter(
@@ -140,3 +142,36 @@ async def plan_from_source(run_id: UUID, payload: SourcePlanningRequest, request
     except ValueError as exc:
         raise HTTPException(409, "Source analysis changed; refresh and try again.") from exc
     return batch
+
+
+@router.get("/{run_id}/compilation")
+async def preview_compilation(run_id: UUID, request: Request):
+    from testatlas.services.test_compilation import compilation_preview
+
+    analysis = await get_analysis(run_id, request)
+    batch = await get_source_candidates(run_id, request)
+    return compilation_preview(analysis, batch)
+
+
+@router.post("/{run_id}/compile", response_model=SavedRunPlan, status_code=201)
+async def compile_tests(run_id: UUID, payload: CompilationRequest, request: Request):
+    from testatlas.services.test_compilation import compile_plan, proposal_digest
+
+    plan = await _get(request, run_id)
+    analysis = await get_analysis(run_id, request)
+    batch = await get_source_candidates(run_id, request)
+    if payload.analysis_id != analysis.analysis_id or payload.proposal_digest != proposal_digest(
+        batch
+    ):
+        raise HTTPException(409, "Source review changed; refresh before compiling.")
+    try:
+        compiled = compile_plan(plan, analysis, batch, payload)
+    except ValueError as exc:
+        raise HTTPException(
+            422, "Selected proposals require review or unsupported test design."
+        ) from exc
+    try:
+        await durable_write(_store(request).save_compiled_plan, compiled)
+    except ValueError as exc:
+        raise HTTPException(409, "Source review changed; refresh before compiling.") from exc
+    return compiled

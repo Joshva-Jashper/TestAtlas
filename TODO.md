@@ -69,6 +69,11 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 The milestone guide is the current acceptance summary; older entries below record historical slices.
 
+- [x] Reviewed contract compilation: new immutable executable runs for a bounded GET status/JSON-shape
+  subset, with fixed Playwright templates, revision checks, provenance, local export and existing
+  isolated execution/evidence integration. Dashboard controls support compile/start/cancel.
+- [ ] Extend compilation to UI interactions, authenticated/mutation flows and richer API schemas.
+
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
   Python AST observations, explicit evidence binding, deterministic contract proposals and persisted
   dashboard review. These natural-language proposals do not change the executable smoke suite.

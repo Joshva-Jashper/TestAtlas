@@ -15,6 +15,9 @@ class TestOutcome(BaseModel):
     status: Literal["passed", "failed", "skipped"]
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
+    expected_http_status: int = Field(default=200, ge=200, le=299)
+    json_shape_matches: bool | None = None
+    json_error_path: str | None = Field(default=None, max_length=1200)
     error_code: Literal["assertion_failed", "browser_or_request_error", "runner_error"] | None = (
         None
     )
@@ -23,9 +26,12 @@ class TestOutcome(BaseModel):
     @model_validator(mode="after")
     def passed_observation(self):
         if self.status == "passed" and (
-            self.actual_http_status != 200 or self.error_code is not None
+            self.actual_http_status != self.expected_http_status
+            or self.error_code is not None
+            or self.json_shape_matches is False
+            or self.json_error_path is not None
         ):
-            raise ValueError("Passed smoke tests require an observed HTTP 200.")
+            raise ValueError("Passed tests require matching observations without assertion errors.")
         return self
 
 

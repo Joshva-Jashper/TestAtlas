@@ -35,6 +35,8 @@ class _Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
+    json_shape_matches: bool | None = None
+    json_error_path: str | None = Field(default=None, max_length=1200)
     error_code: str | None = None
     duration_ms: int = Field(ge=0, le=1800000)
 
@@ -112,7 +114,13 @@ def validate_evidence(
                 else _Observation(duration_ms=0, error_code="runner_error")
             )
             if report.status == "passed" and (
-                observed.actual_http_status != 200
+                observed.actual_http_status != expected[report.test_id].expected_http_status
+                or (
+                    expected[report.test_id].response_shape is not None
+                    and observed.json_shape_matches is not True
+                )
+                or observed.json_shape_matches is False
+                or observed.json_error_path is not None
                 or observed.error_code is not None
                 or (expected[report.test_id].kind == "ui" and observed.body_visible is not True)
             ):
@@ -124,6 +132,9 @@ def validate_evidence(
                     actual_http_status=observed.actual_http_status,
                     error_code=observed.error_code,
                     body_visible=observed.body_visible,
+                    expected_http_status=expected[report.test_id].expected_http_status,
+                    json_shape_matches=observed.json_shape_matches,
+                    json_error_path=observed.json_error_path,
                     duration_ms=observed.duration_ms,
                 )
             )

@@ -155,7 +155,7 @@ async def runs_page(request: Request) -> HTMLResponse:
     rows = "".join(
         f'<li><a href="/dashboard/runs/{plan.run_id}">'
         f"{escape(plan.inventory.repository)}</a> — {plan.created_at.isoformat()} "
-        f"— {len(plan.tests)} smoke tests — "
+        f"— {len(plan.tests)} {plan.suite_kind} tests — "
         f"{execution.status if execution else 'not run'}</li>"
         for plan, execution in zip(plans, executions, strict=True)
     )
@@ -222,10 +222,12 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             test = definitions[outcome.test_id]
             execution_html += (
                 f"<details><summary>{escape(test.title)} — {outcome.status}</summary>"
-                f"<p>Expected (assumption): {escape(test.expectation)}. "
+                f"<p>Expected ({test.expectation_basis}): {escape(test.expectation)}. "
                 f"Actual HTTP status: {outcome.actual_http_status or 'unavailable'}. "
                 "Visible body: "
                 f"{outcome.body_visible if outcome.body_visible is not None else 'unavailable'}. "
+                f"JSON shape matches: {outcome.json_shape_matches}. "
+                f"JSON failure: {escape(outcome.json_error_path or 'none')}. "
                 f"Error: {outcome.error_code or 'none'}. Duration: {outcome.duration_ms} ms.</p>"
                 "<p>An assertion failure is an observed result, "
                 "not a confirmed root cause.</p></details>"
@@ -243,14 +245,42 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         if execution
         else "not run"
     )
+    controls = (
+        f'<section class="panel" data-execution-run="{run_id}" '
+        f'data-active="{str(execution is not None and execution.status == "running").lower()}">'
+        "<h2>Execute saved tests</h2><p>Hosted execution requires a configured dedicated worker. "
+        "Otherwise the run records a blocker.</p>"
+    )
+    if execution is not None and execution.status == "running":
+        controls += '<button data-execution-action="cancel">Cancel execution</button>'
+    else:
+        controls += '<button data-execution-action="start">Start isolated execution</button>'
+    controls += '<p role="status" aria-live="polite"></p></section>'
+    origin_html = ""
+    if plan.compilation is not None:
+        origin_html = (
+            f'<p>Reviewed contract run derived from <a href="/dashboard/runs/'
+            f'{plan.compilation.source_run_id}">source run</a>. '
+            f"Analysis: {plan.compilation.analysis_id}.</p>"
+        )
+        for test in plan.tests:
+            provenance = test.provenance
+            origin_html += (
+                f"<p>{escape(test.title)} · Evidence: "
+                f'<a href="{escape(provenance.source_url, quote=True)}">'
+                f"{escape(provenance.source_path)}</a> · {escape(provenance.locator)} · "
+                f"Content SHA-256: {provenance.content_sha256}</p>"
+            )
     details = (
         f'<section class="panel"><h2>{escape(plan.inventory.repository)}</h2>'
+        f"<p>Suite: {plan.suite_kind}.</p>{origin_html}"
         f"<p>Commit: {plan.inventory.commit_sha} · Execution: "
         f"{execution_label}</p>"
         f"<p>Setup: {plan.setup.status}. Discovered modules: {len(plan.inventory.modules)}. "
-        "Only concrete page/API routes receive smoke tests; other modules remain uncovered.</p>"
+        "Only selected executable tests count toward results; other modules remain uncovered.</p>"
         f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}{execution_html}"
-        f'<a href="/api/v1/runs/{plan.run_id}/bundle">Download executable smoke tests</a>'
+        f'<a href="/api/v1/runs/{plan.run_id}/bundle">'
+        f"Download executable {plan.suite_kind} tests</a>"
         ' · <a href="/dashboard/runs">All runs</a></section>'
     )
     analysis = await asyncio.to_thread(_store(request).get_analysis, run_id)
@@ -258,7 +288,9 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     source_panel = render_source_panel(
         plan, analysis, proposals, request.app.state.provider_registry
     )
-    html = render_dashboard(summaries).replace("</header>", f"</header>{details}{source_panel}", 1)
+    html = render_dashboard(summaries).replace(
+        "</header>", f"</header>{details}{controls}{source_panel}", 1
+    )
     html = html.replace("</body>", '<script src="/api/v1/runs/planning.js" defer></script></body>')
     return _page(html)
 

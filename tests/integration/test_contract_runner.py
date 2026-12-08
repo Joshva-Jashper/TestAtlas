@@ -1,0 +1,129 @@
+"""Run exported platform-owned tests through real Playwright APIRequestContext on localhost."""
+
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from uuid import uuid4
+
+import pytest
+
+from testatlas.domain.modules import discover_repository_modules
+from testatlas.domain.repository import GitHubRepositoryRef
+from testatlas.domain.setup import RepositorySetupPlan
+from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
+from testatlas.services.source_analysis import analyze_sources, contract_proposals
+from testatlas.services.test_compilation import CompilationRequest, compile_plan, proposal_digest
+
+
+def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_parse_failures(
+    tmp_path,
+):
+    pytest.importorskip("playwright.sync_api")
+    schema = {
+        "type": "object",
+        "required": ["id"],
+        "properties": {"id": {"type": "integer"}, "optional": {"type": "string"}},
+    }
+    paths = ("/good", "/missing", "/type", "/status", "/invalid", "/media", "/large", "/nan")
+    document = json.dumps(
+        {
+            "openapi": "3.1.0",
+            "paths": {
+                path: {
+                    "get": {
+                        "responses": {"201": {"content": {"application/json": {"schema": schema}}}}
+                    }
+                }
+                for path in paths
+            },
+        }
+    )
+    original = build_run_plan(
+        uuid4(),
+        discover_repository_modules(
+            GitHubRepositoryRef("example", "fixture"), "a" * 40, ("openapi.json",)
+        ),
+        RepositorySetupPlan(status="ready", commit_sha="a" * 40),
+    )
+    analysis = analyze_sources(original, ("openapi.json",), 0, {"openapi.json": document})
+    batch = contract_proposals(analysis)
+    selection = CompilationRequest(
+        analysis_id=analysis.analysis_id,
+        proposal_digest=proposal_digest(batch),
+        case_ids=tuple(p.case_id for p in batch.proposals),
+        reviewed=True,
+    )
+    plan = compile_plan(original, analysis, batch, selection)
+    # Unselected optional property and mathematically integral JSON numbers are valid.
+    responses = {
+        "/good": b'{"id":1.0,"private":"sensitive-value-never-log"}',
+        "/missing": b'{"private":"sensitive-value-never-log"}',
+        "/type": b'{"id":true}',
+        "/status": b'{"id":1}',
+        "/invalid": b"not json",
+        "/media": b'{"id":1}',
+        "/large": b" " * 65537,
+        "/nan": b'{"id":NaN}',
+    }
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            calls.append((self.command, self.path))
+            self.send_response(200 if self.path == "/status" else 201)
+            self.send_header(
+                "Content-Type", "text/plain" if self.path == "/media" else "application/json"
+            )
+            self.end_headers()
+            self.wfile.write(responses[self.path])
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with zipfile.ZipFile(io.BytesIO(export_smoke_bundle(plan))) as bundle:
+            bundle.extractall(tmp_path)  # Trusted platform-generated archive only.
+        env = {**os.environ, "TESTATLAS_TARGET_URL": f"http://127.0.0.1:{server.server_port}"}
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "7 failed, 1 passed" in result.stdout
+        assert "sensitive-value-never-log" not in result.stdout + result.stderr
+        assert set(calls) == {("GET", path) for path in paths}
+        errors = {
+            "/missing": "$/id:missing",
+            "/type": "$/id:expected_integer",
+            "/invalid": "$:invalid_json",
+            "/media": "$:content_type",
+            "/large": "$:body_size",
+            "/nan": "$:invalid_json",
+        }
+        for case in plan.tests:
+            observed = json.loads(
+                (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
+            )
+            if case.path == "/good":
+                assert observed["actual_http_status"] == 201 and observed["json_shape_matches"]
+                assert observed["error_code"] is None
+            else:
+                assert observed["error_code"] == "assertion_failed"
+                if case.path in errors:
+                    assert observed["json_error_path"] == errors[case.path]
+    finally:
+        server.shutdown()
+        thread.join(5)
+        server.server_close()
