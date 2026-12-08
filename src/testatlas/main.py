@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic_ai import Agent
 
 from testatlas.ai.planning import CandidateTestSet
@@ -14,6 +16,7 @@ from testatlas.ai.provider_config import (
 )
 from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
+from testatlas.api.source_plans import router as source_plans_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.services.execution import ExecutionService
@@ -38,6 +41,7 @@ def create_app(
     preflight_backend: SetupBackend | None = None,
     preflight_policy: WorkerPolicy | None = None,
     execution_backend=None,
+    source_test_agent=None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
 
@@ -54,6 +58,7 @@ def create_app(
         app.state.run_access_token = app_settings.run_access_token
         if app_settings.run_access_token is not None:
             app.state.run_plan_store = RunPlanStore(app_settings.run_database_path)
+            app.state.run_plan_store.initialize_analysis()
             app.state.preflight_service = PreflightService(
                 app.state.run_plan_store, backend=preflight_backend, policy=preflight_policy
             )
@@ -84,8 +89,20 @@ def create_app(
     )
     app.state.dashboard_module_source = dashboard_module_source or EmptyDashboardModuleSource()
     app.state.candidate_test_agent = candidate_test_agent
+    app.state.source_test_agent = source_test_agent
+    from testatlas.ai.byok import provider_registry
+
+    app.state.provider_registry = provider_registry(app_settings.ai_compatible_endpoints)
     app.state.planning_total_timeout_seconds = app_settings.planning_total_timeout_seconds
+
+    @app.exception_handler(RequestValidationError)
+    async def private_request_errors(request: Request, exc: RequestValidationError):
+        # Never echo request inputs, especially a BYOK credential, in validation responses.
+        errors = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": errors})
+
     app.include_router(repositories_router)
+    app.include_router(source_plans_router)
     app.include_router(runs_router)
 
     @app.middleware("http")

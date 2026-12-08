@@ -24,9 +24,18 @@ class Settings(BaseSettings):
     github_user_agent: str = "TestAtlas/0.1.0"
     run_access_token: SecretStr | None = Field(default=None, repr=False, min_length=32)
     run_database_path: Path = Path(".testatlas/runs.sqlite3")
+    ai_compatible_endpoints: dict[str, str] = Field(default_factory=dict)
     ai_provider: Literal["openai"] | None = None
     ai_model: str | None = Field(default=None, min_length=1, max_length=100)
     openai_api_key: SecretStr | None = Field(default=None, repr=False)
+
+    @field_validator("ai_compatible_endpoints")
+    @classmethod
+    def validate_compatible_endpoints(cls, value):
+        from testatlas.ai.byok import provider_registry
+
+        provider_registry(value)
+        return value
 
     @field_validator("ai_model")
     @classmethod

@@ -41,3 +41,26 @@ jobs:
 
       - name: Run tests with coverage
         run: uv run --locked pytest --cov=testatlas --cov-report=term-missing --cov-fail-under=95 -q
+
+  dashboard-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+      - name: Install locked development dependencies
+        run: uv sync --locked --extra dev
+      - name: Install browser test tooling
+        run: |
+          uv pip install 'playwright==1.64.1'
+          uv run --no-sync playwright install --with-deps chromium
+      - name: Verify source review and BYOK dashboard
+        env:
+          TESTATLAS_DASHBOARD_BROWSER: "1"
+        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py -q

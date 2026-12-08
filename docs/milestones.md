@@ -34,11 +34,17 @@ exclusion. See [the execution worker guide](execution-worker.md). Hosted smoke s
 to 25 tests. Distributed queueing, orphan reconciliation, retention/quotas, and full production
 security validation remain outstanding. No process fallback runs tests on the API host.
 
-## 4. Behavior analysis and product completion
+## 4. Behavior analysis and product completion — in progress
 
-Add source/API-contract/browser evidence, richer test generation, failure explanations grounded in
-observations, private GitHub App access, deployed-URL input, tenant authentication, quotas, and the
-full user flow. Measure discovery coverage and distinguish inferred causes from observed failures.
+Implemented [bounded source-backed planning](source-planning.md): pinned excerpts, an initial OpenAPI
+JSON contract profile, literal Python route observations, evidence-bound proposals and request-only
+BYOK. Users choose a provider and exact model ID; native OpenAI/Anthropic/Google and approved
+OpenAI-compatible endpoints have separate adapters. The dashboard reviews source before consent.
+Proposals remain separate from executable smoke tests and executed counts.
+
+Remaining: executable behavioral test compilation, browser evidence discovery, grounded failure
+diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
+quotas and production orchestration. These milestones are not equal percentages of completion.
 
 ## Use milestone 1 locally
 

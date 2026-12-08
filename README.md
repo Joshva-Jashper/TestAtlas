@@ -1,6 +1,10 @@
 # TestAtlas
 
-**AI-assisted testing for GitHub repositories.** The product goal is to accept a repository link, discover and test supported applications, and report failures with evidence. The current implementation provides safe repository inspection, static setup inference, bounded commit-pinned path-only module discovery, an immutable candidate-test contract, a bounded PydanticAI planner with optional server-wide OpenAI configuration, an initial server-rendered dashboard graph, authenticated single-owner saved run plans, SQLite persistence, and downloadable executable UI/API smoke suites. Source analysis, per-user provider settings, production hosted execution and full tenant-aware dashboard integration remain future milestones.
+**AI-assisted testing for GitHub repositories.** TestAtlas now provides commit-pinned repository
+inspection, saved UI/API smoke suites, experimental isolated Docker execution with stored evidence,
+and [source-backed test proposals with bring-your-own model](docs/source-planning.md). Saved-run
+dashboards show module graphs, verified outcomes, evidence and source review. Private GitHub access,
+executable behavioral test generation and production tenant controls remain outstanding.
 
 ## Implementation progress
 
@@ -14,7 +18,7 @@ traces, and reports for authenticated run dashboards. Default hosted execution s
 
 ## Product promise
 
-The normal run should require only a GitHub repository URL. Public repositories can be inspected without connecting GitHub. Private repositories require GitHub authorization. After the account has an AI provider configured, a user should not have to provide a deployed URL or manually type build/start commands for supported projects.
+The normal run should require only a GitHub repository URL. Public repositories can be inspected without connecting GitHub. Private repositories require GitHub authorization. For supported projects, users should not need to type build/start commands. The current source planner accepts a provider, exact model ID and request-only key; remembered account settings remain future work.
 
 TestAtlas should infer project setup from repository files such as manifests, lockfiles, runtime-version files, Dockerfiles, CI workflows, and README instructions. If it cannot safely determine or satisfy a prerequisite, it should explain the blocker and ask only for the missing information.
 
@@ -38,7 +42,7 @@ uv sync --extra dev
 uv run uvicorn testatlas.main:app --reload
 ```
 
-The planner is unconfigured unless all three server-side values are set: `TESTATLAS_AI_PROVIDER=openai`, `TESTATLAS_AI_MODEL`, and `TESTATLAS_OPENAI_API_KEY`. Supply the key via a private `.env` file for local development or a secret manager in deployment; `.env.example` contains only commented placeholders. This initial configuration is shared by the server, not user-selectable or per-user. Never include provider keys in repository API requests.
+The legacy path-only planner is unconfigured unless all three server-side values are set: `TESTATLAS_AI_PROVIDER=openai`, `TESTATLAS_AI_MODEL`, and `TESTATLAS_OPENAI_API_KEY`. Supply the key via a private `.env` file for local development or a secret manager in deployment; `.env.example` contains only commented placeholders. This legacy configuration is shared by the server. The authenticated saved-run source planner separately accepts request-only BYOK credentials and model selection; see the [source-planning guide](docs/source-planning.md). Never include keys in repository intake requests.
 
 The repository endpoints accept a repository URL. `POST /api/v1/repositories/inspect` returns setup evidence; `POST /api/v1/repositories/discover` returns the bounded path-only module inventory; and `POST /api/v1/repositories/plan` returns commit-pinned natural-language candidate tests when a PydanticAI agent is configured through the server environment or app injection. Example body:
 
@@ -61,8 +65,8 @@ uv run pytest --cov=testatlas --cov-report=term-missing --cov-fail-under=95 -q
 The inspect/discover/plan flow does not execute repository code. `/plan` uses a bounded,
 commit-pinned path inventory and returns natural-language candidates through PydanticAI when a
 server-wide provider is configured. It sends at most 40 modules and 48 KiB of metadata, has no
-source-code or execution tools, and cannot claim documented behavior from paths alone. Per-user
-provider keys and source-backed behavioral test generation remain future work.
+source-code or execution tools, and cannot claim documented behavior from paths alone. The separate authenticated source planner reads bounded source evidence and supports request-scoped
+provider/model selection. Compiling those proposals into executable behavioral tests remains future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke
 tests. The dedicated offline setup worker can install/build/start supported applications temporarily.

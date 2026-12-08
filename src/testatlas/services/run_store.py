@@ -1,5 +1,6 @@
 """Small single-owner SQLite store. All values use parameterized SQL."""
 
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -167,3 +168,62 @@ class RunPlanStore:
                 (str(attempt_id), artifact_id),
             ).fetchone()
         return row[0] if row else None
+
+    def initialize_analysis(self):
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS source_analysis (run_id TEXT PRIMARY KEY, "
+                "payload TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS source_proposals (run_id TEXT PRIMARY KEY, "
+                "payload TEXT NOT NULL)"
+            )
+
+    def save_analysis(self, analysis, initial_proposals=None):
+        if initial_proposals is not None and initial_proposals.analysis_id != analysis.analysis_id:
+            raise ValueError("Initial proposals must match this analysis.")
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO source_analysis VALUES (?, ?) ON CONFLICT(run_id) DO "
+                "UPDATE SET payload=excluded.payload",
+                (str(analysis.run_id), analysis.model_dump_json()),
+            )
+            db.execute("DELETE FROM source_proposals WHERE run_id = ?", (str(analysis.run_id),))
+            if initial_proposals is not None:
+                db.execute(
+                    "INSERT INTO source_proposals VALUES (?, ?)",
+                    (str(analysis.run_id), initial_proposals.model_dump_json()),
+                )
+
+    def get_analysis(self, run_id):
+        from testatlas.domain.source_analysis import SourceAnalysis
+
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM source_analysis WHERE run_id = ?", (str(run_id),)
+            ).fetchone()
+        return SourceAnalysis.model_validate_json(row[0]) if row else None
+
+    def save_source_proposals(self, batch):
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute(
+                "SELECT payload FROM source_analysis WHERE run_id = ?", (str(batch.run_id),)
+            ).fetchone()
+            if current is None or json.loads(current[0])["analysis_id"] != str(batch.analysis_id):
+                raise ValueError("Source analysis changed; generate proposals again.")
+            db.execute(
+                "INSERT INTO source_proposals VALUES (?, ?) ON CONFLICT(run_id) DO "
+                "UPDATE SET payload=excluded.payload",
+                (str(batch.run_id), batch.model_dump_json()),
+            )
+
+    def get_source_proposals(self, run_id):
+        from testatlas.domain.source_analysis import SourceProposalBatch
+
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM source_proposals WHERE run_id = ?", (str(run_id),)
+            ).fetchone()
+        return SourceProposalBatch.model_validate_json(row[0]) if row else None
