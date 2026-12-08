@@ -54,6 +54,7 @@ def build_run_plan(
 
 
 _TEST_SOURCE = """import json
+from decimal import Decimal
 import os
 import time
 from pathlib import Path
@@ -64,6 +65,39 @@ from playwright.sync_api import Error, expect, sync_playwright
 
 PLAN = json.loads(Path(__file__).with_name("plan.json").read_text())
 CASES = PLAN["tests"]
+
+
+def shape_error(value, schema, path="$", depth=0):
+    if depth > 4:
+        return path + ":shape_depth"
+    kind = schema["type"]
+    valid = {
+        "object": lambda: isinstance(value, dict),
+        "array": lambda: isinstance(value, list),
+        "string": lambda: isinstance(value, str),
+        "boolean": lambda: isinstance(value, bool),
+        "null": lambda: value is None,
+        "number": lambda: type(value) is int or (isinstance(value, Decimal) and value.is_finite()),
+        "integer": lambda: type(value) is int or (isinstance(value, Decimal)
+                           and value.is_finite() and value == value.to_integral_value()),
+    }[kind]()
+    if not valid:
+        return path + ":expected_" + kind
+    if kind == "object":
+        for name in schema["required"]:
+            if name not in value:
+                return path + "/" + name.replace("~", "~0").replace("/", "~1") + ":missing"
+        for name, child in schema["properties"].items():
+            if name in value:
+                failure = shape_error(value[name], child,
+                    path + "/" + name.replace("~", "~0").replace("/", "~1"), depth + 1)
+                if failure:
+                    return failure
+    return None
+
+
+def reject_constant(value):
+    raise ValueError("Non-finite numbers are not valid JSON")
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case["test_id"] for case in CASES])
@@ -79,7 +113,8 @@ def test_smoke(case):
     evidence.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     observed = {"actual_http_status": None, "error_code": None,
-                "duration_ms": 0, "body_visible": None}
+                "duration_ms": 0, "body_visible": None,
+                "json_shape_matches": None, "json_error_path": None}
     target = base.rstrip("/") + case["path"]
     try:
         with sync_playwright() as pw:
@@ -88,10 +123,31 @@ def test_smoke(case):
                 try:
                     response = context.get(target, max_redirects=0)
                     observed["actual_http_status"] = response.status
-                    assert response.status == 200, (
-                        f"Expected HTTP 200; actual HTTP {response.status}; "
-                        "expectation basis: assumption"
+                    expected_status = case.get("expected_http_status", 200)
+                    assert response.status == expected_status, (
+                        f"Expected HTTP {expected_status}; actual HTTP {response.status}; "
+                        + "expectation basis: " + case["expectation_basis"]
                     )
+                    if case.get("response_shape") is not None:
+                        observed["json_shape_matches"] = False
+                        observed["json_error_path"] = "$:invalid_json"
+                        media = response.headers.get("content-type", "").split(";", 1)[0]
+                        media = media.strip().lower()
+                        observed["json_error_path"] = "$:content_type"
+                        assert media == "application/json", "Expected application/json Content-Type"
+                        observed["json_error_path"] = "$:body_size"
+                        raw = response.body()
+                        assert len(raw) <= 65536, "JSON response exceeds the validation size limit"
+                        observed["json_error_path"] = "$:invalid_json"
+                        try:
+                            body = json.loads(raw, parse_float=Decimal,
+                                              parse_constant=reject_constant)
+                        except (ValueError, UnicodeError, RecursionError, ArithmeticError):
+                            raise AssertionError("Response is not supported valid JSON") from None
+                        error = shape_error(body, case["response_shape"])
+                        observed["json_error_path"] = error
+                        observed["json_shape_matches"] = error is None
+                        assert error is None, "JSON response shape mismatch: " + str(error)
                 finally:
                     context.dispose()
             else:
@@ -140,12 +196,14 @@ def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
         archive.writestr("pytest.ini", "[pytest]\naddopts = --junitxml=evidence/junit.xml\n")
         archive.writestr(
             "README.md",
-            """# TestAtlas smoke bundle
+            """# TestAtlas executable test bundle
 
-These are deterministic GET smoke checks generated from file paths, not AI behavioral tests.
-Review plan.json and every HTTP 200 assumption before running against an authorized test
-application. API methods are unknown; exclude endpoints where GET can change state.
-Dynamic routes and modules without a known route are omitted. No tests means no coverage.
+Review plan.json before running against an authorized test application. Smoke suites use
+path-derived HTTP 200 assumptions. Contract suites use reviewed pinned GET status expectations
+and a limited JSON type/required-property shape; provenance and assertions are in each test.
+These are platform-owned Playwright/pytest templates; no AI-written code is executed.
+Review GET side effects, server prefixes and application state. Unsupported schemas and
+unselected proposals are not covered. No tests means no coverage.
 A blocked setup does not prevent manual export; resolve its blockers before execution.
 
 Use a disposable environment. Install requirements.txt, then run:

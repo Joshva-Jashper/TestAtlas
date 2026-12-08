@@ -4,7 +4,7 @@
 inspection, saved UI/API smoke suites, experimental isolated Docker execution with stored evidence,
 and [source-backed test proposals with bring-your-own model](docs/source-planning.md). Saved-run
 dashboards show module graphs, verified outcomes, evidence and source review. Private GitHub access,
-executable behavioral test generation and production tenant controls remain outstanding.
+broader behavioral test generation and production tenant controls remain outstanding.
 
 ## Implementation progress
 
@@ -66,7 +66,9 @@ The inspect/discover/plan flow does not execute repository code. `/plan` uses a 
 commit-pinned path inventory and returns natural-language candidates through PydanticAI when a
 server-wide provider is configured. It sends at most 40 modules and 48 KiB of metadata, has no
 source-code or execution tools, and cannot claim documented behavior from paths alone. The separate authenticated source planner reads bounded source evidence and supports request-scoped
-provider/model selection. Compiling those proposals into executable behavioral tests remains future work.
+provider/model selection. Reviewed GET contracts can now be [compiled into executable Playwright
+status and JSON-shape checks](docs/contract-tests.md); UI interactions and broader behavioral
+compilation remain future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke
 tests. The dedicated offline setup worker can install/build/start supported applications temporarily.

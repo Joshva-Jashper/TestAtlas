@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID
 
@@ -227,3 +228,28 @@ class RunPlanStore:
                 "SELECT payload FROM source_proposals WHERE run_id = ?", (str(run_id),)
             ).fetchone()
         return SourceProposalBatch.model_validate_json(row[0]) if row else None
+
+    def save_compiled_plan(self, plan):
+        origin = plan.compilation
+        if origin is None:
+            raise ValueError("Compiled plan requires an origin.")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            analysis = db.execute(
+                "SELECT payload FROM source_analysis WHERE run_id = ?", (str(origin.source_run_id),)
+            ).fetchone()
+            proposals = db.execute(
+                "SELECT payload FROM source_proposals WHERE run_id = ?",
+                (str(origin.source_run_id),),
+            ).fetchone()
+            if (
+                analysis is None
+                or proposals is None
+                or json.loads(analysis[0])["analysis_id"] != str(origin.analysis_id)
+                or sha256(proposals[0].encode()).hexdigest() != origin.proposal_digest
+            ):
+                raise ValueError("Source review changed before the compiled plan was saved.")
+            db.execute(
+                "INSERT INTO run_plans VALUES (?, ?, ?)",
+                (str(plan.run_id), plan.created_at.isoformat(), plan.model_dump_json()),
+            )

@@ -1,7 +1,8 @@
 # Source-backed planning and bring-your-own model
 
-Saved runs now have a separate reviewable source-analysis and test-proposal workflow. It does
-not change the executable smoke suite, add proposals to executed counts, or execute AI output.
+Saved runs now have a separate reviewable source-analysis and test-proposal workflow. Proposals do
+not change the executable smoke suite, count as execution, or execute AI output. A separate
+[reviewed compiler](contract-tests.md) can create an executable run from supported GET contracts.
 Open a saved run at `/dashboard/runs`, select **Analyze source at this commit**, and review the
 excerpts, warnings, contract facts, and deterministic proposals before choosing an AI provider.
 
@@ -108,5 +109,5 @@ Example candidate request body (substitute a real key only in the private HTTPS 
 ```
 
 The legacy public `/api/v1/repositories/plan` remains a path-only, optional server-configured
-OpenAI planner. Do not send BYOK credentials there. Private GitHub authorization, executable
-behavioral-test compilation, failure diagnosis and production job/tenant controls remain outstanding.
+OpenAI planner. Do not send BYOK credentials there. Private GitHub authorization, richer UI/mutation test compilation, failure diagnosis and production
+job/tenant controls remain outstanding.

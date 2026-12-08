@@ -7,7 +7,27 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from testatlas.domain.modules import RepositoryModuleMap
+from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.setup import RepositorySetupPlan
+
+
+class CompilationOrigin(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    source_run_id: UUID
+    analysis_id: UUID
+    proposal_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reviewed: Literal[True] = True
+
+
+class ContractProvenance(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    case_id: str
+    fact_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    evidence_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_path: str
+    source_url: str
+    locator: str
 
 
 class SmokeTest(BaseModel):
@@ -20,7 +40,10 @@ class SmokeTest(BaseModel):
     path: str
     title: str
     expectation: str
-    expectation_basis: Literal["assumption"] = "assumption"
+    expectation_basis: Literal["assumption", "documented"] = "assumption"
+    expected_http_status: int = Field(default=200, ge=200, le=299)
+    response_shape: ResponseShape | None = None
+    provenance: ContractProvenance | None = None
     status: Literal["not_run", "blocked"] = "not_run"
 
 
@@ -33,6 +56,8 @@ class SavedRunPlan(BaseModel):
     setup: RepositorySetupPlan
     tests: tuple[SmokeTest, ...]
     execution_status: Literal["not_run"] = "not_run"
+    suite_kind: Literal["smoke", "contract"] = "smoke"
+    compilation: CompilationOrigin | None = None
     limitations: tuple[str, ...] = (
         "Smoke expectations are assumptions, not verified application requirements.",
         "Path-only discovery can miss modules and cannot establish API methods or schemas.",
@@ -44,4 +69,26 @@ class SavedRunPlan(BaseModel):
     def require_same_commit(self) -> "SavedRunPlan":
         if self.setup.commit_sha != self.inventory.commit_sha:
             raise ValueError("Setup and inventory must refer to the same commit.")
+        if self.suite_kind == "contract":
+            if (
+                self.compilation is None
+                or not self.tests
+                or any(
+                    test.provenance is None
+                    or test.expectation_basis != "documented"
+                    or test.kind != "api"
+                    for test in self.tests
+                )
+            ):
+                raise ValueError("Contract runs require reviewed provenance for every API test.")
+        elif self.compilation is not None or any(
+            test.provenance is not None
+            or test.expectation_basis != "assumption"
+            or test.response_shape is not None
+            or test.expected_http_status != 200
+            for test in self.tests
+        ):
+            raise ValueError("Smoke runs cannot claim compiled contract expectations.")
+        if len({test.test_id for test in self.tests}) != len(self.tests):
+            raise ValueError("Executable test IDs must be unique.")
         return self

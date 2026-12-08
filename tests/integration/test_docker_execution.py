@@ -22,11 +22,14 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-async def execution_fixture(tmp_path):
-    server = """require('node:http').createServer((q,r)=>{
+async def execution_fixture(tmp_path, server_source=None):
+    server = (
+        server_source
+        or """require('node:http').createServer((q,r)=>{
       r.writeHead(q.url.includes('fail') ? 500 : 200, {'Content-Type':'text/html'});
       r.end('<html><body>TestAtlas controlled fixture</body></html>');
     }).listen(3000,'127.0.0.1')"""
+    )
     setup, request, source = await fixture(tmp_path, server_source=server)
     seccomp = Path(os.environ["TESTATLAS_RUNNER_SECCOMP"])
     apparmor = Path(__file__).parents[1] / "fixtures/runner.apparmor"
@@ -133,3 +136,79 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
         response = client.get(url, auth=auth)
         assert response.status_code == 200 and response.content.startswith(b"\x89PNG")
         assert response.headers["content-disposition"].startswith("attachment;")
+
+
+@pytest.mark.asyncio
+async def test_real_compiled_contract_status_and_json_failures(tmp_path):
+    import json
+
+    from testatlas.services.source_analysis import analyze_sources, contract_proposals
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    server = """require('node:http').createServer((q,r)=>{
+      if(q.url==='/'){r.writeHead(200);r.end('ready');return;}
+      r.writeHead(q.url==='/wrong-status' ? 200 : 201, {'Content-Type':'application/json'});
+      r.end(JSON.stringify(q.url==='/bad-shape' ? {private:'do-not-store-body'} : {id:1}));
+    }).listen(3000,'127.0.0.1')"""
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    schema = {"type": "object", "required": ["id"], "properties": {"id": {"type": "integer"}}}
+    document = json.dumps(
+        {
+            "openapi": "3.1.0",
+            "paths": {
+                path: {
+                    "get": {
+                        "responses": {"201": {"content": {"application/json": {"schema": schema}}}}
+                    }
+                }
+                for path in ("/created", "/bad-shape", "/wrong-status")
+            },
+        }
+    )
+    analysis = analyze_sources(original, ("openapi.json",), 0, {"openapi.json": document})
+    batch = contract_proposals(analysis)
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase)
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
+    outcomes = {outcome.test_id: outcome for outcome in bundle.outcomes}
+    for test in plan.tests:
+        outcome = outcomes[test.test_id]
+        assert outcome.expected_http_status == 201
+        assert outcome.status == ("passed" if test.path == "/created" else "failed")
+        if test.path == "/created":
+            assert outcome.actual_http_status == 201 and outcome.json_shape_matches
+        if test.path == "/bad-shape":
+            assert outcome.actual_http_status == 201 and outcome.json_error_path == "$/id:missing"
+            assert outcome.json_shape_matches is False
+    assert all(b"do-not-store-body" not in body for _, body in bundle.artifacts)
+    await assert_removed(backend.setup, request)
+    remaining = await backend.setup.cli.call(
+        "ps",
+        "--all",
+        "--filter",
+        f"name=^/testatlas-tests-{request.run_id.hex}$",
+        "--format",
+        "{{.Names}}",
+    )
+    assert remaining.code == 0 and not remaining.stdout.strip()

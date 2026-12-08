@@ -1,8 +1,31 @@
 """Source review UI. No credentials are rendered back into the page."""
 
+import json
 from html import escape
 
+from testatlas.services.test_compilation import compilation_preview
+
 SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
+  const controls = document.querySelector("[data-execution-run]");
+  if (controls) {
+    const executionRoot = "/api/v1/runs/" + controls.dataset.executionRun + "/executions";
+    controls.querySelectorAll("button[data-execution-action]").forEach(button => {
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const suffix = button.dataset.executionAction === "cancel" ? "/cancel" : "";
+          const response = await fetch(executionRoot + suffix,
+            {method: "POST", credentials: "same-origin"});
+          if (!response.ok) throw new Error("Execution request failed. Refresh to check state.");
+          location.reload();
+        } catch (error) {
+          controls.querySelector("[role=status]").textContent = error.message;
+          button.disabled = false;
+        }
+      });
+    });
+    if (controls.dataset.active === "true") setTimeout(() => location.reload(), 3000);
+  }
   const panel = document.querySelector("[data-source-run]");
   if (!panel) return;
   const root = "/api/v1/runs/" + panel.dataset.sourceRun;
@@ -18,7 +41,26 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
       location.reload();
     } catch (error) { status.textContent = error.message; analyze.disabled = false; }
   });
-  const form = panel.querySelector("form");
+  const compileForm = panel.querySelector("[data-compile-form]");
+  if (compileForm) compileForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!compileForm.reportValidity()) return;
+    const selected = [...compileForm.querySelectorAll("[name=case_select]:checked")];
+    if (!selected.length) { status.textContent = "Select at least one supported test."; return; }
+    const button = compileForm.querySelector("button");
+    button.disabled = true;
+    try {
+      const response = await fetch(root + "/compile", {method: "POST", credentials: "same-origin",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({
+          analysis_id: compileForm.dataset.analysisId,
+          proposal_digest: compileForm.dataset.proposalDigest,
+          case_ids: selected.map(input => input.value), reviewed: true})});
+      if (!response.ok) throw new Error("Compilation failed. Refresh and review supported tests.");
+      const plan = await response.json();
+      location.assign("/dashboard/runs/" + encodeURIComponent(plan.run_id));
+    } catch (error) { status.textContent = error.message; button.disabled = false; }
+  });
+  const form = panel.querySelector("[data-model-form]");
   if (!form) return;
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -72,7 +114,7 @@ def render_source_panel(plan, analysis, proposals, providers):
         "<h3>Bring your own model</h3><p>Use the exact model ID from your provider. "
         "The model must support structured output. Keys are used for this request only; "
         "they are not saved. Review excerpts for sensitive data before sharing.</p>"
-        '<form autocomplete="off"><label>Provider <select name="provider">'
+        '<form data-model-form autocomplete="off"><label>Provider <select name="provider">'
     )
     html += "".join(f'<option value="{escape(name)}">{escape(name)}</option>' for name in providers)
     html += (
@@ -107,4 +149,33 @@ def render_source_panel(plan, analysis, proposals, providers):
                 item = evidence[ref]
                 html += f"<p>Evidence: {escape(item.source_path)} — {escape(item.locator)}</p>"
             html += "</details>"
+    if proposals is not None and proposals.analysis_id == analysis.analysis_id:
+        preview = compilation_preview(analysis, proposals)
+        html += (
+            "<h3>Compile reviewed API tests</h3><p>Select supported contract checks. "
+            "Creating a new run preserves this source plan and does not start execution.</p>"
+            f'<form data-compile-form data-analysis-id="{analysis.analysis_id}" '
+            f'data-proposal-digest="{preview["proposal_digest"]}">'
+        )
+        for item in preview["cases"]:
+            if item["supported"]:
+                test = item["test"]
+                html += (
+                    '<p><label><input type="checkbox" name="case_select" '
+                    f'value="{escape(item["case_id"], quote=True)}"> '
+                    f"{escape(test['title'])} — HTTP {test['expected_http_status']}</label></p>"
+                )
+                if test["response_shape"] is not None:
+                    html += (
+                        "<pre>" + escape(json.dumps(test["response_shape"], indent=2)) + "</pre>"
+                    )
+                else:
+                    html += "<p>Status-only check; response body is not covered.</p>"
+            else:
+                html += f"<p>{escape(item['case_id'])}: {escape(item['reason'])}</p>"
+        html += (
+            '<p><label><input type="checkbox" name="reviewed" required> '
+            "I reviewed these assertions, server paths, application state and GET side effects."
+            '</label></p><button type="submit">Create executable contract run</button></form>'
+        )
     return html + "</section>"
