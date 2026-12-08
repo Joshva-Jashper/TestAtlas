@@ -1,0 +1,49 @@
+name: Offline preflight fixture
+
+on:
+  push:
+    branches: [codex/milestone-2-preflight]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra dev
+      - name: Configure user namespaces on this disposable runner
+        run: |
+          sudo systemctl stop docker.service docker.socket
+          sudo mkdir -p /etc/docker
+          sudo python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path('/etc/docker/daemon.json')
+          config = json.loads(path.read_text()) if path.exists() else {}
+          config['userns-remap'] = 'default'
+          path.write_text(json.dumps(config))
+          PY
+          sudo systemctl start docker
+      - name: Load controlled-fixture security profiles
+        run: |
+          curl --fail --silent --show-error --location \
+            https://raw.githubusercontent.com/moby/profiles/a0fa70805f742f7da15b367770d802ea2a86c68b/seccomp/default.json \
+            -o "$RUNNER_TEMP/testatlas-seccomp.json"
+          sudo apparmor_parser -r tests/fixtures/preflight.apparmor
+          echo "TESTATLAS_DOCKER_SECCOMP=$RUNNER_TEMP/testatlas-seccomp.json" >> "$GITHUB_ENV"
+      - name: Resolve trusted fixture image to an immutable digest
+        run: |
+          docker pull node:22-bookworm-slim
+          fixture_image=$(docker image inspect node:22-bookworm-slim --format '{{index .RepoDigests 0}}')
+          fixture_digest="${fixture_image#*@}"
+          echo "TESTATLAS_DOCKER_FIXTURE_IMAGE=docker.io/library/node@$fixture_digest" >> "$GITHUB_ENV"
+      - name: Run offline install, build, readiness, and cancellation checks
+        run: uv run --locked pytest tests/integration/test_docker_setup.py -q

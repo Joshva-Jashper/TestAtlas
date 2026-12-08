@@ -1,13 +1,15 @@
 # Isolated runner: threat model and enablement gates
 
-**Status:** Contract and policy validation only. No Docker adapter is implemented or enabled.
+**Status:** Contracts plus an experimental offline Docker preflight adapter are implemented.
+Hosted execution remains disabled; independent review and deployment validation are still required.
+See [the preflight worker guide](preflight-worker.md) for supported controls and remaining gaps.
 **Execution boundary:** Repository code, dependency installation hooks, generated tests, application behavior, browser content, and returned artifacts are untrusted.
 
 ## Assets and trust boundaries
 
 TestAtlas must protect GitHub and AI-provider credentials, platform database/queue/object-store credentials, other tenants' data, the host kernel and control plane, and the integrity of commit-pinned results. The API and orchestration services may validate plans and dispatch work, but must never evaluate repository-defined commands. Only a separately reviewed sandbox backend may execute them.
 
-The current development environment has no Docker CLI or daemon. This phase therefore implements a backend-neutral request/result contract and a fail-closed disabled runner; it does not establish that any container configuration is safe.
+The current development environment has no Docker CLI or daemon. Local validation therefore covers contracts and mocked adapter behavior; live fixture checks run separately on a disposable CI worker. Neither proves that a production container configuration is safe.
 
 ## Intended data flow
 
@@ -23,7 +25,7 @@ The current development environment has no Docker CLI or daemon. This phase ther
 
 These checks validate a data contract only. A Pydantic object cannot enforce kernel isolation, network policy, credential removal, quota enforcement, image provenance, or cleanup. A passing contract test is not evidence that a Docker backend is safe.
 
-`src/testatlas/domain/run.py` adds a pure, immutable lifecycle model for commit-pinned runs. It validates monotonic timestamps and legal transitions through queued, preparing, running, collecting, cancellation-requested, and terminal states; failure, blocked, and timeout states require bounded reason codes rather than raw error text. This model is not connected to persistence, a queue, or a coordinator, and it does not enforce backend cancellation, deadlines, retries, quotas, or cleanup.
+`src/testatlas/domain/run.py` adds a pure, immutable lifecycle model for commit-pinned runs. It validates monotonic timestamps and legal transitions through queued, preparing, running, collecting, cancellation-requested, and terminal states; failure, blocked, and timeout states require bounded reason codes rather than raw error text. The separate milestone-2 preflight coordinator persists setup attempts; this execution lifecycle model is still not connected to a queue, and it does not enforce backend cancellation, deadlines, retries, quotas, or cleanup.
 
 ## Backend requirements before enabling execution
 
@@ -38,6 +40,7 @@ These checks validate a data contract only. A Pydantic object cannot enforce ker
 
 ## Required validation before fixture preflight
 
-A future Docker/backend adapter remains blocked until an independent review verifies deployment settings and a disposable adversarial test environment demonstrates: no credential observability; no direct egress or metadata access, including IPv6 and DNS-rebinding cases; isolation from host, control plane, and other tenants; hard resource limits under load; image/runtime identity; descendant cancellation and cleanup after worker/backend failure; and bounded private artifact handling. Only after those gates pass should the pinned Sauce Labs commit be used for the first controlled preflight. That preflight must verify runtime provisioning, `npm ci`, startup, port/health check, cancellation, and teardown.
+Enabling a hosted Docker/backend adapter remains blocked until an independent review verifies deployment settings and a disposable adversarial test environment demonstrates: no credential observability; no direct egress or metadata access, including IPv6 and DNS-rebinding cases; isolation from host, control plane, and other tenants; hard resource limits under load; image/runtime identity; descendant cancellation and cleanup after worker/backend failure; and bounded private artifact handling. Only after those gates pass should the pinned Sauce Labs commit be used for the first controlled preflight. That preflight must verify runtime provisioning, `npm ci`, startup, port/health check, cancellation, and teardown.
 
-Until then, execution is disabled. No fixture code, dependency installation, or repository-defined command has been run by this phase.
+Until those gates pass, hosted execution stays disabled. The offline adapter and controlled-fixture workflow are development validation tools, not approval for arbitrary untrusted workloads.
+
