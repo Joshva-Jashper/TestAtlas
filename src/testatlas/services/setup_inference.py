@@ -13,8 +13,8 @@ _SERVER_PORT_VALUE = re.compile(r"\bport\s*:\s*(\d{1,5})")
 _VITE_CONFIG = re.compile(r"^vite\.config\.(?:[cm]?[jt]s)$")
 
 
-def _exact_node_version(value: str | None) -> str | None:
-    if value is None:
+def _exact_node_version(value: Any) -> str | None:
+    if not isinstance(value, str):
         return None
     match = _EXACT_NODE_VERSION.fullmatch(value.strip())
     if match is None:

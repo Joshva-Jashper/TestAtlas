@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from pydantic_ai import Agent
 
 from testatlas.ai.planning import CandidateTestSet
@@ -13,9 +13,11 @@ from testatlas.ai.provider_config import (
     close_configured_candidate_test_agent,
 )
 from testatlas.api.repositories import router as repositories_router
+from testatlas.api.runs import router as runs_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.services.github_metadata import GitHubMetadataClient, build_github_http_client
+from testatlas.services.run_store import RunPlanStore
 from testatlas.web.dashboard import (
     DashboardModuleSource,
     EmptyDashboardModuleSource,
@@ -44,6 +46,9 @@ def create_app(
         app.state.github_http_client = http_client
         app.state.github_metadata_client = GitHubMetadataClient(http_client)
         app.state.github_total_timeout_seconds = app_settings.github_total_timeout_seconds
+        app.state.run_access_token = app_settings.run_access_token
+        if app_settings.run_access_token is not None:
+            app.state.run_plan_store = RunPlanStore(app_settings.run_database_path)
         managed_agent = None
         try:
             if candidate_test_agent is None:
@@ -67,6 +72,15 @@ def create_app(
     app.state.candidate_test_agent = candidate_test_agent
     app.state.planning_total_timeout_seconds = app_settings.planning_total_timeout_seconds
     app.include_router(repositories_router)
+    app.include_router(runs_router)
+
+    @app.middleware("http")
+    async def private_run_responses(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith(("/api/v1/runs", "/dashboard/runs")):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.include_router(dashboard_router)
 
     @app.get("/health/live", tags=["health"])

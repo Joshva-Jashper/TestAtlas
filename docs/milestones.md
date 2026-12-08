@@ -1,0 +1,56 @@
+# Four implementation milestones
+
+These are acceptance milestones, not equal percentages of engineering effort.
+
+## 1. Saved plans and executable smoke exports — implemented
+
+- Create a public-repository run plan from one exact commit.
+- Save setup evidence, path-derived modules, and deterministic UI/API smoke definitions in SQLite.
+- Require single-owner authentication for saved plans, graphs, and exports.
+- Display separate UI/API module rows, blockers, coverage limitations, and truthful not-run states.
+- Export executable pytest/Playwright smoke tests with a manifest, JUnit configuration,
+  UI screenshot/trace capture, and local execution instructions.
+- Verify persistence across application restarts and prevent partial saves on upstream failure.
+
+This milestone does not execute tests or store execution evidence. Generated HTTP 200 expectations
+are assumptions requiring review, not verified behavioral specifications. Routes requiring data,
+unknown routes, components, and services remain uncovered. No AI provider is needed for these
+smoke templates; the existing AI candidate planner remains separate.
+
+## 2. Isolated application setup
+
+Implement exact-commit checkout, runtime provisioning, dependency installation, startup/readiness,
+resource and network limits, deadline enforcement, cancellation, and teardown on a dedicated
+sandbox backend. Meet the runner threat-model gates before enabling untrusted workloads.
+
+## 3. Execution and evidence
+
+Run UI/API suites in isolated workers, persist per-test outcomes and bounded evidence, and connect
+those results to graphs. Validate result identity and artifact boundaries. Add queued jobs,
+reconciliation, and worker failure handling. No process fallback on the API host.
+
+## 4. Behavior analysis and product completion
+
+Add source/API-contract/browser evidence, richer test generation, failure explanations grounded in
+observations, private GitHub App access, deployed-URL input, tenant authentication, quotas, and the
+full user flow. Measure discovery coverage and distinguish inferred causes from observed failures.
+
+## Use milestone 1 locally
+
+1. Run `uv sync --locked --extra dev`.
+2. Set `TESTATLAS_RUN_ACCESS_TOKEN` to a private random value of at least 32 characters.
+3. Run `uv run uvicorn testatlas.main:app --host 127.0.0.1 --port 8000`.
+4. Open `/docs`; authenticate the run endpoints with username `testatlas` and that token as password.
+5. POST `/api/v1/runs` with `{"repository_url":"https://github.com/owner/repo"}`.
+6. Open `/dashboard/runs`, authenticate with the same credentials, and select the saved run.
+7. Download and review the test bundle. Follow its README to run it in your authorized test environment.
+
+The database defaults to `.testatlas/runs.sqlite3`; set `TESTATLAS_RUN_DATABASE_PATH` to change it.
+Keep the directory private and back it up as needed. The first version is a single-owner local
+workflow, not multi-tenant authentication. Use HTTPS if deployed behind a private reverse proxy;
+HTTP Basic credentials must never travel over public plaintext HTTP. Existing public inspect,
+discover, and AI plan endpoints keep their previous behavior; do not expose a configured shared AI
+key publicly without separate access, request, and cost controls.
+
+No Docker CLI/daemon was available during implementation, so container execution and browser
+execution of exported bundles are not validated by this milestone's unit/API checks.
