@@ -13,6 +13,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from testatlas.api.schemas import RepositoryInspectRequest
 from testatlas.domain.dashboard import DashboardTestCase, ModuleTestSummary, TestStatus
 from testatlas.domain.modules import discover_repository_modules
+from testatlas.domain.preflight import PreflightAttempt
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.services.github_metadata import (
@@ -20,6 +21,7 @@ from testatlas.services.github_metadata import (
     GitHubUpstreamUnavailable,
     RepositoryUnavailable,
 )
+from testatlas.services.preflight import PreflightBusy
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
@@ -166,13 +168,51 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 )
     blockers = "".join(f"<li>{escape(value)}</li>" for value in plan.setup.blockers)
     limitations = "".join(f"<li>{escape(value)}</li>" for value in plan.limitations)
+    preflight = await asyncio.to_thread(_store(request).latest_preflight, run_id)
+    preflight_html = "<p>Application preflight: not requested.</p>"
+    if preflight is not None:
+        events = "".join(f"<li>{event.phase}</li>" for event in preflight.events)
+        preflight_html = (
+            f"<h3>Application preflight: {preflight.status}</h3>"
+            f"<p>Reason: {preflight.reason_code or 'none'}. "
+            f"Cleanup confirmed: {str(preflight.cleanup_confirmed).lower()}.</p>"
+            f"<ol>{events}</ol><p>A ready preflight means temporary readiness was observed; "
+            "its container has been removed. Smoke tests have not been executed.</p>"
+        )
     details = (
         f'<section class="panel"><h2>{escape(plan.inventory.repository)}</h2>'
         f"<p>Commit: {plan.inventory.commit_sha} · Execution: not run</p>"
         f"<p>Setup: {plan.setup.status}. Discovered modules: {len(plan.inventory.modules)}. "
         "Only concrete page/API routes receive smoke tests; other modules remain uncovered.</p>"
-        f"<ul>{blockers}</ul><ul>{limitations}</ul>"
+        f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}"
         f'<a href="/api/v1/runs/{plan.run_id}/bundle">Download executable smoke tests</a>'
         ' · <a href="/dashboard/runs">All runs</a></section>'
     )
     return _page(render_dashboard(summaries).replace("</header>", f"</header>{details}", 1))
+
+
+@router.post("/api/v1/runs/{run_id}/preflight", response_model=PreflightAttempt, status_code=202)
+async def start_preflight(run_id: UUID, request: Request) -> PreflightAttempt:
+    plan = await _get(request, run_id)
+    try:
+        return await request.app.state.preflight_service.start(plan)
+    except PreflightBusy as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/api/v1/runs/{run_id}/preflight", response_model=PreflightAttempt)
+async def get_preflight(run_id: UUID, request: Request) -> PreflightAttempt:
+    await _get(request, run_id)
+    attempt = await asyncio.to_thread(_store(request).latest_preflight, run_id)
+    if attempt is None:
+        raise HTTPException(404, "No preflight has been requested.")
+    return attempt
+
+
+@router.post("/api/v1/runs/{run_id}/preflight/cancel")
+async def cancel_preflight(run_id: UUID, request: Request) -> dict[str, bool]:
+    await _get(request, run_id)
+    cancelled = await request.app.state.preflight_service.cancel(run_id)
+    if not cancelled:
+        raise HTTPException(409, "No active preflight exists on this worker.")
+    return {"cancelled": True}
