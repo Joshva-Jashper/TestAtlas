@@ -33,7 +33,7 @@ rejects compilation if the reviewed analysis or proposals changed before saving.
   nested required fields apply when their parent object is present. Additional properties are allowed.
 - Types: object, array, string, number, integer, boolean and null. Arrays receive only an array-type
   check; schemas declaring `items` are unsupported. Booleans are not numbers; integral JSON numbers
-  such as `1.0` satisfy integer checks. Descriptive title/description/example metadata adds no assertions.
+  such as `1.0` satisfy integer checks. Decimal parsing avoids float overflow for large exponents. Descriptive title/description/example metadata adds no assertions.
 
 The schema subset rejects unimplemented constraints instead of silently dropping them: references,
 formats, nullable/union schemas, item schemas, bounds, patterns, enums, composition and

@@ -54,7 +54,7 @@ def build_run_plan(
 
 
 _TEST_SOURCE = """import json
-import math
+from decimal import Decimal
 import os
 import time
 from pathlib import Path
@@ -77,9 +77,9 @@ def shape_error(value, schema, path="$", depth=0):
         "string": lambda: isinstance(value, str),
         "boolean": lambda: isinstance(value, bool),
         "null": lambda: value is None,
-        "number": lambda: type(value) is int or (type(value) is float and math.isfinite(value)),
-        "integer": lambda: type(value) is int or (type(value) is float and math.isfinite(value)
-                           and value.is_integer()),
+        "number": lambda: type(value) is int or (isinstance(value, Decimal) and value.is_finite()),
+        "integer": lambda: type(value) is int or (isinstance(value, Decimal)
+                           and value.is_finite() and value == value.to_integral_value()),
     }[kind]()
     if not valid:
         return path + ":expected_" + kind
@@ -140,8 +140,9 @@ def test_smoke(case):
                         assert len(raw) <= 65536, "JSON response exceeds the validation size limit"
                         observed["json_error_path"] = "$:invalid_json"
                         try:
-                            body = json.loads(raw, parse_constant=reject_constant)
-                        except (ValueError, UnicodeError, RecursionError):
+                            body = json.loads(raw, parse_float=Decimal,
+                                              parse_constant=reject_constant)
+                        except (ValueError, UnicodeError, RecursionError, ArithmeticError):
                             raise AssertionError("Response is not supported valid JSON") from None
                         error = shape_error(body, case["response_shape"])
                         observed["json_error_path"] = error

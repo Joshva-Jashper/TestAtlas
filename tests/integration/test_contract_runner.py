@@ -29,7 +29,17 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         "required": ["id"],
         "properties": {"id": {"type": "integer"}, "optional": {"type": "string"}},
     }
-    paths = ("/good", "/missing", "/type", "/status", "/invalid", "/media", "/large", "/nan")
+    paths = (
+        "/good",
+        "/big-integer",
+        "/missing",
+        "/type",
+        "/status",
+        "/invalid",
+        "/media",
+        "/large",
+        "/nan",
+    )
     document = json.dumps(
         {
             "openapi": "3.1.0",
@@ -62,6 +72,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
     # Unselected optional property and mathematically integral JSON numbers are valid.
     responses = {
         "/good": b'{"id":1.0,"private":"sensitive-value-never-log"}',
+        "/big-integer": b'{"id":1e999}',
         "/missing": b'{"private":"sensitive-value-never-log"}',
         "/type": b'{"id":true}',
         "/status": b'{"id":1}',
@@ -101,7 +112,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             timeout=60,
         )
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "7 failed, 1 passed" in result.stdout
+        assert "7 failed, 2 passed" in result.stdout
         assert "sensitive-value-never-log" not in result.stdout + result.stderr
         assert set(calls) == {("GET", path) for path in paths}
         errors = {
@@ -116,7 +127,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             observed = json.loads(
                 (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
             )
-            if case.path == "/good":
+            if case.path in {"/good", "/big-integer"}:
                 assert observed["actual_http_status"] == 201 and observed["json_shape_matches"]
                 assert observed["error_code"] is None
             else:
