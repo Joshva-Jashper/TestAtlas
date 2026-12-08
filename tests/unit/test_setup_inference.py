@@ -204,3 +204,11 @@ def test_missing_start_script_and_vite_profile_require_review() -> None:
     assert plan.start_command is None
     assert any("No non-empty root" in blocker for blocker in plan.blockers)
     assert any("does not match" in blocker for blocker in plan.blockers)
+
+
+def test_numeric_volta_node_is_a_blocker_instead_of_server_error() -> None:
+    manifest = json.loads(SAUCE_PACKAGE_JSON)
+    manifest["volta"]["node"] = 24
+    plan = infer_repository_setup(sample_snapshot(nvmrc=None, package_json=json.dumps(manifest)))
+    assert plan.status == "needs_review"
+    assert plan.runtime_version is None

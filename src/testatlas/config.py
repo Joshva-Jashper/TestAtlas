@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -21,6 +22,8 @@ class Settings(BaseSettings):
     github_total_timeout_seconds: float = Field(default=30.0, gt=0, le=90)
     planning_total_timeout_seconds: float = Field(default=60.0, gt=0, le=180)
     github_user_agent: str = "TestAtlas/0.1.0"
+    run_access_token: SecretStr | None = Field(default=None, repr=False, min_length=32)
+    run_database_path: Path = Path(".testatlas/runs.sqlite3")
     ai_provider: Literal["openai"] | None = None
     ai_model: str | None = Field(default=None, min_length=1, max_length=100)
     openai_api_key: SecretStr | None = Field(default=None, repr=False)
