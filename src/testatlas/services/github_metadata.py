@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
 import re
 from datetime import datetime
@@ -264,6 +265,50 @@ class GitHubMetadataClient:
             for entry in tree.tree
             if entry.type == "blob" and entry.mode in {"100644", "100755"}
         )
+
+    async def read_source_file(
+        self,
+        repository: GitHubRepositoryRef,
+        commit_sha: str,
+        path: str,
+        max_file_bytes: int = 24 * 1024,
+    ) -> str | None:
+        from testatlas.services.source_analysis import safe_source_path
+
+        if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not safe_source_path(path):
+            raise ValueError("Source reads require a pinned commit and an eligible relative path.")
+        owner, name = self._repository_path(repository)
+        payload = await self._get_json(
+            f"/repos/{owner}/{name}/contents/{quote(path, safe='/')}",
+            params={"ref": commit_sha},
+            max_bytes=MAX_CONTENT_RESPONSE_BYTES,
+            not_found_ok=True,
+        )
+        if payload is None:
+            return None
+        if (
+            not isinstance(payload, dict)
+            or payload.get("type") != "file"
+            or payload.get("path") != path
+            or payload.get("encoding") != "base64"
+            or not isinstance(payload.get("content"), str)
+        ):
+            raise GitHubUpstreamUnavailable("GitHub returned invalid source-file metadata.")
+        try:
+            raw = base64.b64decode("".join(payload["content"].split()), validate=True)
+            if len(raw) > max_file_bytes:
+                return None
+            blob = hashlib.sha1(
+                b"blob " + str(len(raw)).encode() + b"\0" + raw, usedforsecurity=False
+            ).hexdigest()
+            if payload.get("sha") != blob:
+                raise GitHubUpstreamUnavailable(
+                    "GitHub source-file content failed integrity validation."
+                )
+            text = raw.decode("utf-8")
+            return None if "\0" in text else text
+        except (binascii.Error, UnicodeError) as exc:
+            raise GitHubUpstreamUnavailable("GitHub returned invalid source-file text.") from exc
 
     async def _read_root_file(
         self,

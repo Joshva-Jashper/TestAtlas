@@ -27,6 +27,7 @@ from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 from testatlas.web.dashboard import render_dashboard
+from testatlas.web.source_planning import SCRIPT, render_source_panel
 
 _auth = HTTPBasic(auto_error=False)
 
@@ -66,6 +67,15 @@ async def _get(request: Request, run_id: UUID) -> SavedRunPlan:
     if plan is None:
         raise HTTPException(404, "Run not found.")
     return plan
+
+
+@router.get("/api/v1/runs/planning.js", include_in_schema=False)
+async def planning_script() -> Response:
+    return Response(
+        SCRIPT,
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.post("/api/v1/runs", response_model=SavedRunPlan, status_code=201)
@@ -130,7 +140,7 @@ def _page(html: str) -> HTMLResponse:
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": (
                 "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
-                "form-action 'none'; frame-ancestors 'none'"
+                "form-action 'self'; frame-ancestors 'none'; script-src 'self'; connect-src 'self'"
             ),
         },
     )
@@ -243,7 +253,14 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         f'<a href="/api/v1/runs/{plan.run_id}/bundle">Download executable smoke tests</a>'
         ' · <a href="/dashboard/runs">All runs</a></section>'
     )
-    return _page(render_dashboard(summaries).replace("</header>", f"</header>{details}", 1))
+    analysis = await asyncio.to_thread(_store(request).get_analysis, run_id)
+    proposals = await asyncio.to_thread(_store(request).get_source_proposals, run_id)
+    source_panel = render_source_panel(
+        plan, analysis, proposals, request.app.state.provider_registry
+    )
+    html = render_dashboard(summaries).replace("</header>", f"</header>{details}{source_panel}", 1)
+    html = html.replace("</body>", '<script src="/api/v1/runs/planning.js" defer></script></body>')
+    return _page(html)
 
 
 @router.post("/api/v1/runs/{run_id}/preflight", response_model=PreflightAttempt, status_code=202)

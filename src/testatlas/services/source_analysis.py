@@ -1,0 +1,379 @@
+"""Bounded static reading: no imports, eval, compilation, shell, or reference fetching."""
+
+import ast
+import json
+import re
+from hashlib import sha256
+from urllib.parse import quote
+from uuid import uuid4
+
+from testatlas.domain.run_plan import SavedRunPlan
+from testatlas.domain.source_analysis import (
+    AnalysisModule,
+    SourceAnalysis,
+    SourceEvidence,
+    SourceFact,
+    SourceProposal,
+    bind_source_proposals,
+)
+
+MAX_SOURCE_FILES = 8
+MAX_SOURCE_FILE_BYTES = 24 * 1024
+MAX_FACTS = 64
+MAX_CONTRACT_OPERATIONS = 32
+_CONTRACT_NAMES = {"openapi.json", "swagger.json"}
+_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
+_SECRET = re.compile(
+    r"(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|"
+    r"gsk_[A-Za-z0-9_]{12,}|AIza[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{12,}|"
+    r"AKIA[A-Z0-9]{16}|-----BEGIN[^\n]*PRIVATE KEY-----[\s\S]*?"
+    r"-----END[^\n]*PRIVATE KEY-----)"
+)
+
+
+class AnalysisLimit(ValueError):
+    pass
+
+
+def safe_source_path(path: str) -> bool:
+    parts = path.split("/")
+    lower = path.lower()
+    return (
+        bool(path)
+        and len(path.encode()) <= 512
+        and not path.startswith("/")
+        and "\\" not in path
+        and not any(part in {"", ".", ".."} or part.startswith(".") for part in parts)
+        and not any(ord(c) < 32 or ord(c) == 127 for c in path)
+        and not any(
+            word in lower
+            for word in ("node_modules/", "vendor/", "credentials", "secrets", "private_key")
+        )
+    )
+
+
+def select_source_files(plan: SavedRunPlan, paths: tuple[str, ...]):
+    module_paths = {module.source_path for module in plan.inventory.modules}
+
+    def priority(path):
+        basename = path.rsplit("/", 1)[-1].lower()
+        if basename in _CONTRACT_NAMES:
+            return 0
+        if path.lower() in {"readme.md", "requirements.md", "docs/requirements.md"}:
+            return 1
+        return 2
+
+    candidates = sorted(
+        {
+            path
+            for path in paths
+            if safe_source_path(path)
+            and (
+                path.rsplit("/", 1)[-1].lower() in _CONTRACT_NAMES
+                or path.lower() in {"readme.md", "requirements.md", "docs/requirements.md"}
+                or path in module_paths
+                and path.rsplit(".", 1)[-1].lower()
+                in {"py", "js", "jsx", "ts", "tsx", "html", "vue", "svelte"}
+            )
+        },
+        key=lambda path: (priority(path), path),
+    )
+    return tuple(candidates[:MAX_SOURCE_FILES]), max(0, len(candidates) - MAX_SOURCE_FILES)
+
+
+def _digest(value: str) -> str:
+    return sha256(value.encode()).hexdigest()[:24]
+
+
+def _route(value) -> bool:
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= 400
+        and value.startswith("/")
+        and not value.startswith("//")
+        and not any(c in value for c in "?#\\\r\n")
+        and all(ord(c) >= 32 for c in value)
+    )
+
+
+def _has_ref(value) -> bool:
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if "$ref" in item:
+                return True
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
+
+
+def analyze_sources(
+    plan: SavedRunPlan, selected_files, omitted: int, contents: dict[str, str | None]
+):
+    evidence, facts, modules, warnings = [], [], {}, []
+    source_modules = {module.source_path: module for module in plan.inventory.modules}
+    operation_count = 0
+
+    def add_evidence(path, content, kind, locator, excerpt):
+        sanitized = _SECRET.sub("[REDACTED]", excerpt)
+        digest = sha256(content.encode()).hexdigest()
+        item = SourceEvidence(
+            evidence_id=_digest(path + digest + locator),
+            source_path=path,
+            source_url=(
+                f"https://github.com/{plan.inventory.repository}/blob/"
+                f"{plan.inventory.commit_sha}/{quote(path, safe='/')}"
+            ),
+            content_sha256=digest,
+            kind=kind,
+            locator=locator,
+            excerpt=sanitized[:4000],
+            redacted=sanitized != excerpt,
+        )
+        evidence.append(item)
+        return item.evidence_id
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate contract key")
+            result[key] = value
+        return result
+
+    for path in selected_files:
+        content = contents.get(path)
+        if content is None:
+            warnings.append(f"{path}: unavailable or above the text-size limit.")
+            continue
+        if len(content.encode()) > MAX_SOURCE_FILE_BYTES:
+            raise AnalysisLimit("Source file exceeds the bounded analysis profile.")
+        base = source_modules.get(path)
+        module_id = base.module_id if base else f"source:{path}"
+        modules[module_id] = AnalysisModule(
+            module_id=module_id, source_path=path, kind=base.kind if base else "source_context"
+        )
+        add_evidence(
+            path,
+            content,
+            "context",
+            "excerpt:lines-1-60",
+            "\n".join(content.splitlines()[:60])[:4000],
+        )
+        if path.rsplit("/", 1)[-1].lower() in _CONTRACT_NAMES:
+            try:
+                document = json.loads(content, object_pairs_hook=unique_object)
+                if not isinstance(document, dict) or not re.fullmatch(
+                    r"3\.[01]\.\d+", str(document.get("openapi", ""))
+                ):
+                    warnings.append(f"{path}: only OpenAPI 3.0/3.1 JSON contracts are supported.")
+                    continue
+                paths = document.get("paths", {})
+                if not isinstance(paths, dict):
+                    warnings.append(f"{path}: paths must be a JSON object.")
+                    continue
+                for route, path_item in paths.items():
+                    if not _route(route) or not isinstance(path_item, dict):
+                        warnings.append(f"{path}: unsupported path entry.")
+                        continue
+                    for method, operation in path_item.items():
+                        if method not in _METHODS:
+                            continue
+                        operation_count += 1
+                        if operation_count > MAX_CONTRACT_OPERATIONS:
+                            raise AnalysisLimit(
+                                "Contract exceeds 32 operations; no partial analysis saved."
+                            )
+                        if (
+                            not isinstance(operation, dict)
+                            or _has_ref(operation)
+                            or "$ref" in path_item
+                        ):
+                            warnings.append(
+                                f"{path}: {method.upper()} {route} needs reference or shape review."
+                            )
+                            continue
+                        responses = operation.get("responses")
+                        if not isinstance(responses, dict):
+                            warnings.append(
+                                f"{path}: operation lacks a supported responses object."
+                            )
+                            continue
+                        success = sorted(code for code in responses if re.fullmatch(r"2\d\d", code))
+                        if (
+                            len(success) != 1
+                            or "2XX" in responses
+                            or "default" in responses
+                            or not isinstance(responses[success[0]], dict)
+                        ):
+                            warnings.append(f"{path}: operation needs one explicit success status.")
+                            continue
+                        code = success[0]
+                        identifier = f"contract:{path}:{method}:{route}"
+                        modules[identifier] = AnalysisModule(
+                            module_id=identifier, source_path=path, kind="api_contract"
+                        )
+                        pointer = route.replace("~", "~0").replace("/", "~1")
+                        locator = f"/paths/{pointer}/{method}/responses/{code}"
+                        fragment = json.dumps(
+                            {
+                                "method": method.upper(),
+                                "path": route,
+                                "response_status": code,
+                                "response": responses[code],
+                            },
+                            ensure_ascii=True,
+                        )
+                        ref = add_evidence(path, content, "contract", locator, fragment)
+                        expected = (
+                            f"A successful {method.upper()} {route} response uses HTTP {code}."
+                        )
+                        # GET proposals only; no inferred credentials, payloads, or path data.
+                        path_parameters = path_item.get("parameters", [])
+                        op_parameters = operation.get("parameters", [])
+                        valid_parameters = isinstance(path_parameters, list) and isinstance(
+                            op_parameters, list
+                        )
+                        parameters = [*path_parameters, *op_parameters] if valid_parameters else []
+                        security = operation.get("security", document.get("security", []))
+                        eligible = (
+                            method == "get"
+                            and "{" not in route
+                            and "}" not in route
+                            and isinstance(security, list)
+                            and not security
+                            and valid_parameters
+                            and not operation.get("requestBody")
+                            and all(
+                                isinstance(p, dict) and not p.get("required") and "$ref" not in p
+                                for p in parameters
+                            )
+                        )
+                        facts.append(
+                            SourceFact(
+                                fact_id=_digest(identifier + code),
+                                module_id=identifier,
+                                kind="api_contract",
+                                method=method.upper(),
+                                route=route,
+                                evidence_id=ref,
+                                expected_behavior=expected,
+                                automatic_proposal=eligible,
+                            )
+                        )
+            except (json.JSONDecodeError, RecursionError, TypeError, ValueError) as exc:
+                if isinstance(exc, AnalysisLimit):
+                    raise
+                warnings.append(
+                    f"{path}: contract could not be analyzed within the supported profile."
+                )
+        elif path.endswith(".py"):
+            try:
+                tree = ast.parse(content)
+                nodes = list(ast.walk(tree))
+                if len(nodes) > 5000:
+                    warnings.append(f"{path}: Python AST node limit reached.")
+                    continue
+                for node in nodes:
+                    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                        continue
+                    for decorator in node.decorator_list:
+                        if not (
+                            isinstance(decorator, ast.Call)
+                            and isinstance(decorator.func, ast.Attribute)
+                            and decorator.func.attr in _METHODS
+                            and decorator.args
+                            and isinstance(decorator.args[0], ast.Constant)
+                            and _route(decorator.args[0].value)
+                        ):
+                            continue
+                        route, method = decorator.args[0].value, decorator.func.attr.upper()
+                        ref = add_evidence(
+                            path,
+                            content,
+                            "implementation",
+                            f"lines:{decorator.lineno}-{decorator.end_lineno}",
+                            "\n".join(
+                                content.splitlines()[decorator.lineno - 1 : decorator.end_lineno]
+                            )[:1000],
+                        )
+                        facts.append(
+                            SourceFact(
+                                fact_id=_digest(path + str(decorator.lineno)),
+                                module_id=module_id,
+                                kind="python_route",
+                                method=method,
+                                route=route,
+                                evidence_id=ref,
+                                expected_behavior=(
+                                    f"Decorator literal {method} {route}; "
+                                    "runtime prefixes and behavior are unverified."
+                                ),
+                            )
+                        )
+            except (SyntaxError, ValueError, RecursionError):
+                warnings.append(f"{path}: Python source could not be parsed statically.")
+        if len(facts) > MAX_FACTS or len(evidence) > 80 or len(modules) > 40:
+            raise AnalysisLimit(
+                "Source analysis exceeds fact/context limits; no partial analysis saved."
+            )
+    if len(warnings) > 98:
+        raise AnalysisLimit(
+            "Source analysis exceeds the warning budget; no partial analysis saved."
+        )
+    warnings.append(
+        "Static declarations and code excerpts do not prove runtime behavior "
+        "or business requirements."
+    )
+    warnings.append(
+        "External/local references, YAML contracts, JavaScript semantic "
+        "analysis, and requirements inference are not implemented."
+    )
+    return SourceAnalysis(
+        analysis_id=uuid4(),
+        run_id=plan.run_id,
+        repository=plan.inventory.repository,
+        commit_sha=plan.inventory.commit_sha,
+        selected_files=selected_files,
+        omitted_file_count=omitted,
+        modules=tuple(modules.values()),
+        evidence=tuple(evidence),
+        facts=tuple(facts),
+        warnings=tuple(warnings),
+    )
+
+
+def contract_proposals(analysis: SourceAnalysis):
+    proposals = tuple(
+        SourceProposal(
+            case_id="contract-" + fact.fact_id,
+            module_id=fact.module_id,
+            kind="api",
+            goal=f"Check the documented success response for {fact.method} {fact.route}.",
+            setup_assumptions=(
+                "Resolve the documented server base URL and prepare required application state.",
+                "Review this GET operation for side effects before executing it.",
+            ),
+            steps=(
+                f"Send a valid {fact.method} request to {fact.route}.",
+                "Inspect the response status.",
+            ),
+            assertions=(fact.expected_behavior,),
+            expected_behavior=fact.expected_behavior,
+            expectation_basis="documented",
+            expectation_evidence=(fact.evidence_id,),
+            rationale=(
+                "Derived from an explicit API contract; not verified against a running application."
+            ),
+            confidence="high",
+            evidence_ids=(fact.evidence_id,),
+            contract_fact_id=fact.fact_id,
+        )
+        for fact in analysis.facts
+        if fact.automatic_proposal
+    )
+    return bind_source_proposals(
+        analysis, proposals, provider="deterministic", model="openapi-contract"
+    )

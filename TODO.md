@@ -67,6 +67,17 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 ## Current progress
 
+The milestone guide is the current acceptance summary; older entries below record historical slices.
+
+- [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
+  Python AST observations, explicit evidence binding, deterministic contract proposals and persisted
+  dashboard review. These natural-language proposals do not change the executable smoke suite.
+- [x] Request-scoped BYOK: free-text model IDs, native OpenAI/Anthropic/Google adapters, registered
+  compatible providers and admin-approved HTTPS endpoints. Consent required; keys never persisted
+  or forwarded to the sandbox. Remembered tenant credentials remain outstanding.
+
+
+
 - [x] Phase 1 scope: repo-link-only input, optional fallbacks, public Sauce Labs fixture, security boundaries, and acceptance criteria documented.
 - [x] Safe repository-intake slice: typed FastAPI app, strict GitHub URL parser, fixed-origin public metadata client, and `POST /api/v1/repositories/inspect`; no clone or code execution.
 - [x] Commit-pinned bounded setup inspection and deterministic Node/npm/Vite inference; the live public Sauce fixture returned a ready static plan at the recorded SHA in [fixture evidence](docs/fixture-setup-evidence.md).
