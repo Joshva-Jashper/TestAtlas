@@ -48,7 +48,7 @@ class ExecutionService:
             try:
                 await durable_write(self.store.save_execution, attempt)
             except Exception:
-                await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
+                await durable_write(self.store.release_worker, attempt.attempt_id)
                 raise
             self.tasks[plan.run_id] = asyncio.create_task(self._run(plan, attempt))
             await asyncio.sleep(0)
@@ -126,4 +126,4 @@ class ExecutionService:
             await save(status="failed", reason_code="worker_error", cleanup_confirmed=False)
         finally:
             if attempt.cleanup_confirmed:
-                await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
+                await durable_write(self.store.release_worker, attempt.attempt_id)

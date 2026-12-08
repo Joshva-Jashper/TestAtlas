@@ -71,7 +71,7 @@ class PreflightService:
                 try:
                     await durable_write(self.store.save_preflight, attempt)
                 except Exception:
-                    await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
+                    await durable_write(self.store.release_worker, attempt.attempt_id)
                     raise
             except sqlite3.IntegrityError as exc:
                 raise PreflightBusy("Another worker owns an active preflight.") from exc
@@ -131,7 +131,7 @@ class PreflightService:
 
         finally:
             if attempt.cleanup_confirmed:
-                await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
+                await durable_write(self.store.release_worker, attempt.attempt_id)
 
     async def cancel(self, run_id: UUID) -> bool:
         task = self.tasks.get(run_id)
@@ -139,7 +139,13 @@ class PreflightService:
             return False
         if not task.cancelling():
             task.cancel()
-        await asyncio.shield(task)
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # A late cancel can arrive during the final durable lease release, after the
+            # terminal state was saved. Cleanup has finished; do not abort app shutdown.
+            if not task.cancelled():
+                raise
         return True
 
     async def close(self) -> None:

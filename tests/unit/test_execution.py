@@ -469,3 +469,30 @@ def test_report_from_another_attempt_or_commit_cannot_be_replayed():
     )
     with pytest.raises(EvidenceRejected, match="identity"):
         revalidate_bundle(bundle, different_commit, 20 * 1024**2, attempt_id)
+
+
+@pytest.mark.asyncio
+async def test_late_cancel_during_lease_release_does_not_abort_shutdown(tmp_path):
+    import threading
+
+    service = ExecutionService(RunPlanStore(tmp_path / "late.sqlite3"))
+    original = service.store.release_worker
+    entered, release = threading.Event(), threading.Event()
+
+    def delayed_release(attempt_id):
+        entered.set()
+        release.wait(timeout=2)
+        original(attempt_id)
+
+    service.store.release_worker = delayed_release
+    plan = mixed_plan()
+    await service.start(plan)
+    assert await asyncio.to_thread(entered.wait, 1)
+    cancellation = asyncio.create_task(service.cancel(plan.run_id))
+    await asyncio.sleep(0)
+    assert not cancellation.done()
+    release.set()
+    assert await cancellation
+    assert service.store.latest_execution(plan.run_id).status != "running"
+    service.store.claim_worker(uuid4())  # The durable lease is released before cancel returns.
+    await service.close()
