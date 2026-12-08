@@ -170,12 +170,20 @@ async def test_real_cancelled_startup_cleans_up(tmp_path):
 
     task = asyncio.create_task(backend.prepare(req, source, phase))
     try:
-        await asyncio.wait_for(readiness.wait(), timeout=40)
+        waiter = asyncio.create_task(readiness.wait())
+        done, _ = await asyncio.wait(
+            {task, waiter}, timeout=40, return_when=asyncio.FIRST_COMPLETED
+        )
+        waiter.cancel()
+        await asyncio.gather(waiter, return_exceptions=True)
+        if task in done:
+            await task  # Report setup failures immediately instead of an unrelated wait timeout.
+        assert readiness.is_set(), "Preflight did not reach readiness before the fixture deadline"
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
     finally:
         if not task.done():
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        await asyncio.gather(task, return_exceptions=True)
     await assert_removed(backend, req)

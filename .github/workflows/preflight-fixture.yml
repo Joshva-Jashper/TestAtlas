@@ -32,6 +32,14 @@ jobs:
           path.write_text(json.dumps(config))
           PY
           sudo systemctl start docker
+          docker info --format '{{json .}}' > "$RUNNER_TEMP/docker-info.json"
+          python3 - <<'PYINFO'
+          import json, os
+          from pathlib import Path
+          data = json.loads((Path(os.environ['RUNNER_TEMP']) / 'docker-info.json').read_text())
+          keys = ['SecurityOptions', 'OSType', 'CgroupVersion', 'MemoryLimit', 'PidsLimit', 'CpuCfsQuota']
+          print({key: data.get(key) for key in keys})
+          PYINFO
       - name: Load controlled-fixture security profiles
         run: |
           curl --fail --silent --show-error --location \

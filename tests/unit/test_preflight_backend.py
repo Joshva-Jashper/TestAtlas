@@ -178,7 +178,7 @@ class FakeDocker:
             "CgroupVersion": "2",
             "MemoryLimit": True,
             "PidsLimit": True,
-            "CPUCfsQuota": True,
+            "CpuCfsQuota": True,
         }
         self.image = {
             "Os": "linux",
@@ -394,3 +394,45 @@ async def test_runtime_mismatch_never_enters_install(profiles):
         )
     assert not any("ci" in args for args, _ in cli.calls)
     assert cli.calls[-1][0][0] == "rm"
+
+
+@pytest.mark.asyncio
+async def test_combined_stdout_stderr_cannot_exceed_log_budget():
+    cli = DockerCLI(sys.executable)
+    with pytest.raises(ProcessLimit):
+        await cli.call(
+            "-c", "import sys;sys.stdout.write('x'*80);sys.stderr.write('y'*80)", output_limit=100
+        )
+
+
+@pytest.mark.asyncio
+async def test_output_limit_terminates_setup_and_cleans_up(profiles):
+    class TooMuchOutput(FakeDocker):
+        async def call(self, *args, **kwargs):
+            if "ci" in args:
+                raise ProcessLimit("untrusted logs")
+            return await super().call(*args, **kwargs)
+
+    cli = TooMuchOutput()
+    req = request_for(profiles)
+    with pytest.raises(SetupFailure, match="command_output_limit"):
+        await DockerSetupBackend(profiles, cli).prepare(
+            req, normalize_archive(archive_for(req), req), phases_noop
+        )
+    assert cli.calls[-1][0][0] == "rm"
+
+
+@pytest.mark.asyncio
+async def test_cli_does_not_inherit_platform_secrets_or_docker_proxy_configuration(monkeypatch):
+    monkeypatch.setenv("TESTATLAS_PLATFORM_SECRET", "private-value")
+    monkeypatch.setenv("HTTP_PROXY", "http://user:password@proxy.internal")
+    monkeypatch.setenv("DOCKER_CONFIG", "/private/real-docker-config")
+    cli = DockerCLI(sys.executable)
+    result = await cli.call("-c", "import os,json;print(json.dumps(dict(os.environ)))")
+    environment = json.loads(result.stdout)
+    assert "TESTATLAS_PLATFORM_SECRET" not in environment
+    assert "HTTP_PROXY" not in environment
+    assert environment["DOCKER_CONFIG"] != "/private/real-docker-config"
+    monkeypatch.setenv("DOCKER_HOST", "tcp://untrusted.example:2375")
+    with pytest.raises(ProcessLimit, match="local_docker_daemon_required"):
+        await cli.call("-c", "print('must not start')")

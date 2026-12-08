@@ -185,3 +185,13 @@ def test_terminal_failure_requires_reason():
             status="failed",
             events=(PreflightEvent(phase="queued"),),
         )
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_cleanup_blocks_new_work(tmp_path):
+    service = configured(tmp_path, FixtureBackend(CleanupFailure("cleanup_unconfirmed")))
+    plan = make_plan()
+    await service.start(plan)
+    await service.tasks[plan.run_id]
+    with pytest.raises(PreflightBusy, match="Unconfirmed cleanup"):
+        await service.start(make_plan())

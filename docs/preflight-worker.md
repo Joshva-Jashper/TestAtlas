@@ -33,7 +33,8 @@ privileges. The standalone worker below is the path for dedicated-worker experim
 
 Attempts survive restarts. SQLite enforces at most one running preflight across processes sharing
 the database. An interrupted running attempt is not silently retried: it requires operator
-reconciliation, because another workload could still exist. This version is a single-worker local
+reconciliation, because another workload could still exist. Any terminal attempt with unconfirmed cleanup also blocks new
+work until an operator verifies/removes the orphan and reconciles the saved record. This version is a single-worker local
 workflow; distributed scheduling and leases are still future work.
 
 ## Dedicated worker requirements

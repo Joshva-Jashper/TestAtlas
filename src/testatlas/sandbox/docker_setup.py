@@ -97,7 +97,7 @@ class DockerSetupBackend:
             or "name=seccomp" not in options
             or info.get("OSType") != "linux"
             or info.get("CgroupVersion") != "2"
-            or not all(info.get(name) for name in ("MemoryLimit", "PidsLimit", "CPUCfsQuota"))
+            or not all(info.get(name) for name in ("MemoryLimit", "PidsLimit", "CpuCfsQuota"))
         ):
             raise SetupFailure("daemon_isolation_unavailable")
         image = json.loads(await self._checked("image", "inspect", request.security.image_ref))[0]
