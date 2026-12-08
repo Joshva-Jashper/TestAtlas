@@ -1,0 +1,17 @@
+#include <tunables/global>
+
+# Controlled browser fixture only; requires independent review for hosted workloads.
+# Chromium's sandbox creates its own nested user/mount namespaces.
+profile testatlas-runner-fixture flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  file,
+  network,
+  signal,
+  userns,
+  ptrace,
+  mount,
+  umount,
+  capability,
+  deny /proc/sys/** wklx,
+  deny /sys/** wklx,
+}

@@ -1,0 +1,334 @@
+import asyncio
+import io
+import json
+import tarfile
+from dataclasses import replace
+from uuid import uuid4
+
+import pytest
+from test_preflight_backend import archive_for, request_for
+from test_preflight_backend import profiles as profiles
+from test_preflight_service import FixtureSource, make_plan
+
+from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
+from testatlas.domain.modules import discover_repository_modules
+from testatlas.domain.repository import GitHubRepositoryRef
+from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPolicy
+from testatlas.sandbox.docker_setup import CleanupFailure, DockerSetupBackend, SetupFailure
+from testatlas.sandbox.evidence import EvidenceRejected, revalidate_bundle, validate_evidence
+from testatlas.sandbox.source import SourceRejected, normalize_archive
+from testatlas.services.execution import ExecutionService
+from testatlas.services.preflight import PreflightBusy, WorkerPolicy
+from testatlas.services.run_store import RunPlanStore
+from testatlas.services.smoke_suite import build_run_plan
+
+
+def mixed_plan():
+    base = make_plan()
+    inventory = discover_repository_modules(
+        GitHubRepositoryRef("example", "shop"), "a" * 40, ("app/page.tsx", "app/api/users/route.ts")
+    )
+    return build_run_plan(base.run_id, inventory, base.setup)
+
+
+def evidence_tar(plan, *, failed=False, extra=None, reports=None):
+    entries = {
+        "results.json": json.dumps(
+            {
+                "tests": reports
+                if reports is not None
+                else [
+                    {"test_id": test.test_id, "status": "failed" if failed and i == 0 else "passed"}
+                    for i, test in enumerate(plan.tests)
+                ]
+            }
+        ).encode(),
+        "junit.xml": b"<testsuites/>",
+    }
+    for i, test in enumerate(plan.tests):
+        entries[f"{test.test_id}/observation.json"] = json.dumps(
+            {
+                "actual_http_status": 500 if failed and i == 0 else 200,
+                "error_code": "assertion_failed" if failed and i == 0 else None,
+                "duration_ms": 12,
+            }
+        ).encode()
+    if extra:
+        entries.update(extra)
+    return pack(entries)
+
+
+def pack(entries):
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode="w") as archive:
+        for name, value in entries.items():
+            if isinstance(value, tarfile.TarInfo):
+                archive.addfile(value)
+            else:
+                entry = tarfile.TarInfo(name)
+                entry.size = len(value)
+                archive.addfile(entry, io.BytesIO(value))
+    return output.getvalue()
+
+
+def bundle_for(plan, failed=False):
+    return validate_evidence(evidence_tar(plan, failed=failed), plan, int(failed), 20 * 1024**2)
+
+
+def test_evidence_binds_results_to_exact_test_ids_and_http_observations():
+    plan = mixed_plan()
+    bundle = bundle_for(plan, True)
+    assert bundle.outcomes[0].status == "failed"
+    assert bundle.outcomes[0].actual_http_status == 500
+    assert bundle.outcomes[1].status == "passed"
+    assert revalidate_bundle(bundle, plan, 20 * 1024**2) == bundle
+    bad = replace(bundle, outcomes=(bundle.outcomes[1],))
+    with pytest.raises(EvidenceRejected):
+        revalidate_bundle(bad, plan, 20 * 1024**2)
+    metadata, body = bundle.artifacts[0]
+    with pytest.raises(EvidenceRejected, match="integrity"):
+        revalidate_bundle(replace(bundle, artifacts=((metadata, body + b"x"),)), plan, 20 * 1024**2)
+
+
+@pytest.mark.parametrize(
+    "path", ["../secret", "/outside", "not-expected.json", "a" * 24 + "/page.png"]
+)
+def test_artifact_paths_are_not_extracted_or_accepted(path):
+    plan = mixed_plan()
+    with pytest.raises(EvidenceRejected, match="path"):
+        validate_evidence(evidence_tar(plan, extra={path: b"x"}), plan, 0, 20 * 1024**2)
+
+
+def test_symlinks_bad_media_limits_and_bad_archives_are_rejected():
+    plan = mixed_plan()
+    link = tarfile.TarInfo("results.json")
+    link.type, link.linkname = tarfile.SYMTYPE, "/private/token"
+    with pytest.raises(EvidenceRejected, match="path"):
+        validate_evidence(pack({"results.json": link}), plan, 0, 20 * 1024**2)
+    for suffix in ("page.png", "trace.zip"):
+        with pytest.raises(EvidenceRejected, match="media"):
+            validate_evidence(
+                evidence_tar(plan, extra={f"{plan.tests[0].test_id}/{suffix}": b"wrong"}),
+                plan,
+                0,
+                20 * 1024**2,
+            )
+    with pytest.raises(EvidenceRejected, match="size_limit"):
+        validate_evidence(evidence_tar(plan), plan, 0, 1)
+    with pytest.raises(EvidenceRejected, match="invalid"):
+        validate_evidence(b"bad archive", plan, 0, 20 * 1024**2)
+
+
+@pytest.mark.parametrize(
+    "reports",
+    [
+        [],
+        [{"test_id": "a" * 24, "status": "passed"}],
+        [{"test_id": "a" * 24, "status": "passed"}] * 2,
+    ],
+)
+def test_missing_extra_duplicate_result_ids_are_rejected(reports):
+    plan = mixed_plan()
+    with pytest.raises(EvidenceRejected, match="identity"):
+        validate_evidence(evidence_tar(plan, reports=reports), plan, 0, 20 * 1024**2)
+
+
+def test_exit_code_and_fabricated_pass_are_rejected():
+    plan = mixed_plan()
+    with pytest.raises(EvidenceRejected, match="exit"):
+        validate_evidence(evidence_tar(plan), plan, 1, 20 * 1024**2)
+    with pytest.raises(EvidenceRejected, match="observation"):
+        validate_evidence(
+            evidence_tar(
+                plan,
+                extra={
+                    f"{plan.tests[0].test_id}/observation.json": (
+                        b'{"actual_http_status":500,"duration_ms":1}'
+                    )
+                },
+            ),
+            plan,
+            0,
+            20 * 1024**2,
+        )
+    with pytest.raises(ValueError):
+        ExecutionAttempt(
+            attempt_id=uuid4(),
+            run_id=uuid4(),
+            commit_sha="a" * 40,
+            status="succeeded",
+            cleanup_confirmed=True,
+            events=(ExecutionEvent(phase="queued"),),
+        )
+
+
+class FixtureExecution:
+    def __init__(self, *, failed=False, error=None, wait=False):
+        self.failed, self.error, self.wait = failed, error, wait
+        self.started = asyncio.Event()
+        self.cleaned = False
+
+    async def execute(self, request, source, plan, phase):
+        try:
+            await phase("testing")
+            self.started.set()
+            if self.wait:
+                await asyncio.Event().wait()
+            if self.error:
+                raise self.error
+            await phase("collecting")
+            return bundle_for(plan, self.failed)
+        finally:
+            self.cleaned = True
+
+
+def configured(tmp_path, backend=None):
+    request = request_for()
+    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    return ExecutionService(
+        store,
+        backend=backend or FixtureExecution(),
+        policy=WorkerPolicy(security=request.security, limits=request.limits),
+        source=FixtureSource(),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed", [False, True])
+async def test_execution_persists_verified_results_and_evidence_atomically(tmp_path, failed):
+    service = configured(tmp_path, FixtureExecution(failed=failed))
+    plan = mixed_plan()
+    service.store.save(plan)
+    await service.start(plan)
+    await service.tasks[plan.run_id]
+    result = service.store.latest_execution(plan.run_id)
+    assert result.status == ("failed" if failed else "succeeded")
+    assert result.cleanup_confirmed and len(result.outcomes) == 2 and result.artifacts
+    artifact = result.artifacts[0]
+    assert (
+        len(service.store.read_artifact(result.attempt_id, artifact.artifact_id))
+        == artifact.size_bytes
+    )
+    reopened = RunPlanStore(service.store.path)
+    assert reopened.get_execution(plan.run_id, result.attempt_id) == result
+    assert reopened.get_execution(uuid4(), result.attempt_id) is None
+    assert service.store.get(plan.run_id).tests[0].status == "not_run"
+    await service.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "status", "reason", "clean"),
+    [
+        (SetupFailure("install_failed"), "failed", "install_failed", True),
+        (CleanupFailure("cleanup_unconfirmed"), "failed", "cleanup_unconfirmed", False),
+        (EvidenceRejected("unsafe"), "failed", "runner_output_rejected", True),
+        (TimeoutError(), "timed_out", "execution_deadline", True),
+        (RuntimeError("private secret"), "failed", "worker_error", False),
+        (SourceRejected("source_unavailable"), "blocked", "source_unavailable", True),
+    ],
+)
+async def test_execution_failures_never_create_test_passes(tmp_path, error, status, reason, clean):
+    service = configured(tmp_path, FixtureExecution(error=error))
+    plan = mixed_plan()
+    await service.start(plan)
+    await service.tasks[plan.run_id]
+    result = service.store.latest_execution(plan.run_id)
+    assert (result.status, result.reason_code, result.cleanup_confirmed) == (status, reason, clean)
+    assert not result.outcomes and not result.artifacts
+    assert "private secret" not in result.model_dump_json()
+    if not clean:
+        with pytest.raises(PreflightBusy):
+            await configured(tmp_path).start(mixed_plan())
+
+
+@pytest.mark.asyncio
+async def test_missing_backend_empty_suite_and_unready_setup_are_blocked(tmp_path):
+    plan = mixed_plan()
+    service = ExecutionService(RunPlanStore(tmp_path / "none.sqlite3"))
+    await service.start(plan)
+    await service.tasks[plan.run_id]
+    assert service.store.latest_execution(plan.run_id).reason_code == "execution_not_configured"
+    for test_plan, reason in [
+        (plan.model_copy(update={"tests": ()}), "suite_size_unsupported"),
+        (
+            plan.model_copy(
+                update={"setup": plan.setup.model_copy(update={"status": "needs_review"})}
+            ),
+            "setup_plan_not_ready",
+        ),
+    ]:
+        service = configured(tmp_path)
+        await service.start(test_plan)
+        await service.tasks[test_plan.run_id]
+        assert service.store.latest_execution(test_plan.run_id).reason_code == reason
+
+
+@pytest.mark.asyncio
+async def test_cancel_and_worker_exclusion(tmp_path):
+    backend = FixtureExecution(wait=True)
+    service = configured(tmp_path, backend)
+    plan = mixed_plan()
+    await service.start(plan)
+    await backend.started.wait()
+    with pytest.raises(PreflightBusy):
+        await service.start(plan)
+    with pytest.raises(PreflightBusy):
+        await configured(tmp_path).start(plan)
+    with pytest.raises(PreflightBusy):
+        await configured(tmp_path).start(mixed_plan())
+    assert await service.cancel(plan.run_id)
+    assert service.store.latest_execution(plan.run_id).status == "cancelled" and backend.cleaned
+    assert not await service.cancel(plan.run_id)
+
+
+@pytest.mark.asyncio
+async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_network(profiles):
+    from test_preflight_backend import FakeDocker
+
+    plan = mixed_plan()
+
+    class CLI(FakeDocker):
+        async def call(self, *args, **kw):
+            from testatlas.sandbox.process import CommandResult
+
+            if args[0] == "cp":
+                self.calls.append((args, kw))
+                return CommandResult(0, evidence_tar(plan))
+            return await super().call(*args, **kw)
+
+    cli = CLI()
+    request = request_for(profiles)
+    runner = RunnerPolicy(
+        image_ref=request.security.image_ref,
+        seccomp_digest=request.security.seccomp_profile_digest,
+        apparmor_digest=request.security.mandatory_lsm_profile_digest,
+    )
+    backend = DockerExecutionBackend(
+        DockerSetupBackend(profiles, cli),
+        runner,
+        profiles.seccomp_path,
+        profiles.apparmor_path,
+        profiles.apparmor_name,
+    )
+
+    async def phase(name):
+        pass
+
+    result = await backend.execute(
+        request, normalize_archive(archive_for(request), request), plan, phase
+    )
+    assert all(test.status == "passed" for test in result.outcomes)
+    runner_create = next(
+        args for args, _ in cli.calls if args[0] == "create" and "--network" in args
+    )
+    assert f"container:testatlas-setup-{request.run_id.hex}" in runner_create
+    assert "--ipc=private" in runner_create and "--read-only" in runner_create
+    assert not any(
+        arg in runner_create for arg in ["--pid=host", "--ipc=host", "--privileged", "--volume"]
+    )
+    removed = [args[-1] for args, _ in cli.calls if args[0] == "rm"]
+    assert removed == [
+        f"testatlas-tests-{request.run_id.hex}",
+        f"testatlas-setup-{request.run_id.hex}",
+    ]

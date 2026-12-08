@@ -89,3 +89,74 @@ class RunPlanStore:
                 "AND json_extract(payload, '$.cleanup_confirmed') = 0 LIMIT 1"
             ).fetchone()
         return row is not None
+
+    def initialize_executions(self) -> None:
+        self.initialize_preflights()
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS worker_lease (slot INTEGER PRIMARY KEY, owner TEXT)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS executions (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, "
+                "created_at TEXT NOT NULL, payload TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS evidence (attempt_id TEXT NOT NULL, "
+                "artifact_id TEXT NOT NULL, content BLOB NOT NULL, "
+                "PRIMARY KEY(attempt_id, artifact_id))"
+            )
+
+    def claim_worker(self, attempt_id: UUID) -> None:
+        with self._connect() as db:
+            db.execute("INSERT INTO worker_lease VALUES (1, ?)", (str(attempt_id),))
+
+    def release_worker(self, attempt_id: UUID) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM worker_lease WHERE owner = ?", (str(attempt_id),))
+
+    def save_execution(self, attempt, artifacts=()) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO executions VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
+                (
+                    str(attempt.attempt_id),
+                    str(attempt.run_id),
+                    attempt.events[0].occurred_at.isoformat(),
+                    attempt.model_dump_json(),
+                ),
+            )
+            for metadata, content in artifacts:
+                db.execute(
+                    "INSERT INTO evidence VALUES (?, ?, ?)",
+                    (str(attempt.attempt_id), metadata.artifact_id, content),
+                )
+
+    def latest_execution(self, run_id: UUID):
+        from testatlas.domain.execution import ExecutionAttempt
+
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM executions WHERE run_id = ? "
+                "ORDER BY created_at DESC, id DESC LIMIT 1",
+                (str(run_id),),
+            ).fetchone()
+        return ExecutionAttempt.model_validate_json(row[0]) if row else None
+
+    def get_execution(self, run_id: UUID, attempt_id: UUID):
+        from testatlas.domain.execution import ExecutionAttempt
+
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM executions WHERE run_id = ? AND id = ?",
+                (str(run_id), str(attempt_id)),
+            ).fetchone()
+        return ExecutionAttempt.model_validate_json(row[0]) if row else None
+
+    def read_artifact(self, attempt_id: UUID, artifact_id: str) -> bytes | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT content FROM evidence WHERE attempt_id = ? AND artifact_id = ?",
+                (str(attempt_id), artifact_id),
+            ).fetchone()
+        return row[0] if row else None

@@ -2,7 +2,7 @@ name: Offline preflight fixture
 
 on:
   push:
-    branches: [codex/milestone-2-preflight]
+    branches: [codex/milestone-2-preflight, codex/milestone-3-execution]
   workflow_dispatch:
 
 permissions:
@@ -53,5 +53,23 @@ jobs:
           fixture_image=$(docker image inspect node:22-bookworm-slim --format '{{index .RepoDigests 0}}')
           fixture_digest="${fixture_image#*@}"
           echo "TESTATLAS_DOCKER_FIXTURE_IMAGE=docker.io/library/node@$fixture_digest" >> "$GITHUB_ENV"
+      - name: Build and resolve the controlled browser runner image
+        run: |
+          docker run -d --name fixture-registry -p 127.0.0.1:5000:5000 registry:2
+          docker build -f tests/fixtures/runner.Dockerfile -t localhost:5000/testatlas-runner:fixture .
+          docker push localhost:5000/testatlas-runner:fixture
+          runner_image=$(docker image inspect localhost:5000/testatlas-runner:fixture --format '{{index .RepoDigests 0}}')
+          echo "TESTATLAS_RUNNER_FIXTURE_IMAGE=$runner_image" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          profile = Path(os.environ['TESTATLAS_DOCKER_SECCOMP'])
+          data = json.loads(profile.read_text())
+          data['syscalls'].insert(0, {'names': ['clone', 'clone3', 'setns', 'unshare'], 'action': 'SCMP_ACT_ALLOW'})
+          target = Path(os.environ['RUNNER_TEMP']) / 'testatlas-runner-seccomp.json'
+          target.write_text(json.dumps(data))
+          PY
+          sudo apparmor_parser -r tests/fixtures/runner.apparmor
+          echo "TESTATLAS_RUNNER_SECCOMP=$RUNNER_TEMP/testatlas-runner-seccomp.json" >> "$GITHUB_ENV"
       - name: Run offline install, build, readiness, and cancellation checks
-        run: uv run --locked pytest tests/integration/test_docker_setup.py -q
+        run: uv run --locked pytest tests/integration -q

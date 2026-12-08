@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -59,7 +60,7 @@ def _canonical_image(value: str) -> str:
     first = repository.split("/")[0]
     if "/" not in repository:
         repository = "docker.io/library/" + repository
-    elif "." not in first and first != "localhost":
+    elif "." not in first and ":" not in first and first != "localhost":
         repository = "docker.io/" + repository
     if repository.startswith("docker.io/") and repository.count("/") == 1:
         repository = repository.replace("docker.io/", "docker.io/library/", 1)
@@ -77,12 +78,13 @@ class DockerSetupBackend:
             raise SetupFailure("sandbox_command_failed")
         return result.stdout
 
-    async def prepare(
+    @asynccontextmanager
+    async def application(
         self,
         request: SandboxRunRequest,
         source: SourceSnapshot,
         phase: PhaseSink,
-    ) -> None:
+    ) -> AsyncIterator[str]:
         if (source.repository, source.commit_sha) != (request.repository, request.commit_sha):
             raise SetupFailure("source_identity_mismatch")
         if request.security.network_egress != "deny_all":
@@ -246,6 +248,7 @@ class DockerSetupBackend:
                 await asyncio.sleep(0.5)
             else:
                 raise SetupFailure("readiness_failed")
+            yield name
         except ProcessLimit as exc:
             raise SetupFailure("command_output_limit") from exc
         finally:
@@ -259,3 +262,9 @@ class DockerSetupBackend:
                 raise
             if result.code:
                 raise CleanupFailure("cleanup_unconfirmed")
+
+    async def prepare(
+        self, request: SandboxRunRequest, source: SourceSnapshot, phase: PhaseSink
+    ) -> None:
+        async with self.application(request, source, phase):
+            pass

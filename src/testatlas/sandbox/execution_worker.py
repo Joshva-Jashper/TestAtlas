@@ -1,0 +1,72 @@
+"""Standalone experimental worker: setup, isolated pytest/Playwright, and private evidence."""
+
+import argparse
+import asyncio
+import json
+import signal
+from pathlib import Path
+from uuid import UUID
+
+from testatlas.sandbox.contracts import SandboxLimits, SandboxSecurityPolicy
+from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPolicy
+from testatlas.sandbox.docker_setup import DockerProfiles, DockerSetupBackend
+from testatlas.services.execution import ExecutionService
+from testatlas.services.preflight import WorkerPolicy
+from testatlas.services.run_store import RunPlanStore
+
+
+async def run(args) -> int:
+    store = RunPlanStore(args.database)
+    plan = store.get(args.run_id)
+    if plan is None:
+        raise ValueError("Saved run does not exist.")
+    policy_data = json.loads(args.policy.read_text())
+    if set(policy_data) != {"security", "limits"}:
+        raise ValueError("Application policy requires exactly security and limits.")
+    policy = WorkerPolicy(
+        SandboxSecurityPolicy.model_validate(policy_data["security"]),
+        SandboxLimits.model_validate(policy_data["limits"]),
+    )
+    runner = RunnerPolicy.model_validate_json(args.runner_policy.read_text())
+    setup = DockerSetupBackend(DockerProfiles(args.seccomp, args.apparmor, args.apparmor_name))
+    backend = DockerExecutionBackend(
+        setup, runner, args.runner_seccomp, args.runner_apparmor, args.runner_apparmor_name
+    )
+    service = ExecutionService(store, backend=backend, policy=policy)
+    try:
+        await service.start(plan)
+        task = service.tasks[plan.run_id]
+        loop = asyncio.get_running_loop()
+        loop.add_signal_handler(signal.SIGTERM, task.cancel)
+        try:
+            await asyncio.shield(task)
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+    finally:
+        await service.close()
+    result = store.latest_execution(plan.run_id)
+    print(result.model_dump_json(indent=2))
+    return 0 if result.status == "succeeded" else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Experimental offline UI/API execution worker")
+    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--run-id", type=UUID, required=True)
+    for name in (
+        "policy",
+        "seccomp",
+        "apparmor",
+        "runner-policy",
+        "runner-seccomp",
+        "runner-apparmor",
+    ):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--apparmor-name", required=True)
+    parser.add_argument("--runner-apparmor-name", required=True)
+    args = parser.parse_args()
+    raise SystemExit(asyncio.run(run(args)))
+
+
+if __name__ == "__main__":
+    main()

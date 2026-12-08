@@ -41,7 +41,7 @@ class FixtureCLI(DockerCLI):
         return result
 
 
-async def fixture(tmp_path, *, fail_build=False, never_ready=False):
+async def fixture(tmp_path, *, fail_build=False, never_ready=False, server_source=None):
     image = os.environ["TESTATLAS_DOCKER_FIXTURE_IMAGE"]
     seccomp = Path(os.environ["TESTATLAS_DOCKER_SECCOMP"])
     apparmor = Path(__file__).parents[1] / "fixtures/preflight.apparmor"
@@ -108,6 +108,8 @@ setTimeout(()=>process.exit(14),2000);
         if never_ready
         else "require('node:http').createServer((q,r)=>r.end('ready')).listen(3000,'127.0.0.1')"
     )
+    if server_source is not None:
+        server = server_source
     files = {
         "package.json": json.dumps(manifest),
         "package-lock.json": json.dumps(

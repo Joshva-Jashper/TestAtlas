@@ -13,7 +13,7 @@ from testatlas.domain.setup import RepositorySetupPlan
 class SmokeTest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    test_id: str
+    test_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     module_id: str
     module_name: str
     kind: Literal["ui", "api"]
@@ -36,7 +36,8 @@ class SavedRunPlan(BaseModel):
     limitations: tuple[str, ...] = (
         "Smoke expectations are assumptions, not verified application requirements.",
         "Path-only discovery can miss modules and cannot establish API methods or schemas.",
-        "No application was started and no test was executed.",
+        "This plan is not an execution result; "
+        "consult its execution attempts for verified outcomes.",
     )
 
     @model_validator(mode="after")
