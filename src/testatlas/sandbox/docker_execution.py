@@ -146,7 +146,7 @@ class DockerExecutionBackend:
                 "--no-same-permissions",
                 "-f",
                 "-",
-                input_bytes=hosted_suite_tar(plan),
+                input_bytes=hosted_suite_tar(plan, request.run_id),
             )
             result = await cli.call(
                 "exec",
@@ -181,7 +181,9 @@ class DockerExecutionBackend:
                 ".",
                 output_limit=limits.total_artifact_bytes + 128 * 1024,
             )
-            return validate_evidence(archive, plan, result.code, limits.total_artifact_bytes)
+            return validate_evidence(
+                archive, plan, result.code, limits.total_artifact_bytes, request.run_id
+            )
         finally:
             task = asyncio.create_task(cli.call("rm", "--force", name, deadline_seconds=15))
             try:

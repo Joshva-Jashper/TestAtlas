@@ -5,6 +5,7 @@ import re
 import tarfile
 from dataclasses import dataclass
 from hashlib import sha256
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,18 +18,21 @@ class EvidenceRejected(ValueError):
 
 
 class _Report(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     test_id: str
     status: str
 
 
 class _Reports(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
+    run_id: UUID
+    attempt_id: UUID
+    commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
     tests: tuple[_Report, ...] = Field(max_length=25)
 
 
 class _Observation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
     error_code: str | None = None
@@ -46,6 +50,7 @@ def validate_evidence(
     plan: SavedRunPlan,
     exit_code: int,
     budget: int,
+    attempt_id: UUID | None = None,
 ) -> ExecutionBundle:
     expected = {case.test_id: case for case in plan.tests}
     files: dict[str, bytes] = {}
@@ -83,6 +88,12 @@ def validate_evidence(
                     raise EvidenceRejected("evidence_media_invalid")
                 files[path] = body
         reports = _Reports.model_validate_json(files["results.json"])
+        if (
+            reports.run_id != plan.run_id
+            or reports.commit_sha != plan.inventory.commit_sha
+            or reports.attempt_id != (attempt_id or plan.run_id)
+        ):
+            raise EvidenceRejected("result_identity_mismatch")
         ids = [test.test_id for test in reports.tests]
         if set(ids) != set(expected) or len(ids) != len(set(ids)):
             raise EvidenceRejected("result_identity_mismatch")
@@ -139,7 +150,9 @@ def validate_evidence(
         raise EvidenceRejected("evidence_invalid") from exc
 
 
-def revalidate_bundle(bundle: ExecutionBundle, plan: SavedRunPlan, budget: int) -> ExecutionBundle:
+def revalidate_bundle(
+    bundle: ExecutionBundle, plan: SavedRunPlan, budget: int, attempt_id: UUID | None = None
+) -> ExecutionBundle:
     """Coordinator-side validation prevents an adapter from supplying unchecked metadata."""
     if len(bundle.artifacts) > 100 or sum(len(body) for _, body in bundle.artifacts) > budget:
         raise EvidenceRejected("evidence_size_limit")
@@ -155,7 +168,7 @@ def revalidate_bundle(bundle: ExecutionBundle, plan: SavedRunPlan, budget: int) 
             entry.size = len(content)
             archive.addfile(entry, io.BytesIO(content))
     exit_code = 1 if any(test.status == "failed" for test in bundle.outcomes) else 0
-    checked = validate_evidence(output.getvalue(), plan, exit_code, budget)
+    checked = validate_evidence(output.getvalue(), plan, exit_code, budget, attempt_id)
     if checked != bundle:
         raise EvidenceRejected("result_metadata_mismatch")
     return checked

@@ -115,3 +115,24 @@ def test_stale_execution_cannot_be_retried(tmp_path):
         )
         app.state.run_plan_store.save_execution(attempt)
         assert client.post(f"/api/v1/runs/{run_id}/executions", auth=AUTH).status_code == 409
+
+
+def test_browser_cross_origin_execution_requests_are_rejected(tmp_path):
+    app = make_app(tmp_path)
+    with TestClient(app) as client:
+        run_id = client.post("/api/v1/runs", json=BODY, auth=AUTH).json()["run_id"]
+        path = f"/api/v1/runs/{run_id}/executions"
+        assert (
+            client.post(
+                path, auth=AUTH, headers={"Origin": "https://untrusted.example"}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(path, auth=AUTH, headers={"Sec-Fetch-Site": "cross-site"}).status_code
+            == 403
+        )
+        assert client.get(path + "/latest", auth=AUTH).status_code == 404
+        assert (
+            client.post(path, auth=AUTH, headers={"Origin": "http://testserver"}).status_code == 202
+        )

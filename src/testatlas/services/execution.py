@@ -13,6 +13,7 @@ from testatlas.sandbox.process import ProcessLimit
 from testatlas.sandbox.source import GitHubSource, SourceRejected
 from testatlas.services.preflight import PreflightBusy, PreflightService
 from testatlas.services.run_store import RunPlanStore
+from testatlas.services.worker_tasks import durable_write
 
 
 class ExecutionService:
@@ -45,9 +46,9 @@ class ExecutionService:
             except sqlite3.IntegrityError as exc:
                 raise PreflightBusy("Another setup or execution owns this worker.") from exc
             try:
-                await asyncio.to_thread(self.store.save_execution, attempt)
+                await durable_write(self.store.save_execution, attempt)
             except Exception:
-                await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
+                await durable_write(self.store.release_worker, attempt.attempt_id)
                 raise
             self.tasks[plan.run_id] = asyncio.create_task(self._run(plan, attempt))
             await asyncio.sleep(0)
@@ -57,7 +58,7 @@ class ExecutionService:
         async def save(artifacts=(), **updates):
             nonlocal attempt
             attempt = ExecutionAttempt.model_validate({**attempt.model_dump(), **updates})
-            await asyncio.to_thread(self.store.save_execution, attempt, artifacts)
+            await durable_write(self.store.save_execution, attempt, artifacts)
 
         async def phase(name):
             await save(events=(*attempt.events, ExecutionEvent(phase=name)))
@@ -91,7 +92,9 @@ class ExecutionService:
                 source = await self.source.fetch(request)
                 await save(source_sha256=source.sha256)
                 bundle = await self.backend.execute(request, source, plan, phase)
-            bundle = revalidate_bundle(bundle, plan, self.policy.limits.total_artifact_bytes)
+            bundle = revalidate_bundle(
+                bundle, plan, self.policy.limits.total_artifact_bytes, attempt.attempt_id
+            )
             passed = all(outcome.status == "passed" for outcome in bundle.outcomes)
             # Commit outcomes and evidence bytes atomically after both containers are removed.
             attempt = ExecutionAttempt.model_validate(
@@ -104,7 +107,7 @@ class ExecutionService:
                     "artifacts": tuple(metadata for metadata, _ in bundle.artifacts),
                 }
             )
-            await asyncio.to_thread(self.store.save_execution, attempt, bundle.artifacts)
+            await durable_write(self.store.save_execution, attempt, bundle.artifacts)
         except SourceRejected as exc:
             await save(status="blocked", reason_code=str(exc), cleanup_confirmed=True)
         except CleanupFailure:
@@ -123,4 +126,4 @@ class ExecutionService:
             await save(status="failed", reason_code="worker_error", cleanup_confirmed=False)
         finally:
             if attempt.cleanup_confirmed:
-                await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
+                await durable_write(self.store.release_worker, attempt.attempt_id)

@@ -8,7 +8,7 @@ network namespace, which has no egress; it has separate filesystem, PID, and IPC
 repository files, generated shell commands, provider keys, host paths, or Docker socket are mounted
 into the runner. Inputs to the test template are serialized JSON. Chromium's sandbox stays enabled.
 
-After execution, validate all test IDs against the saved suite, exit-code consistency, observed
+After execution, validate the run ID, execution attempt ID, full commit SHA, and all test IDs against the saved suite, exit-code consistency, observed
 HTTP statuses, artifact paths/types/sizes, and checksums. Both containers must be removed before a
 successful result is stored. Test outcomes and private evidence BLOBs commit in one SQLite
 transaction. The database is owner-readable/writable only; newly created storage directories are

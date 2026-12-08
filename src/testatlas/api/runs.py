@@ -35,6 +35,12 @@ def require_run_access(
     request: Request,
     credentials: Annotated[HTTPBasicCredentials | None, Depends(_auth)],
 ) -> None:
+    origin = request.headers.get("origin")
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and (
+        (origin is not None and origin != str(request.base_url).rstrip("/"))
+        or request.headers.get("sec-fetch-site") == "cross-site"
+    ):
+        raise HTTPException(403, "Cross-origin run changes are not allowed.")
     token = request.app.state.run_access_token
     if token is None:
         raise HTTPException(503, "Run planning is disabled; configure a private run access token.")

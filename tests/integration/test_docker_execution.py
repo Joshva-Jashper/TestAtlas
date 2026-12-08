@@ -63,7 +63,10 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
         phases.append(name)
 
     bundle = await backend.execute(request, source, plan, phase)
-    assert revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes) == bundle
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
     outcomes = {item.test_id: item for item in bundle.outcomes}
     for test in plan.tests:
         outcome = outcomes[test.test_id]
@@ -84,3 +87,49 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
         "{{.Names}}",
     )
     assert result.code == 0 and not result.stdout.strip()
+
+    # Persist the actual container results, then verify dashboard rendering and private download.
+    from fastapi.testclient import TestClient
+
+    from testatlas.config import Settings
+    from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
+    from testatlas.main import create_app
+    from testatlas.services.run_store import RunPlanStore
+
+    database = tmp_path / "results.sqlite3"
+    store = RunPlanStore(database)
+    store.save(plan)
+    store.initialize_executions()
+    attempt = ExecutionAttempt(
+        attempt_id=request.run_id,
+        run_id=plan.run_id,
+        commit_sha=request.commit_sha,
+        status="failed",
+        reason_code="tests_not_passed",
+        cleanup_confirmed=True,
+        events=(ExecutionEvent(phase="queued"), ExecutionEvent(phase="collecting")),
+        outcomes=bundle.outcomes,
+        artifacts=tuple(metadata for metadata, _ in bundle.artifacts),
+    )
+    store.save_execution(attempt, bundle.artifacts)
+    token = "controlled-fixture-access-token-123456789"
+    with TestClient(
+        create_app(settings=Settings(run_database_path=database, run_access_token=token))
+    ) as client:
+        auth = ("testatlas", token)
+        page = client.get(f"/dashboard/runs/{plan.run_id}", auth=auth)
+        assert page.status_code == 200
+        assert "Test execution: failed" in page.text and "Actual HTTP status: 500" in page.text
+        png = next(
+            metadata
+            for metadata, _ in bundle.artifacts
+            if metadata.relative_path.endswith("/page.png")
+        )
+        url = (
+            f"/api/v1/runs/{plan.run_id}/executions/{attempt.attempt_id}/artifacts/"
+            f"{png.artifact_id}"
+        )
+        assert client.get(url).status_code == 401
+        response = client.get(url, auth=auth)
+        assert response.status_code == 200 and response.content.startswith(b"\x89PNG")
+        assert response.headers["content-disposition"].startswith("attachment;")

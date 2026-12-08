@@ -1,7 +1,9 @@
 """Only platform-owned pytest code is staged; repository values are JSON data."""
 
 import io
+import json
 import tarfile
+from uuid import UUID
 
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.services.smoke_suite import _TEST_SOURCE
@@ -10,6 +12,9 @@ _PLUGIN = """import json
 from pathlib import Path
 
 _REPORTS = []
+_PLAN = json.loads(Path(__file__).with_name("plan.json").read_text())
+_IDENTITY = {"run_id": _PLAN["run_id"], "attempt_id": _PLAN["execution_attempt_id"],
+             "commit_sha": _PLAN["inventory"]["commit_sha"]}
 
 
 def pytest_runtest_logreport(report):
@@ -19,13 +24,15 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_sessionfinish(session, exitstatus):
-    Path("/evidence/results.json").write_text(json.dumps({"tests": _REPORTS}))
+    Path("/evidence/results.json").write_text(json.dumps({**_IDENTITY, "tests": _REPORTS}))
 """
 
 
-def hosted_suite_tar(plan: SavedRunPlan) -> bytes:
+def hosted_suite_tar(plan: SavedRunPlan, attempt_id: UUID | None = None) -> bytes:
+    manifest = plan.model_dump(mode="json")
+    manifest["execution_attempt_id"] = str(attempt_id or plan.run_id)
     data = {
-        "plan.json": plan.model_dump_json(),
+        "plan.json": json.dumps(manifest),
         "test_smoke.py": _TEST_SOURCE,
         "conftest.py": _PLUGIN,
         "pytest.ini": "[pytest]\naddopts = --junitxml=/evidence/junit.xml\n",
