@@ -17,11 +17,14 @@ are assumptions requiring review, not verified behavioral specifications. Routes
 unknown routes, components, and services remain uncovered. No AI provider is needed for these
 smoke templates; the existing AI candidate planner remains separate.
 
-## 2. Isolated application setup
+## 2. Isolated application setup — experimental implementation
 
-Implement exact-commit checkout, runtime provisioning, dependency installation, startup/readiness,
-resource and network limits, deadline enforcement, cancellation, and teardown on a dedicated
-sandbox backend. Meet the runner threat-model gates before enabling untrusted workloads.
+Implemented bounded public commit snapshots, an offline Docker adapter with runtime/image checks,
+install/build/start/readiness, resource controls, deadlines and cleanup, persisted setup attempts,
+and authenticated status/cancellation endpoints. See [the dedicated-worker guide](preflight-worker.md).
+The default API stays disabled for execution. Live fixture validation and the independent security
+gates must pass before enabling untrusted workloads. Uncached npm dependencies remain unsupported;
+a controlled package proxy and external orphan reconciliation are not yet implemented.
 
 ## 3. Execution and evidence
 
