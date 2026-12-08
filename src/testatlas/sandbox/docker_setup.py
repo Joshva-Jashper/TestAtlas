@@ -157,7 +157,7 @@ class DockerSetupBackend:
             "--ulimit",
             "core=0:0",
             "--log-driver=none",
-            "--stop-deadline_seconds=2",
+            "--stop-timeout=2",
             "--tmpfs",
             f"/workspace:rw,nosuid,nodev,size={limits.workspace_bytes},uid={uid},gid={uid}",
             "--tmpfs",

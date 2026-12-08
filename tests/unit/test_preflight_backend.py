@@ -241,6 +241,7 @@ async def test_offline_backend_orders_setup_checks_and_destroys_container(profil
         "--cap-drop=ALL",
         "--pull=never",
         "--log-driver=none",
+        "--stop-timeout=2",
     ]:
         assert flag in create
     assert not any(
