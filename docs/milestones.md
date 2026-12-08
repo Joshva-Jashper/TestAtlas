@@ -57,5 +57,5 @@ HTTP Basic credentials must never travel over public plaintext HTTP. Existing pu
 discover, and AI plan endpoints keep their previous behavior; do not expose a configured shared AI
 key publicly without separate access, request, and cost controls.
 
-No Docker CLI/daemon was available during implementation, so container execution and browser
-execution of exported bundles are not validated by this milestone's unit/API checks.
+The local environment has no Docker daemon; local unit/API checks are separate from the real
+Docker/browser fixture workflow. See the execution guide for validation scope and deployment gates.

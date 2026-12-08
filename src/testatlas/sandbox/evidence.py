@@ -17,18 +17,18 @@ class EvidenceRejected(ValueError):
 
 
 class _Report(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     test_id: str
     status: str
 
 
 class _Reports(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     tests: tuple[_Report, ...] = Field(max_length=25)
 
 
 class _Observation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
     error_code: str | None = None

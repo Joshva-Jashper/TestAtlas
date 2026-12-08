@@ -13,6 +13,7 @@ from testatlas.sandbox.process import ProcessLimit
 from testatlas.sandbox.source import GitHubSource, SourceRejected
 from testatlas.services.preflight import PreflightBusy, PreflightService
 from testatlas.services.run_store import RunPlanStore
+from testatlas.services.worker_tasks import durable_write
 
 
 class ExecutionService:
@@ -45,7 +46,7 @@ class ExecutionService:
             except sqlite3.IntegrityError as exc:
                 raise PreflightBusy("Another setup or execution owns this worker.") from exc
             try:
-                await asyncio.to_thread(self.store.save_execution, attempt)
+                await durable_write(self.store.save_execution, attempt)
             except Exception:
                 await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
                 raise
@@ -57,7 +58,7 @@ class ExecutionService:
         async def save(artifacts=(), **updates):
             nonlocal attempt
             attempt = ExecutionAttempt.model_validate({**attempt.model_dump(), **updates})
-            await asyncio.to_thread(self.store.save_execution, attempt, artifacts)
+            await durable_write(self.store.save_execution, attempt, artifacts)
 
         async def phase(name):
             await save(events=(*attempt.events, ExecutionEvent(phase=name)))
@@ -104,7 +105,7 @@ class ExecutionService:
                     "artifacts": tuple(metadata for metadata, _ in bundle.artifacts),
                 }
             )
-            await asyncio.to_thread(self.store.save_execution, attempt, bundle.artifacts)
+            await durable_write(self.store.save_execution, attempt, bundle.artifacts)
         except SourceRejected as exc:
             await save(status="blocked", reason_code=str(exc), cleanup_confirmed=True)
         except CleanupFailure:

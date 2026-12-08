@@ -18,6 +18,7 @@ from testatlas.sandbox.contracts import (
 from testatlas.sandbox.docker_setup import CleanupFailure, SetupFailure
 from testatlas.sandbox.source import GitHubSource, SourceRejected
 from testatlas.services.run_store import RunPlanStore
+from testatlas.services.worker_tasks import durable_write
 
 
 class PreflightBusy(RuntimeError):
@@ -68,7 +69,7 @@ class PreflightService:
             try:
                 await asyncio.to_thread(self.store.claim_worker, attempt.attempt_id)
                 try:
-                    await asyncio.to_thread(self.store.save_preflight, attempt)
+                    await durable_write(self.store.save_preflight, attempt)
                 except Exception:
                     await asyncio.to_thread(self.store.release_worker, attempt.attempt_id)
                     raise
@@ -84,7 +85,7 @@ class PreflightService:
         async def save(**updates):
             nonlocal attempt
             attempt = PreflightAttempt.model_validate({**attempt.model_dump(), **updates})
-            await asyncio.to_thread(self.store.save_preflight, attempt)
+            await durable_write(self.store.save_preflight, attempt)
 
         async def phase(name):
             await save(events=(*attempt.events, PreflightEvent(phase=name)))

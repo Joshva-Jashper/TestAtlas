@@ -404,3 +404,46 @@ async def test_runner_failure_or_cancellation_always_tears_down_application(prof
             f"testatlas-tests-{request.run_id.hex}",
             f"testatlas-setup-{request.run_id.hex}",
         ]
+
+
+def test_ui_pass_needs_visible_body_and_valid_observation_types():
+    plan = mixed_plan()
+    case = next(test for test in plan.tests if test.kind == "ui")
+    for observation in [
+        {"actual_http_status": 200, "body_visible": False, "duration_ms": 1},
+        {"actual_http_status": "200", "body_visible": True, "duration_ms": 1},
+    ]:
+        with pytest.raises(EvidenceRejected):
+            validate_evidence(
+                evidence_tar(
+                    plan,
+                    extra={f"{case.test_id}/observation.json": json.dumps(observation).encode()},
+                ),
+                plan,
+                0,
+                20 * 1024**2,
+            )
+
+
+@pytest.mark.asyncio
+async def test_cancellation_waits_for_inflight_database_write():
+    import threading
+
+    from testatlas.services.worker_tasks import durable_write
+
+    entered, released, committed = threading.Event(), threading.Event(), threading.Event()
+
+    def write():
+        entered.set()
+        released.wait(timeout=2)
+        committed.set()
+
+    task = asyncio.create_task(durable_write(write))
+    assert await asyncio.to_thread(entered.wait, 1)
+    task.cancel()
+    await asyncio.sleep(0)
+    assert not task.done()
+    released.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert committed.is_set()
