@@ -177,6 +177,7 @@ class FakeDocker:
             "OSType": "linux",
             "CgroupVersion": "2",
             "MemoryLimit": True,
+            "SwapLimit": True,
             "PidsLimit": True,
             "CpuCfsQuota": True,
         }

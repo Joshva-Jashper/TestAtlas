@@ -59,8 +59,8 @@ the independent security review and adversarial validation in `runner-threat-mod
 
 The root filesystem is read-only; writable workspace/tmp are bounded tmpfs mounts. Processes use a
 non-root UID, no-new-privileges, dropped capabilities, CPU/memory/PID/file-descriptor limits, and no
-Docker log driver. CLI stdout/stderr is bounded; raw repository logs are not persisted. A PID-1
-wall-clock timer stops the container even if the worker disappears, but orphaned stopped containers
+Docker log driver. CLI stdout/stderr is bounded; raw repository logs are not persisted. The container supervisor uses a different non-root UID from repository processes, so they cannot
+signal or suspend its wall-clock timer. The timer stops the container even if the worker disappears, but orphaned stopped containers
 still require operator cleanup. Cleanup failures never become a ready result. Cancellation waits
 for cleanup. Deadline and shutdown handling are tested; a durable external reaper is not implemented.
 

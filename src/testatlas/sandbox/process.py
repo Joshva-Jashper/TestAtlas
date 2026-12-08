@@ -17,6 +17,7 @@ class ProcessLimit(RuntimeError):
 class CommandResult:
     code: int
     stdout: bytes
+    stderr: bytes = b""
 
 
 class DockerCLI:
@@ -77,9 +78,9 @@ class DockerCLI:
             ]
             try:
                 async with asyncio.timeout(deadline_seconds):
-                    stdout, _, _ = await asyncio.gather(*tasks)
+                    stdout, stderr, _ = await asyncio.gather(*tasks)
                     code = await proc.wait()
-                return CommandResult(code, stdout)
+                return CommandResult(code, stdout, stderr)
             finally:
                 if proc.returncode is None:
                     proc.kill()

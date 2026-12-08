@@ -27,12 +27,26 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+class FixtureCLI(DockerCLI):
+    async def call(self, *args, **kwargs):
+        result = await super().call(*args, **kwargs)
+        if result.code:
+            # Controlled fixture diagnostics only. Production never persists raw workload output.
+            print(
+                "Fixture Docker command failed:",
+                args[:2],
+                result.code,
+                result.stderr.decode(errors="replace")[:4000],
+            )
+        return result
+
+
 async def fixture(tmp_path, *, fail_build=False, never_ready=False):
     image = os.environ["TESTATLAS_DOCKER_FIXTURE_IMAGE"]
     seccomp = Path(os.environ["TESTATLAS_DOCKER_SECCOMP"])
     apparmor = Path(__file__).parents[1] / "fixtures/preflight.apparmor"
     profiles = DockerProfiles(seccomp, apparmor, "testatlas-preflight-fixture")
-    cli = DockerCLI()
+    cli = FixtureCLI()
     version = await cli.call(
         "run", "--rm", "--network=none", "--read-only", image, "node", "--version"
     )

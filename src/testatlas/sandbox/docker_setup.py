@@ -97,7 +97,9 @@ class DockerSetupBackend:
             or "name=seccomp" not in options
             or info.get("OSType") != "linux"
             or info.get("CgroupVersion") != "2"
-            or not all(info.get(name) for name in ("MemoryLimit", "PidsLimit", "CpuCfsQuota"))
+            or not all(
+                info.get(name) for name in ("MemoryLimit", "SwapLimit", "PidsLimit", "CpuCfsQuota")
+            )
         ):
             raise SetupFailure("daemon_isolation_unavailable")
         image = json.loads(await self._checked("image", "inspect", request.security.image_ref))[0]
@@ -114,6 +116,7 @@ class DockerSetupBackend:
         name = f"testatlas-setup-{request.run_id.hex}"
         limits = request.limits
         uid = request.security.run_uid
+        watchdog_uid = uid + 1 if uid < 2**31 - 1 else uid - 1
         expires = datetime.now(UTC) + timedelta(seconds=limits.wall_time_seconds)
         # PID 1's timer expires even if the Python worker disappears; logs are never unbounded.
         watchdog = f"setTimeout(()=>process.exit(124),{limits.wall_time_seconds * 1000})"
@@ -134,7 +137,7 @@ class DockerSetupBackend:
             "--cap-drop=ALL",
             "--init",
             "--user",
-            f"{uid}:{uid}",
+            f"{watchdog_uid}:{watchdog_uid}",
             "--security-opt",
             "no-new-privileges=true",
             "--security-opt",
@@ -184,6 +187,8 @@ class DockerSetupBackend:
             await self._checked("start", name)
             await self._checked(
                 "exec",
+                "--user",
+                f"{uid}:{uid}",
                 "-i",
                 name,
                 "tar",
@@ -199,20 +204,24 @@ class DockerSetupBackend:
                 "const fs=require('node:fs');const p='/opt/testatlas/npm-cache';"
                 "if(fs.existsSync(p))fs.cpSync(p,'/tmp/npm-cache',{recursive:true});"
             )
-            await self._checked("exec", name, "node", "-e", cache_copy)
+            await self._checked("exec", "--user", f"{uid}:{uid}", name, "node", "-e", cache_copy)
             await phase("runtime")
-            version = await self._checked("exec", name, "node", "--version")
+            version = await self._checked(
+                "exec", "--user", f"{uid}:{uid}", name, "node", "--version"
+            )
             if version.decode().strip() != f"v{request.runtime_version}":
                 raise SetupFailure("runtime_version_mismatch")
             for step in request.steps:
                 if step.name == "start":
                     await phase("starting")
-                    await self._checked("exec", "-d", name, *step.argv)
+                    await self._checked("exec", "--user", f"{uid}:{uid}", "-d", name, *step.argv)
                 else:
                     await phase(step.name)
                     argv = (*step.argv, "--offline") if step.name == "install" else step.argv
                     result = await self.cli.call(
                         "exec",
+                        "--user",
+                        f"{uid}:{uid}",
                         name,
                         *argv,
                         deadline_seconds=limits.wall_time_seconds,
@@ -229,7 +238,9 @@ class DockerSetupBackend:
                 ".on('error',()=>process.exit(2));"
             )
             for _ in range(20):
-                result = await self.cli.call("exec", name, "node", "-e", probe, deadline_seconds=5)
+                result = await self.cli.call(
+                    "exec", "--user", f"{uid}:{uid}", name, "node", "-e", probe, deadline_seconds=5
+                )
                 if result.code == 0:
                     break
                 await asyncio.sleep(0.5)
