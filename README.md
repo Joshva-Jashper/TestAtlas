@@ -70,7 +70,9 @@ provider/model selection. Reviewed GET contracts can now be [compiled into execu
 status and JSON-shape checks](docs/contract-tests.md); [declared UI flows](docs/ui-interaction-tests.md) can also compile fill/click/check actions and
 visible/text/value assertions. [Static HTML discovery](docs/automatic-ui-discovery.md) also drafts reviewed field-edit tests
 without a manifest. [Isolated browser discovery](docs/live-browser-discovery.md) can also observe JavaScript-rendered
-inputs and draft reviewed tests. Multi-step workflow inference and richer behavior remain future work.
+inputs and draft reviewed tests. [Execution explanations](docs/failure-explanations.md) now cite structured observations and separate
+unconfirmed causes, with optional BYOK prioritization. Multi-step workflows, deeper diagnosis and
+richer behavior remain future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke
 tests. The dedicated offline setup worker can install/build/start supported applications temporarily.

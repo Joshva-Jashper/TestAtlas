@@ -17,6 +17,7 @@ from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.preflight import PreflightAttempt
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
+from testatlas.services.failure_explanations import build_failure_report, compatible_ranking
 from testatlas.services.github_metadata import (
     GitHubRateLimited,
     GitHubUpstreamUnavailable,
@@ -27,6 +28,7 @@ from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 from testatlas.web.dashboard import render_dashboard
+from testatlas.web.failure_explanations import render_failure_explanation
 from testatlas.web.source_planning import SCRIPT, render_source_panel
 
 _auth = HTTPBasic(auto_error=False)
@@ -246,6 +248,19 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 f"({artifact.size_bytes} bytes)</li>"
             )
         execution_html += "</ul><p>Artifacts can contain sensitive application data.</p>"
+    if execution is not None:
+        try:
+            report = build_failure_report(plan, execution)
+            ranking = await asyncio.to_thread(
+                _store(request).get_failure_ranking, run_id, execution.attempt_id
+            )
+            execution_html += render_failure_explanation(
+                report, compatible_ranking(report, ranking), request.app.state.provider_registry
+            )
+        except ValueError:
+            execution_html += (
+                "<p>Explanation unavailable: stored execution identity needs review.</p>"
+            )
     execution_label = (
         (execution.status if execution.outcomes else "no verified results")
         if execution

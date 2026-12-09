@@ -253,3 +253,49 @@ class RunPlanStore:
                 "INSERT INTO run_plans VALUES (?, ?, ?)",
                 (str(plan.run_id), plan.created_at.isoformat(), plan.model_dump_json()),
             )
+
+    def initialize_failure_rankings(self):
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS failure_rankings "
+                "(run_id TEXT NOT NULL, attempt_id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+            )
+
+    def get_failure_ranking(self, run_id, attempt_id):
+        from testatlas.domain.failure_explanation import SavedFailureRanking
+
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM failure_rankings WHERE run_id = ? AND attempt_id = ?",
+                (str(run_id), str(attempt_id)),
+            ).fetchone()
+        return SavedFailureRanking.model_validate_json(row[0]) if row else None
+
+    def save_failure_ranking(self, ranking):
+        from testatlas.domain.execution import ExecutionAttempt
+        from testatlas.services.failure_explanations import explanation_digest
+
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            plan = db.execute(
+                "SELECT payload FROM run_plans WHERE id = ?", (str(ranking.run_id),)
+            ).fetchone()
+            attempt = db.execute(
+                "SELECT payload FROM executions WHERE run_id = ? AND id = ?",
+                (str(ranking.run_id), str(ranking.attempt_id)),
+            ).fetchone()
+            if (
+                plan is None
+                or attempt is None
+                or explanation_digest(
+                    SavedRunPlan.model_validate_json(plan[0]),
+                    ExecutionAttempt.model_validate_json(attempt[0]),
+                )
+                != ranking.report_digest
+            ):
+                raise ValueError("Execution evidence changed; refresh before prioritizing.")
+            db.execute(
+                "INSERT INTO failure_rankings VALUES (?, ?, ?) "
+                "ON CONFLICT(attempt_id) DO UPDATE SET payload=excluded.payload",
+                (str(ranking.run_id), str(ranking.attempt_id), ranking.model_dump_json()),
+            )

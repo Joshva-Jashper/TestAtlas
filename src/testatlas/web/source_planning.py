@@ -6,6 +6,33 @@ from html import escape
 from testatlas.services.test_compilation import compilation_preview
 
 SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-failure-ai]").forEach(form => {
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      const button = form.querySelector("button");
+      const status = form.querySelector("[role=status]");
+      const input = form.elements.api_key;
+      const payload = {provider: form.elements.provider.value, model: form.elements.model.value,
+        api_key: input.value, api_format: form.elements.api_format.value,
+        share_evidence_with_ai: form.elements.share_evidence_with_ai.checked,
+        report_digest: form.dataset.reportDigest};
+      input.value = "";
+      button.disabled = true;
+      status.textContent = "Prioritizing unconfirmed investigation options...";
+      try {
+        const response = await fetch("/api/v1/runs/" + form.dataset.failureAi + "/executions/" +
+          form.dataset.attemptId + "/explanation/ai", {method: "POST", credentials: "same-origin",
+            headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+        payload.api_key = "";
+        if (!response.ok) throw new Error("Prioritization failed. Refresh or check the model.");
+        location.reload();
+      } catch (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      } finally { payload.api_key = ""; }
+    });
+  });
   document.querySelectorAll("[data-browser-plan]").forEach(form => {
     form.addEventListener("submit", async event => {
       event.preventDefault();

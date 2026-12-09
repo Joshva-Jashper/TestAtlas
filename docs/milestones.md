@@ -50,7 +50,11 @@ assumptions without a UI manifest; these compile into reviewed interaction runs.
 and drafts reviewed assumptions from verified private evidence. Inspection pages do not count as
 functional test passes. Arbitrary workflow inference and complete discovery remain absent.
 
-Remaining: inferred UI workflows, mutation and richer API compilation, browser evidence discovery, grounded failure
+Structured [failure explanations](failure-explanations.md) now cite stored observations, distinguish
+assumptions/setup/runner issues and provide optional evidence-bound BYOK prioritization. Artifact
+contents are not interpreted and causes remain unconfirmed.
+
+Remaining: inferred UI workflows, mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
 quotas and production orchestration. These milestones are not equal percentages of completion.
 
