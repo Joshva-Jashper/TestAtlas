@@ -82,7 +82,8 @@ The milestone guide is the current acceptance summary; older entries below recor
   unconfirmed causes; optional request-scoped BYOK ranks closed-list investigation options.
 - [x] Compile reviewed ordered UI journeys with intermediate assertions, same-origin navigation, URL checks and exact step-completion evidence.
 - [x] Supply execution-only named UI credentials and per-test API bearer tokens, with restricted evidence and no saved credential values.
-- [ ] Infer workflows; deepen diagnosis, discovery coverage, richer authentication and mutation flows.
+- [x] Compile explicit reviewed API CRUD workflows with one captured resource ID, bounded synthetic JSON and separate cleanup evidence.
+- [ ] Infer workflows; deepen diagnosis, discovery coverage, richer authentication and multi-resource API flows.
 
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
   Python AST observations, explicit evidence binding, deterministic contract proposals and persisted

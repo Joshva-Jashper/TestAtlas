@@ -44,7 +44,7 @@ No tools. Never produce executable code, shell commands, or claims of execution.
 Use only supplied module IDs and evidence IDs; cite evidence belonging to the same source file.
 Implementation observations do not establish intended behavior. Mark those expectations assumption
 or clarification_needed; leave expectation_evidence empty and contract_fact_id null.
-For documented expectations, choose an api_contract or ui_contract fact.
+For documented expectations, choose an api_contract, ui_contract or api_workflow fact.
 Copy its expected_behavior verbatim into
 expected_behavior and the sole assertions entry. Set contract_fact_id to its fact_id. Use exactly
 its evidence_id as expectation_evidence and in evidence_ids. Do not add other expected behaviors.
@@ -52,6 +52,7 @@ Never infer business rules, credentials, selectors, prefixes, or payloads.
 For ui_observation use kind browser and assumption; copy its canonical expected_behavior
 into expected_behavior and the sole assertion, cite only its evidence_id in evidence_ids,
 and keep contract_fact_id null and expectation_evidence empty. Do not invent interactions.
+For api_workflow use kind api; never invent request bodies, steps or cleanup.
 For ui_contract use kind browser; the declared UI flow supplies controls and assertions.
 Proposals need review; they are not executable tests or confirmed bugs.""",
     )

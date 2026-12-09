@@ -60,7 +60,10 @@ retain the step index and completed counts. Execution-only credentials now suppo
 and explicit/per-test API bearer tokens. These executions omit raw captures and retain only validated
 structured evidence; reusable secret storage and broader authentication remain unsupported.
 
-Remaining: inferred UI workflows, mutation and richer API compilation, deeper browser coverage, grounded root-cause
+Explicit reviewed API resource workflows now compile create/read/update/delete chains and declared
+cleanup, with strict ID/path scope and separate primary-step/resource-cleanup evidence.
+
+Remaining: inferred UI workflows, general OpenAPI mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
 quotas and production orchestration. These milestones are not equal percentages of completion.
 

@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "workflows": [
+    {
+      "id": "item-lifecycle",
+      "title": "Create, edit and remove an item",
+      "steps": [
+        {
+          "method": "POST",
+          "path": "/api/items",
+          "expected_status": 201,
+          "body": {
+            "name": "draft"
+          },
+          "capture_id_from": "id",
+          "json_equals": {
+            "name": "draft"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/items/{id}",
+          "expected_status": 200,
+          "json_equals": {
+            "name": "draft"
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/items/{id}",
+          "expected_status": 200,
+          "body": {
+            "name": "updated"
+          },
+          "json_equals": {
+            "name": "updated"
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/items/{id}",
+          "expected_status": 200,
+          "body": {
+            "name": "patched"
+          },
+          "json_equals": {
+            "name": "patched"
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/items/{id}",
+          "expected_status": 204
+        },
+        {
+          "method": "GET",
+          "path": "/api/items/{id}",
+          "expected_status": 404
+        }
+      ],
+      "cleanup": {
+        "path": "/api/items/{id}",
+        "expected_statuses": [
+          204,
+          404
+        ]
+      }
+    }
+  ]
+}
