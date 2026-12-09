@@ -44,3 +44,13 @@ Enabling a hosted Docker/backend adapter remains blocked until an independent re
 
 Until those gates pass, hosted execution stays disabled. The offline adapter and controlled-fixture workflow are development validation tools, not approval for arbitrary untrusted workloads.
 
+
+## Execution-only test credential extension
+
+The experimental execution adapter now supports explicit disposable UI references and per-test API
+bearer tokens; see [test credentials](test-credentials.md). Values are delivered to a private tmpfs
+file in the trusted runner over stdin after app readiness, never to checkout/install/build inputs.
+The target app is an intentional recipient of submitted values. Credential-bearing executions
+retain only validated structured observations and host-generated minimal JUnit, rejecting raw captures.
+This reduces diagnostic detail rather than claiming arbitrary screenshot/trace redaction. No reusable
+secret store, cross-tenant credential system or production deployment approval is introduced.

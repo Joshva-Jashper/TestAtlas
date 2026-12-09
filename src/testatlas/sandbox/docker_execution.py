@@ -24,6 +24,8 @@ class RunnerPolicy(BaseModel):
 
 
 class DockerExecutionBackend:
+    supports_credentials = True
+
     def __init__(
         self,
         setup: DockerSetupBackend,
@@ -36,9 +38,12 @@ class DockerExecutionBackend:
         self.seccomp, self.apparmor, self.apparmor_name = seccomp, apparmor, apparmor_name
 
     async def execute(
-        self, request: SandboxRunRequest, source, plan: SavedRunPlan, phase
+        self, request: SandboxRunRequest, source, plan: SavedRunPlan, phase, *, credentials=None
     ) -> ExecutionBundle:
         from testatlas.sandbox.docker_setup import DockerProfiles, SetupFailure
+
+        if credentials is not None:
+            credentials.bind(plan)
 
         if (
             request.commit_sha != plan.inventory.commit_sha
@@ -65,9 +70,9 @@ class DockerExecutionBackend:
         ):
             raise SetupFailure("runner_image_invalid")
         async with self.setup.application(request, source, phase) as app_name:
-            return await self._test(request, app_name, plan, phase)
+            return await self._test(request, app_name, plan, phase, credentials=credentials)
 
-    async def _test(self, request, app_name, plan, phase) -> ExecutionBundle:
+    async def _test(self, request, app_name, plan, phase, *, credentials=None) -> ExecutionBundle:
         cli = self.setup.cli
         name = f"testatlas-tests-{request.run_id.hex}"
         uid, limits = self.runner.run_uid, request.limits
@@ -124,6 +129,8 @@ class DockerExecutionBackend:
             "--env",
             "TESTATLAS_EVIDENCE_DIR=/evidence",
             "--env",
+            "TESTATLAS_CREDENTIALS_FILE=/suite/credentials.json",
+            "--env",
             f"TESTATLAS_TARGET_URL=http://127.0.0.1:{request.port}",
             "--entrypoint=python",
             self.runner.image_ref,
@@ -146,8 +153,24 @@ class DockerExecutionBackend:
                 "--no-same-permissions",
                 "-f",
                 "-",
-                input_bytes=hosted_suite_tar(plan, request.run_id),
+                input_bytes=hosted_suite_tar(
+                    plan, request.run_id, restricted=credentials is not None
+                ),
             )
+            if credentials is not None:
+                await self.setup._checked(
+                    "exec",
+                    "--user",
+                    f"{uid}:{uid}",
+                    "-i",
+                    name,
+                    "python",
+                    "-c",
+                    "import os,sys;f=os.fdopen(os.open('/suite/credentials.json',"
+                    "os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb');"
+                    "f.write(sys.stdin.buffer.read());f.close()",
+                    input_bytes=credentials.runner_bytes(),
+                )
             result = await cli.call(
                 "exec",
                 "--user",
@@ -182,7 +205,12 @@ class DockerExecutionBackend:
                 output_limit=limits.total_artifact_bytes + 128 * 1024,
             )
             return validate_evidence(
-                archive, plan, result.code, limits.total_artifact_bytes, request.run_id
+                archive,
+                plan,
+                result.code,
+                limits.total_artifact_bytes,
+                request.run_id,
+                restricted=credentials is not None,
             )
         finally:
             task = asyncio.create_task(cli.call("rm", "--force", name, deadline_seconds=15))

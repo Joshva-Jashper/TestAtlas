@@ -26,7 +26,8 @@ rejects compilation if the reviewed analysis or proposals changed before saving.
 
 ## Supported executable subset
 
-- Explicit documented GET contracts already eligible for automatic proposals: no unresolved auth,
+- Explicit documented GET contracts already eligible for automatic proposals: no unresolved auth
+  (a single declared HTTP bearer scheme is supported with an execution-only token),
   required request parameters, bodies or dynamic path data. Routes must be concrete ASCII paths with
   no encoded characters, dot segments or URL-authority tricks. Server prefixes remain a review item.
 - One explicit success status, including statuses other than 200. Redirects are disabled.
@@ -42,8 +43,8 @@ The schema subset rejects unimplemented constraints instead of silently dropping
 formats, nullable/union schemas, item schemas, bounds, patterns, enums, composition and
 `additionalProperties` rules need further compiler support. Limits are 25 selected tests, 40 shape
 nodes, four nested property levels, 100-character nonempty property names and 64 KiB of JSON for
-validation. Complex or truncated/redacted contract evidence cannot compile. Mutation operations,
-Credentials and business rules are not inferred by this compiler. Explicit
+validation. Complex or truncated/redacted contract evidence cannot compile. Mutation operations remain
+unsupported. Credentials and business rules are not inferred by this compiler. Explicit
 [UI contracts](ui-interaction-tests.md) now provide a separate supported interaction subset.
 
 ## Results and evidence

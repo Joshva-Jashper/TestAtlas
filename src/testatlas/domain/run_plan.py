@@ -43,6 +43,7 @@ class SmokeTest(BaseModel):
     expectation: str
     expectation_basis: Literal["assumption", "documented"] = "assumption"
     expected_http_status: int = Field(default=200, ge=200, le=299)
+    requires_bearer: bool = False
     response_shape: ResponseShape | None = None
     ui_flow: UiFlow | None = None
     discover_dom: bool = False
@@ -73,6 +74,8 @@ class SavedRunPlan(BaseModel):
     def require_same_commit(self) -> "SavedRunPlan":
         if self.setup.commit_sha != self.inventory.commit_sha:
             raise ValueError("Setup and inventory must refer to the same commit.")
+        if any(test.requires_bearer and test.kind != "api" for test in self.tests):
+            raise ValueError("Bearer authentication is limited to API tests.")
         if self.suite_kind == "discovery":
             for case in self.tests:
                 UiFlow.concrete_path(case.path)

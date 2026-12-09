@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "flows": [
+    {
+      "id": "login",
+      "title": "Disposable test login",
+      "path": "/login",
+      "steps": [
+        {
+          "action": "fill",
+          "locator": {
+            "by": "label",
+            "name": "Username"
+          },
+          "secret_ref": "login_user"
+        },
+        {
+          "action": "fill",
+          "locator": {
+            "by": "label",
+            "name": "Password"
+          },
+          "secret_ref": "login_password"
+        },
+        {
+          "action": "click",
+          "locator": {
+            "by": "role",
+            "role": "button",
+            "name": "Sign in"
+          }
+        },
+        {
+          "assertion": "url",
+          "path": "/account"
+        },
+        {
+          "assertion": "visible",
+          "locator": {
+            "by": "role",
+            "role": "heading",
+            "name": "Account"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -79,7 +79,9 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
     database = tmp_path / "runs.sqlite3"
     plan = build_run_plan(
         uuid4(),
-        discover_repository_modules(GitHubRepositoryRef("example", "shop"), sha, ("openapi.json",)),
+        discover_repository_modules(
+            GitHubRepositoryRef("example", "shop"), sha, ("openapi.json", "app/api/ping/route.ts")
+        ),
         infer_repository_setup(SetupSnapshot(commit_sha=sha, root_files=frozenset())),
     )
     RunPlanStore(database).save(plan)
@@ -186,6 +188,25 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                 ).to_be_visible()
                 assert page.locator("[name=api_key]").input_value() == ""
                 assert page.evaluate("Object.keys(localStorage).length") == 0
+                credential_panel = page.locator("[data-test-credentials]")
+                credential_panel.locator("summary").click()
+                bearer = credential_panel.locator("[data-api-bearer]").first
+                bearer.fill("dummy-execution-token")
+                page.get_by_role("button", name="Start isolated execution").click()
+                assert bearer.input_value() == "dummy-execution-token"
+                credential_panel.locator("[data-allow-test-credentials]").check()
+                with page.expect_response(
+                    lambda response: (
+                        response.url.endswith("/executions") and response.request.method == "POST"
+                    )
+                ) as started:
+                    page.get_by_role("button", name="Start isolated execution").click()
+                assert started.value.status == 202
+                playwright.expect(
+                    page.get_by_text("Reason: execution_not_configured", exact=False)
+                ).to_be_visible()
+                assert page.locator("[data-api-bearer]").first.input_value() == ""
+                assert "dummy-execution-token" not in page.content()
                 assert not errors
             finally:
                 browser.close()

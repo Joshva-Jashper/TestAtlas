@@ -102,6 +102,12 @@ def create_app(
     @app.exception_handler(RequestValidationError)
     async def private_request_errors(request: Request, exc: RequestValidationError):
         # Never echo request inputs, especially a BYOK credential, in validation responses.
+        if request.method == "POST" and request.url.path.endswith("/executions"):
+            # Dynamic credential-map keys and unknown-field locations are also untrusted inputs.
+            return JSONResponse(
+                status_code=422,
+                content={"detail": "Invalid execution credentials or run identifier."},
+            )
         errors = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors})
 

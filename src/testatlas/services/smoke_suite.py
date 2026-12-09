@@ -113,7 +113,7 @@ def ui_locator(page, definition):
     return page.get_by_test_id(definition["name"])
 
 
-def run_ui_flow(page, flow, observed):
+def run_ui_flow(page, flow, observed, secrets=None):
     journey = flow.get("steps", [])
     if journey:
         initial = urlsplit(page.url)
@@ -146,10 +146,14 @@ def run_ui_flow(page, flow, observed):
             expect(locator).to_have_count(1, timeout=5000)
             if "action" in step:
                 if operation == "fill":
-                    assert (locator.get_attribute("type") or "").lower() != "password", (
-                        "Password fields are unsupported"
+                    reference = step.get("secret_ref")
+                    is_password = (locator.get_attribute("type") or "").lower() == "password"
+                    assert reference or not is_password, (
+                        "Password fields require a named test credential"
                     )
-                    locator.fill(step["value"], timeout=5000)
+                    value = (secrets or {}).get(reference) if reference else step["value"]
+                    assert value is not None, "Required test credential is unavailable"
+                    locator.fill(value, timeout=5000)
                 elif operation == "click":
                     locator.click(timeout=5000)
                 elif operation == "check":
@@ -186,6 +190,12 @@ def test_smoke(case):
     )
     evidence = Path(os.environ.get("TESTATLAS_EVIDENCE_DIR", "evidence")) / case["test_id"]
     evidence.mkdir(parents=True, exist_ok=True)
+    restricted = PLAN.get("restricted_evidence", False)
+    credential_path = os.environ.get("TESTATLAS_CREDENTIALS_FILE")
+    credentials = {}
+    if restricted:
+        assert credential_path, "Test credentials are unavailable"
+        credentials = json.loads(Path(credential_path).read_text())
     started = time.monotonic()
     observed = {"actual_http_status": None, "error_code": None,
                 "duration_ms": 0, "body_visible": None,
@@ -196,7 +206,13 @@ def test_smoke(case):
     try:
         with sync_playwright() as pw:
             if case["kind"] == "api":
-                context = pw.request.new_context(timeout=15000, ignore_https_errors=False)
+                token = credentials.get("api_bearer", {}).get(case["test_id"])
+                assert token or not case.get("requires_bearer"), (
+                    "Required API credential is unavailable"
+                )
+                headers = {"Authorization": "Bearer " + token} if token else {}
+                context = pw.request.new_context(timeout=15000, ignore_https_errors=False,
+                                                 extra_http_headers=headers)
                 try:
                     response = context.get(target, max_redirects=0)
                     observed["actual_http_status"] = response.status
@@ -240,7 +256,8 @@ def test_smoke(case):
                         else:
                             route.abort()
                     context.route("**/*", same_origin)
-                context.tracing.start(screenshots=True, snapshots=True, sources=False)
+                if not restricted:
+                    context.tracing.start(screenshots=True, snapshots=True, sources=False)
                 page = context.new_page()
                 try:
                     if case.get("ui_flow") or case.get("discover_dom"):
@@ -259,14 +276,15 @@ def test_smoke(case):
                         observed["dom_controls_found"] = inspect_page(page, case, PLAN, evidence)
                         observed["ui_failed_step"] = None
                     elif case.get("ui_flow"):
-                        run_ui_flow(page, case["ui_flow"], observed)
+                        run_ui_flow(page, case["ui_flow"], observed, credentials.get("values", {}))
                 finally:
                     try:
-                        page.screenshot(path=str(evidence / "page.png"), timeout=5000)
-                    except Error:
-                        pass
-                    try:
-                        context.tracing.stop(path=str(evidence / "trace.zip"))
+                        if not restricted:
+                            try:
+                                page.screenshot(path=str(evidence / "page.png"), timeout=5000)
+                            except Error:
+                                pass
+                            context.tracing.stop(path=str(evidence / "trace.zip"))
                     finally:
                         browser.close()
     except AssertionError:
@@ -277,7 +295,10 @@ def test_smoke(case):
         raise
     finally:
         observed["duration_ms"] = min(int((time.monotonic() - started) * 1000), 1800000)
+        if restricted:
+            observed["json_error_path"] = None
         (evidence / "observation.json").write_text(json.dumps(observed))
+        credentials.clear()
 """
 
 

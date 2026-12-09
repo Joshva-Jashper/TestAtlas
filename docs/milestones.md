@@ -56,7 +56,9 @@ contents are not interpreted and causes remain unconfirmed.
 
 Reviewed ordered UI journeys now support intermediate checks, same-origin navigation and exact URL
 assertions within one fresh browser context per test. All steps must complete for a pass; failures
-retain the step index and completed counts. Credential-backed authentication remains unsupported.
+retain the step index and completed counts. Execution-only credentials now support named UI fills
+and explicit/per-test API bearer tokens. These executions omit raw captures and retain only validated
+structured evidence; reusable secret storage and broader authentication remain unsupported.
 
 Remaining: inferred UI workflows, mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,

@@ -308,6 +308,140 @@ async def test_real_reviewed_ui_interactions_and_exact_failure_steps(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_real_authenticated_ui_and_api_keep_credentials_out_of_evidence(tmp_path):
+    import copy
+    import json
+
+    from testatlas.domain.test_credentials import TestCredentials
+    from testatlas.services.source_analysis import analyze_sources, contract_proposals
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    password = "fixture-password-872154"
+    token = "fixture-bearer-872154"
+    server = """require('node:http').createServer((q,r)=>{
+      if(q.url==='/login' && q.method==='POST') {
+        let body='';q.on('data',v=>body+=v);q.on('end',()=>{
+          const data=new URLSearchParams(body);
+          if(data.get('username')==='fixture-user' &&
+            data.get('password')==='fixture-password-872154') {
+            r.writeHead(303, {'Location':'/account','Set-Cookie':'session=test; Path=/; HttpOnly'});
+          } else r.writeHead(401);
+          r.end();
+        });return;
+      }
+      if(q.url.startsWith('/api/')) {
+        if(q.url==='/api/public') {
+          r.writeHead(q.headers.authorization ? 400 : 200);r.end('public');return;
+        }
+        if(q.headers.authorization!=='Bearer fixture-bearer-872154') {
+          r.writeHead(401);r.end(q.headers.authorization||'missing');return;
+        }
+        if(q.url==='/api/redirect') {
+          r.writeHead(302, {'Location':'http://outside.invalid/never'});r.end();return;
+        }
+        r.writeHead(200);r.end('fixture-bearer-872154');return;
+      }
+      if(q.url==='/account') {
+        if(!(q.headers.cookie||'').includes('session=test')) {r.writeHead(401);r.end();return;}
+        r.writeHead(200, {'Content-Type':'text/html'});
+        r.end('<html><body><h1>Account</h1><p data-testid="private">'
+          +'fixture-password-872154</p></body></html>');
+        return;
+      }
+      r.writeHead(200, {'Content-Type':'text/html'});
+      r.end(`<html><body><form method="post" action="/login">
+        <label>Username<input name="username"></label>
+        <label>Password<input name="password" type="password"></label>
+        <button>Sign in</button></form></body></html>`);
+    }).listen(3000,'127.0.0.1')"""
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    example = Path(__file__).parents[2] / "examples/testatlas.auth.ui.json"
+    flow = json.loads(example.read_text())["flows"][0]
+    wrong = copy.deepcopy(flow)
+    wrong["id"] = "wrong"
+    wrong["steps"][-1] = {
+        "assertion": "text",
+        "locator": {"by": "test_id", "name": "private"},
+        "value": "Not the private value",
+    }
+    document = {
+        "openapi": "3.1.0",
+        "security": [{"session": []}],
+        "components": {"securitySchemes": {"session": {"type": "http", "scheme": "bearer"}}},
+        "paths": {
+            "/api/" + route: {
+                "get": {
+                    "responses": {"200": {"description": "OK"}},
+                    **({"security": []} if route == "public" else {}),
+                }
+            }
+            for route in ("private", "public", "rejected", "redirect")
+        },
+    }
+    contents = {
+        "testatlas.ui.json": json.dumps({"version": 1, "flows": [flow, wrong]}),
+        "openapi.json": json.dumps(document),
+    }
+    analysis = analyze_sources(original, tuple(contents), 0, contents)
+    batch = contract_proposals(analysis)
+    assert len(batch.proposals) == 6
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+    credentials = TestCredentials(
+        allow_test_credentials=True,
+        values={"login_user": "fixture-user", "login_password": password},
+        api_bearer={
+            case.test_id: ("wrong-token" if case.path == "/api/rejected" else token)
+            for case in plan.tests
+            if case.requires_bearer
+        },
+    )
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase, credentials=credentials)
+    assert (
+        revalidate_bundle(
+            bundle, plan, request.limits.total_artifact_bytes, request.run_id, restricted=True
+        )
+        == bundle
+    )
+    outcomes = {outcome.test_id: outcome for outcome in bundle.outcomes}
+    for case in plan.tests:
+        outcome = outcomes[case.test_id]
+        if case.ui_flow:
+            assert outcome.status == ("passed" if case.ui_flow.id == "login" else "failed")
+            assert outcome.ui_actions_completed == 3
+            if case.ui_flow.id == "wrong":
+                assert outcome.ui_failed_step == "step:5:text" and outcome.ui_steps_completed == 4
+        elif case.path == "/api/rejected":
+            assert outcome.status == "failed" and outcome.actual_http_status == 401
+        elif case.path == "/api/redirect":
+            assert outcome.status == "failed" and outcome.actual_http_status == 302
+        else:
+            assert outcome.status == "passed" and outcome.actual_http_status == 200
+    assert all(meta.relative_path.endswith((".json", ".xml")) for meta, _ in bundle.artifacts)
+    for _, body in bundle.artifacts:
+        assert password.encode() not in body and token.encode() not in body
+        assert b"fixture-user" not in body and b"wrong-token" not in body
+    await assert_removed(backend.setup, request)
+
+
+@pytest.mark.asyncio
 async def test_real_ordered_journeys_keep_session_and_stop_at_failed_step(tmp_path):
     import copy
     import json

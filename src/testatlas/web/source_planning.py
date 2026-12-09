@@ -73,16 +73,36 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
     const executionRoot = "/api/v1/runs/" + controls.dataset.executionRun + "/executions";
     controls.querySelectorAll("button[data-execution-action]").forEach(button => {
       button.addEventListener("click", async () => {
+        const fields = [...controls.querySelectorAll("input[type=password]")];
+        const payload = {allow_test_credentials: true, values: {}, api_bearer: {}};
+        let useCredentials = false;
+        if (button.dataset.executionAction === "start") {
+          useCredentials = fields.some(input => input.required || input.value);
+          if (useCredentials) {
+            if (fields.some(input => !input.reportValidity()) ||
+                !controls.querySelector("[data-allow-test-credentials]").reportValidity()) return;
+            fields.forEach(input => {
+              if (input.dataset.secretRef) payload.values[input.dataset.secretRef] = input.value;
+              else if (input.value) payload.api_bearer[input.dataset.apiBearer] = input.value;
+              input.value = "";
+            });
+          }
+        }
         button.disabled = true;
         try {
           const suffix = button.dataset.executionAction === "cancel" ? "/cancel" : "";
           const response = await fetch(executionRoot + suffix,
-            {method: "POST", credentials: "same-origin"});
+            {method: "POST", credentials: "same-origin",
+              ...(useCredentials ? {headers: {"Content-Type": "application/json"},
+                 body: JSON.stringify(payload)} : {})});
           if (!response.ok) throw new Error("Execution request failed. Refresh to check state.");
           location.reload();
         } catch (error) {
           controls.querySelector("[role=status]").textContent = error.message;
           button.disabled = false;
+        } finally {
+          Object.keys(payload.values).forEach(key => delete payload.values[key]);
+          Object.keys(payload.api_bearer).forEach(key => delete payload.api_bearer[key]);
         }
       });
     });
@@ -233,7 +253,10 @@ def render_source_panel(plan, analysis, proposals, providers):
                     html += "<pre>" + escape(json.dumps(test["ui_flow"], indent=2)) + "</pre>"
                     html += (
                         "<p>Synthetic public test data only. Interactions can change application "
-                        "state; screenshots and traces may contain entered values.</p>"
+                        "state; screenshots and traces may contain entered values. "
+                        "For authenticated tests, use named credential references and supply "
+                        "values "
+                        "separately at execution; raw captures are omitted for that execution.</p>"
                     )
                 elif test["response_shape"] is not None:
                     html += (
@@ -241,6 +264,8 @@ def render_source_panel(plan, analysis, proposals, providers):
                     )
                 else:
                     html += "<p>Status-only check; response body is not covered.</p>"
+                if test.get("requires_bearer"):
+                    html += "<p>Requires a bearer token supplied separately at execution.</p>"
             else:
                 html += f"<p>{escape(item['case_id'])}: {escape(item['reason'])}</p>"
         html += (

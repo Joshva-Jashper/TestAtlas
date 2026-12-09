@@ -30,6 +30,7 @@ class SourceFact(BaseModel):
     route: str = Field(max_length=500)
     evidence_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     expected_behavior: str = Field(max_length=500)
+    requires_bearer: bool = False
     automatic_proposal: bool = False
     ui_flow: UiFlow | None = None
 

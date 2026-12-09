@@ -28,8 +28,11 @@ def pytest_sessionfinish(session, exitstatus):
 """
 
 
-def hosted_suite_tar(plan: SavedRunPlan, attempt_id: UUID | None = None) -> bytes:
+def hosted_suite_tar(
+    plan: SavedRunPlan, attempt_id: UUID | None = None, *, restricted=False
+) -> bytes:
     manifest = plan.model_dump(mode="json")
+    manifest["restricted_evidence"] = restricted
     manifest["execution_attempt_id"] = str(attempt_id or plan.run_id)
     data = {
         "plan.json": json.dumps(manifest),
@@ -37,6 +40,8 @@ def hosted_suite_tar(plan: SavedRunPlan, attempt_id: UUID | None = None) -> byte
         "conftest.py": _PLUGIN,
         "pytest.ini": "[pytest]\naddopts = --junitxml=/evidence/junit.xml\n",
     }
+    if restricted:
+        data["pytest.ini"] = "[pytest]\naddopts = --tb=no --show-capture=no\n"
     if any(case.discover_dom for case in plan.tests):
         from testatlas.services.dom_probe import DOM_PROBE_SOURCE
 
