@@ -14,6 +14,7 @@ from testatlas.ai.provider_config import (
     build_configured_candidate_test_agent,
     close_configured_candidate_test_agent,
 )
+from testatlas.api.execution_comparisons import router as comparison_router
 from testatlas.api.failure_explanations import router as failure_router
 from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
@@ -113,6 +114,7 @@ def create_app(
 
     app.include_router(repositories_router)
     app.include_router(source_plans_router)
+    app.include_router(comparison_router)
     app.include_router(failure_router)
     app.include_router(runs_router)
 
