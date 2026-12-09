@@ -5,10 +5,12 @@ import re
 import tarfile
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from testatlas.domain.api_workflow import valid_api_stage
 from testatlas.domain.execution import StoredArtifact, TestOutcome
 from testatlas.domain.run_plan import SavedRunPlan
 
@@ -36,6 +38,11 @@ class _Observation(BaseModel):
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
     dom_controls_found: int | None = Field(default=None, ge=0, le=10)
+    api_steps_completed: int = Field(default=0, ge=0, le=8)
+    api_failed_step: str | None = Field(default=None, max_length=80)
+    api_last_http_status: int | None = Field(default=None, ge=100, le=599)
+    api_cleanup_status: Literal["not_run", "passed", "failed", "unavailable"] = "not_run"
+    api_cleanup_http_status: int | None = Field(default=None, ge=100, le=599)
     ui_steps_completed: int = Field(default=0, ge=0, le=25)
     ui_actions_completed: int = Field(default=0, ge=0, le=10)
     ui_assertions_passed: int = Field(default=0, ge=0, le=10)
@@ -144,6 +151,10 @@ def validate_evidence(
                     expected[report.test_id], observed.ui_failed_step
                 ):
                     raise EvidenceRejected("credential_evidence_not_allowed")
+                if observed.api_failed_step is not None and not valid_api_stage(
+                    expected[report.test_id], observed.api_failed_step
+                ):
+                    raise EvidenceRejected("credential_evidence_not_allowed")
                 observed = observed.model_copy(update={"json_error_path": None})
                 files[f"{report.test_id}/observation.json"] = observed.model_dump_json().encode()
             if report.status == "passed" and (
@@ -180,6 +191,52 @@ def validate_evidence(
                 )
             ):
                 raise EvidenceRejected("result_ui_observation_mismatch")
+            if case.api_workflow is not None:
+                flow = case.api_workflow
+                if observed.api_failed_step is not None and not valid_api_stage(
+                    case, observed.api_failed_step
+                ):
+                    raise EvidenceRejected("result_api_observation_mismatch")
+                if (
+                    observed.api_steps_completed > len(flow.steps)
+                    or (
+                        observed.api_steps_completed > 0
+                        and observed.actual_http_status != case.expected_http_status
+                    )
+                    or (
+                        observed.api_failed_step is not None
+                        and observed.api_steps_completed
+                        != int(observed.api_failed_step.split(":")[1]) - 1
+                    )
+                    or (
+                        observed.api_cleanup_status == "passed"
+                        and observed.api_cleanup_http_status not in flow.cleanup.expected_statuses
+                    )
+                    or (
+                        observed.api_cleanup_status in {"not_run", "unavailable"}
+                        and (
+                            observed.api_cleanup_http_status is not None
+                            or observed.api_steps_completed > 0
+                        )
+                    )
+                ):
+                    raise EvidenceRejected("result_api_observation_mismatch")
+                if report.status == "passed" and (
+                    observed.api_steps_completed != len(flow.steps)
+                    or observed.api_failed_step is not None
+                    or observed.api_last_http_status != flow.steps[-1].expected_status
+                    or observed.api_cleanup_status != "passed"
+                    or observed.api_cleanup_http_status not in flow.cleanup.expected_statuses
+                ):
+                    raise EvidenceRejected("result_api_observation_mismatch")
+            elif (
+                observed.api_steps_completed
+                or observed.api_failed_step is not None
+                or observed.api_cleanup_status != "not_run"
+                or observed.api_last_http_status is not None
+                or observed.api_cleanup_http_status is not None
+            ):
+                raise EvidenceRejected("unexpected_api_workflow_observation")
             if report.status == "passed" and case.discover_dom:
                 from testatlas.domain.dom_discovery import validate_dom_report
 
@@ -202,6 +259,11 @@ def validate_evidence(
                     error_code=observed.error_code,
                     body_visible=observed.body_visible,
                     dom_controls_found=observed.dom_controls_found,
+                    api_steps_completed=observed.api_steps_completed,
+                    api_failed_step=observed.api_failed_step,
+                    api_last_http_status=observed.api_last_http_status,
+                    api_cleanup_status=observed.api_cleanup_status,
+                    api_cleanup_http_status=observed.api_cleanup_http_status,
                     ui_steps_completed=observed.ui_steps_completed,
                     ui_actions_completed=observed.ui_actions_completed,
                     ui_assertions_passed=observed.ui_assertions_passed,

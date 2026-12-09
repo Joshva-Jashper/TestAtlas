@@ -308,6 +308,119 @@ async def test_real_reviewed_ui_interactions_and_exact_failure_steps(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_real_reviewed_api_workflows_mutate_chain_and_cleanup_with_bearer_credentials(
+    tmp_path,
+):
+    import copy
+    import json
+
+    from testatlas.domain.test_credentials import TestCredentials
+    from testatlas.services.source_analysis import analyze_sources, contract_proposals
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    server = """let next=0;const items=new Map();
+    require('node:http').createServer((q,r)=>{
+      const parts=q.url.split('/').filter(Boolean), mode=parts[1], id=parts[2];
+      if(parts[0]!=='api') {r.writeHead(200);r.end('<html><body>Ready</body></html>');return;}
+      if(q.headers.authorization!=='Bearer fixture-flow-token') {r.writeHead(401);r.end();return;}
+      function send(status, body) {
+        r.writeHead(status, {'Content-Type':'application/json'});
+        r.end(body===undefined ? '' : JSON.stringify(body));
+      }
+      const key=mode+'/'+id;
+      if(q.method==='DELETE') {
+        if(mode==='cleanup') {send(500);return;}
+        send(items.delete(key) ? 204 : 404);return;
+      }
+      if(q.method==='GET') {
+        if(!items.has(key)) {send(404);return;}
+        const body={...items.get(key)};
+        if(mode==='wrong') body.name='private-response-never-store';
+        send(200,body);return;
+      }
+      let body='';q.on('data',v=>body+=v);q.on('end',()=>{
+        const data=JSON.parse(body);
+        if(q.method==='POST') {
+          const created=String(++next);const value={id:created,...data};
+          items.set(mode+'/'+created,value);send(201,value);
+        } else {
+          const value={...items.get(key),...data};items.set(key,value);send(200,value);
+        }
+      });
+    }).listen(3000,'127.0.0.1')"""
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    example = json.loads((Path(__file__).parents[2] / "examples/testatlas.api.json").read_text())[
+        "workflows"
+    ][0]
+    flows = []
+    for mode in ("good", "wrong", "cleanup"):
+        flow = copy.deepcopy(example)
+        flow.update(id=mode, requires_bearer=True)
+        for step in flow["steps"]:
+            step["path"] = step["path"].replace("/api/items", "/api/" + mode)
+        flow["cleanup"]["path"] = "/api/" + mode + "/{id}"
+        if mode == "cleanup":
+            flow["steps"] = flow["steps"][:2]
+        flows.append(flow)
+    analysis = analyze_sources(
+        original,
+        ("testatlas.api.json",),
+        0,
+        {"testatlas.api.json": json.dumps({"version": 1, "workflows": flows})},
+    )
+    batch = contract_proposals(analysis)
+    assert len(batch.proposals) == 3
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+    credentials = TestCredentials(
+        allow_test_credentials=True,
+        api_bearer={case.test_id: "fixture-flow-token" for case in plan.tests},
+    )
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase, credentials=credentials)
+    assert (
+        revalidate_bundle(
+            bundle, plan, request.limits.total_artifact_bytes, request.run_id, restricted=True
+        )
+        == bundle
+    )
+    outcomes = {outcome.test_id: outcome for outcome in bundle.outcomes}
+    for case in plan.tests:
+        outcome = outcomes[case.test_id]
+        if case.api_workflow.id == "good":
+            assert outcome.status == "passed" and outcome.api_steps_completed == 6
+            assert outcome.api_cleanup_status == "passed" and outcome.api_cleanup_http_status == 404
+        elif case.api_workflow.id == "wrong":
+            assert outcome.status == "failed" and outcome.api_steps_completed == 1
+            assert outcome.api_failed_step == "step:2:GET:json"
+            assert outcome.api_cleanup_status == "passed" and outcome.api_cleanup_http_status == 204
+        else:
+            assert outcome.status == "failed" and outcome.api_steps_completed == 2
+            assert outcome.api_failed_step is None
+            assert outcome.api_cleanup_status == "failed" and outcome.api_cleanup_http_status == 500
+    for metadata, body in bundle.artifacts:
+        assert metadata.relative_path.endswith((".json", ".xml"))
+        assert b"fixture-flow-token" not in body and b"private-response-never-store" not in body
+    await assert_removed(backend.setup, request)
+
+
+@pytest.mark.asyncio
 async def test_real_authenticated_ui_and_api_keep_credentials_out_of_evidence(tmp_path):
     import copy
     import json

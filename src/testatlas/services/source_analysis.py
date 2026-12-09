@@ -7,6 +7,7 @@ from hashlib import sha256
 from urllib.parse import quote
 from uuid import uuid4
 
+from testatlas.domain.api_workflow import ApiWorkflowDocument, api_workflow_expectation
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import (
     AnalysisModule,
@@ -23,7 +24,7 @@ MAX_SOURCE_FILES = 8
 MAX_SOURCE_FILE_BYTES = 24 * 1024
 MAX_FACTS = 64
 MAX_CONTRACT_OPERATIONS = 32
-_CONTRACT_NAMES = {"openapi.json", "swagger.json", "testatlas.ui.json"}
+_CONTRACT_NAMES = {"openapi.json", "swagger.json", "testatlas.ui.json", "testatlas.api.json"}
 _METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 _SECRET = re.compile(
     r"(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|"
@@ -195,6 +196,36 @@ def analyze_sources(
                     )
             except (ValueError, TypeError, RecursionError):
                 warnings.append(f"{path}: unsupported UI contract or credential-like test data.")
+        elif path.rsplit("/", 1)[-1].lower() == "testatlas.api.json":
+            try:
+                document = ApiWorkflowDocument.model_validate(
+                    json.loads(content, object_pairs_hook=unique_object)
+                )
+                if _SECRET.search(document.model_dump_json()):
+                    raise ValueError("Credential-like workflow data is unsupported.")
+                for index, flow in enumerate(document.workflows):
+                    identifier = f"api-workflow:{path}:{flow.id}"
+                    modules[identifier] = AnalysisModule(
+                        module_id=identifier, source_path=path, kind="api_workflow"
+                    )
+                    fragment = flow.model_dump_json()
+                    ref = add_evidence(path, content, "contract", f"/workflows/{index}", fragment)
+                    facts.append(
+                        SourceFact(
+                            fact_id=_digest(identifier + fragment),
+                            module_id=identifier,
+                            kind="api_workflow",
+                            method="POST",
+                            route=flow.path,
+                            evidence_id=ref,
+                            expected_behavior=api_workflow_expectation(flow),
+                            requires_bearer=flow.requires_bearer,
+                            automatic_proposal=True,
+                            api_workflow=flow,
+                        )
+                    )
+            except (ValueError, TypeError, RecursionError):
+                warnings.append(f"{path}: unsupported API workflow or credential-like test data.")
         elif path.rsplit("/", 1)[-1].lower() in _CONTRACT_NAMES:
             try:
                 document = json.loads(content, object_pairs_hook=unique_object)
@@ -446,6 +477,8 @@ def contract_proposals(analysis: SourceAnalysis):
             goal=(
                 fact.ui_flow.title
                 if fact.ui_flow
+                else fact.api_workflow.title
+                if fact.api_workflow
                 else f"Check the documented success response for {fact.method} {fact.route}."
             ),
             setup_assumptions=(
@@ -465,6 +498,14 @@ def contract_proposals(analysis: SourceAnalysis):
                     "Check the declared UI assertions.",
                 )
                 if fact.ui_flow
+                else (
+                    *(
+                        f"{step.method} {step.path}; expect HTTP {step.expected_status}."
+                        for step in fact.api_workflow.steps
+                    ),
+                    "Attempt the declared resource cleanup, including after a failed check.",
+                )
+                if fact.api_workflow
                 else (
                     f"Send a valid {fact.method} request to {fact.route}.",
                     "Inspect the response status.",

@@ -4,6 +4,7 @@ import json
 import re
 from hashlib import sha256
 
+from testatlas.domain.api_workflow import valid_api_stage
 from testatlas.domain.failure_explanation import (
     CaseExplanation,
     EvidenceFact,
@@ -13,6 +14,14 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "api_resource_cleanup": (
+        "Resource cleanup response",
+        "The declared DELETE cleanup response did not meet its selected expectation.",
+        (
+            "Review the resource endpoint, authorization and expected DELETE statuses; "
+            "confirm remaining state in the disposable application.",
+        ),
+    ),
     "worker_configuration": (
         "Worker configuration",
         "The run is blocked by execution prerequisites.",
@@ -235,7 +244,39 @@ def build_failure_report(plan, attempt):
                     if case.expectation_basis == "assumption"
                     else ["contract_or_test_definition"]
                 )
-                if (
+                if case.api_workflow is not None:
+                    stopped = outcome.api_failed_step or (
+                        "cleanup"
+                        if outcome.api_cleanup_status == "failed"
+                        else "an unrecorded step"
+                    )
+                    text = (
+                        f"API workflow stopped at {stopped}; "
+                        f"completed {outcome.api_steps_completed} steps; "
+                        f"last request HTTP {outcome.api_last_http_status}; "
+                        f"cleanup response {outcome.api_cleanup_status} "
+                        f"(HTTP {outcome.api_cleanup_http_status})."
+                    )
+                    refs.append(
+                        fact(
+                            case.test_id + "workflow",
+                            "observation",
+                            f"/outcomes/{position}",
+                            text + " Response bodies and captured resource IDs "
+                            "are not structured evidence.",
+                            case.test_id,
+                        )
+                    )
+                    if outcome.api_failed_step is not None and not valid_api_stage(
+                        case, outcome.api_failed_step
+                    ):
+                        category = "runner_metadata_mismatch"
+                        keys.append("runner_or_evidence")
+                    else:
+                        keys.append("application_difference")
+                    if outcome.api_cleanup_status == "failed":
+                        keys.append("api_resource_cleanup")
+                elif (
                     outcome.actual_http_status is not None
                     and outcome.actual_http_status != case.expected_http_status
                 ):

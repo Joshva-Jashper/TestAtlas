@@ -16,6 +16,11 @@ class TestOutcome(BaseModel):
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
     dom_controls_found: int | None = Field(default=None, ge=0, le=10)
+    api_steps_completed: int = Field(default=0, ge=0, le=8)
+    api_failed_step: str | None = Field(default=None, max_length=80)
+    api_last_http_status: int | None = Field(default=None, ge=100, le=599)
+    api_cleanup_status: Literal["not_run", "passed", "failed", "unavailable"] = "not_run"
+    api_cleanup_http_status: int | None = Field(default=None, ge=100, le=599)
     ui_steps_completed: int = Field(default=0, ge=0, le=25)
     ui_actions_completed: int = Field(default=0, ge=0, le=10)
     ui_assertions_passed: int = Field(default=0, ge=0, le=10)
@@ -36,6 +41,8 @@ class TestOutcome(BaseModel):
             or self.json_shape_matches is False
             or self.json_error_path is not None
             or self.ui_failed_step is not None
+            or self.api_failed_step is not None
+            or self.api_cleanup_status in {"failed", "unavailable"}
         ):
             raise ValueError("Passed tests require matching observations without assertion errors.")
         return self

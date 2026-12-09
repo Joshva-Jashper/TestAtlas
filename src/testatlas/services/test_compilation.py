@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from testatlas.domain.api_workflow import ApiWorkflow, api_workflow_expectation
 from testatlas.domain.modules import DiscoveredModule
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.run_plan import (
@@ -75,6 +76,8 @@ def compile_case(analysis, proposal):
             )
         return compile_ui_case(analysis, proposal, matches[0], evidence[matches[0].evidence_id])
 
+    if fact is not None and fact.kind == "api_workflow":
+        return compile_api_workflow(analysis, proposal, fact, evidence[fact.evidence_id])
     if fact is not None and fact.kind == "ui_contract":
         return compile_ui_case(analysis, proposal, fact, evidence[fact.evidence_id])
     if proposal.expectation_basis != "documented" or fact is None or not fact.automatic_proposal:
@@ -165,6 +168,62 @@ def compile_case(analysis, proposal):
         route_path=fact.route,
         confidence="high",
         evidence="Explicit pinned API contract; runtime behavior unverified.",
+    )
+    return test, module
+
+
+def compile_api_workflow(analysis, proposal, fact, evidence):
+    try:
+        flow = ApiWorkflow.model_validate_json(evidence.excerpt)
+        if (
+            proposal.kind != "api"
+            or evidence.kind != "contract"
+            or evidence.redacted
+            or not fact.automatic_proposal
+            or flow != fact.api_workflow
+            or fact.method != "POST"
+            or fact.route != flow.path
+            or fact.requires_bearer != flow.requires_bearer
+            or fact.expected_behavior != api_workflow_expectation(flow)
+        ):
+            raise ValueError("Workflow mismatch")
+    except (ValueError, TypeError) as exc:
+        raise CompilationBlocked(
+            "API workflow does not match its pinned reviewed evidence."
+        ) from exc
+    test = SmokeTest(
+        test_id=sha256(
+            (str(analysis.analysis_id) + proposal.case_id + flow.model_dump_json()).encode()
+        ).hexdigest()[:24],
+        module_id=fact.module_id,
+        module_name=evidence.source_path,
+        kind="api",
+        path=flow.path,
+        title=f"API workflow {flow.title}",
+        expectation=fact.expected_behavior,
+        expectation_basis="documented",
+        expected_http_status=flow.steps[0].expected_status,
+        api_workflow=flow,
+        requires_bearer=flow.requires_bearer,
+        provenance=ContractProvenance(
+            case_id=proposal.case_id,
+            fact_id=fact.fact_id,
+            evidence_id=evidence.evidence_id,
+            content_sha256=evidence.content_sha256,
+            source_path=evidence.source_path,
+            source_url=evidence.source_url,
+            locator=evidence.locator,
+        ),
+    )
+    module = DiscoveredModule(
+        module_id=fact.module_id,
+        name=flow.title,
+        kind="api_endpoint",
+        source_path=evidence.source_path,
+        source_url=evidence.source_url,
+        route_path=flow.path,
+        confidence="high",
+        evidence="Explicit pinned API workflow; runtime behavior unverified.",
     )
     return test, module
 
@@ -326,7 +385,7 @@ def compile_plan(plan, analysis, batch, selection: CompilationRequest):
             proposal_digest=selection.proposal_digest,
         ),
         limitations=(
-            "Only selected API contract checks and declared UI interactions are compiled.",
+            "Only selected API contracts, declared API workflows and UI interactions are compiled.",
             "No inferred business rules, arbitrary code, "
             "authentication inference, or full schema coverage.",
             "Review paths, application state, synthetic input values and interaction side effects.",

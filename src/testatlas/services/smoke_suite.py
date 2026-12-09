@@ -9,6 +9,7 @@ from uuid import UUID
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.domain.run_plan import SavedRunPlan, SmokeTest
 from testatlas.domain.setup import RepositorySetupPlan
+from testatlas.services.api_workflow_runtime import API_WORKFLOW_SOURCE
 
 MAX_SMOKE_TESTS = 200
 
@@ -201,7 +202,9 @@ def test_smoke(case):
                 "duration_ms": 0, "body_visible": None,
                 "json_shape_matches": None, "json_error_path": None, "dom_controls_found": None,
                 "ui_actions_completed": 0, "ui_assertions_passed": 0, "ui_steps_completed": 0,
-                "ui_failed_step": None}
+                "ui_failed_step": None, "api_steps_completed": 0, "api_failed_step": None,
+                "api_last_http_status": None, "api_cleanup_status": "not_run",
+                "api_cleanup_http_status": None}
     target = base.rstrip("/") + case["path"]
     try:
         with sync_playwright() as pw:
@@ -214,6 +217,9 @@ def test_smoke(case):
                 context = pw.request.new_context(timeout=15000, ignore_https_errors=False,
                                                  extra_http_headers=headers)
                 try:
+                    if case.get("api_workflow"):
+                        run_api_workflow(context, base, case["api_workflow"], observed)
+                        return
                     response = context.get(target, max_redirects=0)
                     observed["actual_http_status"] = response.status
                     expected_status = case.get("expected_http_status", 200)
@@ -302,6 +308,9 @@ def test_smoke(case):
 """
 
 
+_TEST_SOURCE += "\n" + API_WORKFLOW_SOURCE
+
+
 def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
     """No target contact or code execution occurs while generating this archive."""
     output = io.BytesIO()
@@ -320,13 +329,15 @@ def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
 
 Review plan.json before running against an authorized test application. Smoke suites use
 path-derived HTTP 200 assumptions. Reviewed suites use pinned GET status expectations
-a limited JSON type/required-property shape, or declared UI flows. Review ui_flow actions and
+a limited JSON type/required-property shape, declared UI flows, or explicit API resource workflows.
+Review all API mutation payloads, ID paths and cleanup expectations in api_workflow.
+Review ui_flow actions and
 assertions before execution. Fill values must be synthetic public test data, never credentials.
 Automatically inferred input flows are assumptions, not requirements. Review their served paths
 and runtime behavior. UI screenshots/traces can capture entered values.
 Provenance is stored in each test.
 These are platform-owned Playwright/pytest templates; no AI-written code is executed.
-Review GET side effects, server prefixes and application state. Unsupported schemas and
+Review mutation/cleanup side effects, server prefixes and application state. Unsupported schemas and
 unselected proposals are not covered. No tests means no coverage.
 A blocked setup does not prevent manual export; resolve its blockers before execution.
 

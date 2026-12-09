@@ -29,7 +29,8 @@ The OpenAPI compiler supports a single explicit `http` / `bearer` security schem
 scope list. It honors an operation's security override, including `security: []`. Such compiled
 tests record `requires_bearer: true` and require a token at execution. Alternative/combined schemes,
 OAuth flows, API keys, unresolved references and required request parameters/payloads remain blocked.
-Supported checks remain GET status and bounded JSON-shape checks, not mutation tests.
+OpenAPI-compiled checks remain GET status and bounded JSON-shape checks. Separately declared
+[API workflows](api-workflows.md) may use a bearer token for their reviewed mutations and cleanup.
 
 An operator can also attach a bearer token to a selected API smoke check. That does not turn the
 smoke expectation into a documented requirement. Tokens are mapped to exact saved API test IDs;

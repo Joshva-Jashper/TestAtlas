@@ -74,7 +74,8 @@ inputs and draft reviewed tests. [Execution explanations](docs/failure-explanati
 unconfirmed causes, with optional BYOK prioritization. Reviewed [ordered UI journeys](docs/ui-interaction-tests.md#ordered-journeys-across-pages)
 support intermediate assertions, same-origin page changes and session continuity. [Execution-only credentials](docs/test-credentials.md)
 enable reviewed UI login references and API bearer checks while omitting raw captures for those executions.
-Inferred workflows, deeper diagnosis and
+Reviewed [API resource workflows](docs/api-workflows.md) now compile POST/GET/PUT/PATCH/DELETE chains
+with captured IDs, literal JSON checks and explicit resource cleanup. Inferred workflows, deeper diagnosis and
 richer behavior remain future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke

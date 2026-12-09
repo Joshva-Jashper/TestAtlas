@@ -258,6 +258,12 @@ def render_source_panel(plan, analysis, proposals, providers):
                         "values "
                         "separately at execution; raw captures are omitted for that execution.</p>"
                     )
+                elif test.get("api_workflow") is not None:
+                    html += "<pre>" + escape(json.dumps(test["api_workflow"], indent=2)) + "</pre>"
+                    html += (
+                        "<p>Mutates disposable test data. "
+                        "Review every request and cleanup expectation.</p>"
+                    )
                 elif test["response_shape"] is not None:
                     html += (
                         "<pre>" + escape(json.dumps(test["response_shape"], indent=2)) + "</pre>"
@@ -270,7 +276,8 @@ def render_source_panel(plan, analysis, proposals, providers):
                 html += f"<p>{escape(item['case_id'])}: {escape(item['reason'])}</p>"
         html += (
             '<p><label><input type="checkbox" name="reviewed" required> '
-            "I reviewed these assertions, server paths, application state and GET side effects."
+            "I reviewed these assertions, server paths, payloads, mutation/cleanup side effects "
+            "and application state."
             '</label></p><button type="submit">Create executable test run</button></form>'
         )
     return html + "</section>"

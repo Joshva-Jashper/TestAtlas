@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from testatlas.domain.api_workflow import ApiWorkflow
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.setup import RepositorySetupPlan
@@ -45,6 +46,7 @@ class SmokeTest(BaseModel):
     expected_http_status: int = Field(default=200, ge=200, le=299)
     requires_bearer: bool = False
     response_shape: ResponseShape | None = None
+    api_workflow: ApiWorkflow | None = Field(default=None, exclude_if=lambda value: value is None)
     ui_flow: UiFlow | None = None
     discover_dom: bool = False
     provenance: ContractProvenance | None = None
@@ -76,6 +78,17 @@ class SavedRunPlan(BaseModel):
             raise ValueError("Setup and inventory must refer to the same commit.")
         if any(test.requires_bearer and test.kind != "api" for test in self.tests):
             raise ValueError("Bearer authentication is limited to API tests.")
+        for case in self.tests:
+            if case.api_workflow is not None and (
+                self.suite_kind not in {"contract", "interaction"}
+                or case.kind != "api"
+                or case.ui_flow is not None
+                or case.response_shape is not None
+                or case.path != case.api_workflow.path
+                or case.expected_http_status != case.api_workflow.steps[0].expected_status
+                or case.requires_bearer != case.api_workflow.requires_bearer
+            ):
+                raise ValueError("API workflows require matching reviewed API definitions.")
         if self.suite_kind == "discovery":
             for case in self.tests:
                 UiFlow.concrete_path(case.path)
