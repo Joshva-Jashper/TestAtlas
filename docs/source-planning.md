@@ -25,6 +25,8 @@ The initial profile supports:
   controls/actions/assertions and pinned evidence. They do not infer selectors or business behavior.
 - Python: literal route decorators found through a bounded AST. These describe implementation
   observations; router prefixes, framework semantics and actual behavior remain unverified.
+- Static root/public HTML: [inferred field-edit observations](automatic-ui-discovery.md), with
+  explicit behavior/path assumptions and conservative exclusions. No browser exploration.
 - Other selected source and documentation: bounded excerpts with pinned links and content digests.
   No JavaScript semantic analysis, YAML contracts, browser exploration or business-rule inference.
 

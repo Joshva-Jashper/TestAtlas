@@ -45,7 +45,9 @@ creates new immutable Playwright runs for a bounded GET status/JSON-shape subset
 execution controls and observed failure paths. It never executes model-authored code.
 
 Declared [UI contracts](ui-interaction-tests.md) now compile bounded interactions and assertions,
-with exact failed-step observations, screenshots and traces. Arbitrary UI workflow inference is absent.
+with exact failed-step observations, screenshots and traces. [Automatic static HTML discovery](automatic-ui-discovery.md) also drafts bounded field-edit
+assumptions without a UI manifest; these compile into reviewed interaction runs. Live-DOM/React
+discovery and arbitrary workflow inference are absent.
 
 Remaining: inferred UI workflows, mutation and richer API compilation, browser evidence discovery, grounded failure
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,

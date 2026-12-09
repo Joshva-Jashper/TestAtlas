@@ -2,8 +2,9 @@
 
 TestAtlas can compile explicit UI contracts into Python Playwright/pytest tests, execute them in the
 existing isolated browser runner, and show the exact failed action/assertion with screenshots and
-traces. This first version needs a repository UI contract; it does not infer workflows or selectors
-from arbitrary JavaScript/React source or explore a live site automatically.
+traces. Declared workflows need a repository UI contract. Separately, [static HTML discovery](automatic-ui-discovery.md)
+can draft simple field-edit assumptions without one. Neither path infers arbitrary JavaScript/React
+workflows or explores a live site automatically.
 
 ## Declare and review a flow
 

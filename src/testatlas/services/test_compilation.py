@@ -17,6 +17,7 @@ from testatlas.domain.run_plan import (
 )
 from testatlas.domain.source_analysis import bind_source_proposals
 from testatlas.domain.ui_flow import UiFlow, ui_expectation
+from testatlas.services.html_discovery import observed_expectation
 
 
 class CompilationRequest(BaseModel):
@@ -56,6 +57,24 @@ def compile_case(analysis, proposal):
     facts = {fact.fact_id: fact for fact in analysis.facts}
     evidence = {item.evidence_id: item for item in analysis.evidence}
     fact = facts.get(proposal.contract_fact_id)
+    if proposal.kind == "browser" and proposal.expectation_basis == "assumption":
+        matches = [
+            item
+            for item in analysis.facts
+            if item.kind == "ui_observation"
+            and item.module_id == proposal.module_id
+            and proposal.evidence_ids == (item.evidence_id,)
+        ]
+        if (
+            len(matches) != 1
+            or proposal.expected_behavior != matches[0].expected_behavior
+            or proposal.assertions != (matches[0].expected_behavior,)
+        ):
+            raise CompilationBlocked(
+                "Inferred UI tests must exactly match a discovered input fact."
+            )
+        return compile_ui_case(analysis, proposal, matches[0], evidence[matches[0].evidence_id])
+
     if fact is not None and fact.kind == "ui_contract":
         return compile_ui_case(analysis, proposal, fact, evidence[fact.evidence_id])
     if proposal.expectation_basis != "documented" or fact is None or not fact.automatic_proposal:
@@ -146,24 +165,32 @@ def compile_case(analysis, proposal):
 
 
 def compile_ui_case(analysis, proposal, fact, evidence):
+    observed = fact.kind == "ui_observation"
     if (
         proposal.kind != "browser"
         or fact.ui_flow is None
         or evidence.redacted
-        or evidence.kind != "contract"
+        or evidence.kind != ("implementation" if observed else "contract")
         or not fact.automatic_proposal
     ):
         raise CompilationBlocked("UI tests require an explicit unredacted UI contract.")
     try:
-        flow = UiFlow.model_validate_json(evidence.excerpt)
+        if observed:
+            fragment = json.loads(evidence.excerpt)
+            if fragment.get("profile") != "static-html-input-v1":
+                raise ValueError("Unknown observation profile")
+            flow = UiFlow.model_validate(fragment["flow"])
+        else:
+            flow = UiFlow.model_validate_json(evidence.excerpt)
         if (
             flow != fact.ui_flow
             or fact.route != flow.path
             or fact.method != "GET"
-            or fact.expected_behavior != ui_expectation(flow)
+            or fact.expected_behavior
+            != (observed_expectation(flow) if observed else ui_expectation(flow))
         ):
             raise ValueError("UI contract mismatch")
-    except ValueError as exc:
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise CompilationBlocked(
             "UI evidence is incomplete or does not match the reviewed flow."
         ) from exc
@@ -177,7 +204,7 @@ def compile_ui_case(analysis, proposal, fact, evidence):
         path=flow.path,
         title=f"UI {flow.title}",
         expectation=fact.expected_behavior,
-        expectation_basis="documented",
+        expectation_basis="assumption" if observed else "documented",
         ui_flow=flow,
         provenance=ContractProvenance(
             case_id=proposal.case_id,
@@ -196,8 +223,10 @@ def compile_ui_case(analysis, proposal, fact, evidence):
         source_path=evidence.source_path,
         source_url=evidence.source_url,
         route_path=flow.path,
-        confidence="high",
-        evidence="Explicit pinned UI contract; runtime behavior unverified.",
+        confidence="low" if observed else "high",
+        evidence="Static HTML input observation; behavior unverified."
+        if observed
+        else "Explicit pinned UI contract; runtime behavior unverified.",
     )
     return test, module
 
@@ -274,7 +303,9 @@ def compile_plan(plan, analysis, batch, selection: CompilationRequest):
         inventory=plan.inventory.model_copy(update={"modules": tuple(modules.values())}),
         setup=plan.setup,
         tests=tuple(tests),
-        suite_kind="contract",
+        suite_kind="interaction"
+        if any(t.expectation_basis == "assumption" for t in tests)
+        else "contract",
         compilation=CompilationOrigin(
             source_run_id=plan.run_id,
             analysis_id=analysis.analysis_id,

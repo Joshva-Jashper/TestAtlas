@@ -262,7 +262,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     origin_html = ""
     if plan.compilation is not None:
         origin_html = (
-            f'<p>Reviewed contract run derived from <a href="/dashboard/runs/'
+            f'<p>Reviewed {plan.suite_kind} run derived from <a href="/dashboard/runs/'
             f'{plan.compilation.source_run_id}">source run</a>. '
             f"Analysis: {plan.compilation.analysis_id}.</p>"
         )

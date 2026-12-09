@@ -16,6 +16,9 @@ code are never copied into executable Python. No model call or API key is needed
 5. Read actual statuses and JSON failure paths on the dashboard. Cancel active execution using its
    control. Active pages refresh every three seconds; terminal attempts retain private evidence.
 
+Automatically inferred [static HTML input flows](automatic-ui-discovery.md) keep an assumption
+basis and produce `interaction` runs. They do not become documented requirements.
+
 The new run stores the source run, analysis ID, proposal revision digest and per-test source URL,
 locator, content digest, fact ID and proposal ID. It keeps the same repository commit/setup. Refreshing
 source analysis does not mutate a compiled run or earlier execution evidence. The database transaction

@@ -74,7 +74,9 @@ The milestone guide is the current acceptance summary; older entries below recor
   isolated execution/evidence integration. Dashboard controls support compile/start/cancel.
 - [x] Explicit UI contracts compile reviewed fill/click/check/uncheck actions and visible/text/value
   assertions; saved evidence records completed counts and the exact failed step.
-- [ ] Infer UI workflows automatically; add authenticated/mutation flows and richer API schemas.
+- [x] Static HTML discovery drafts bounded input-edit tests without a manifest, reports excluded/
+  omitted controls, preserves assumption labels and compiles reviewed interaction runs.
+- [ ] Discover live/React controls and infer multi-step workflows; add authenticated/mutation flows.
 
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
   Python AST observations, explicit evidence binding, deterministic contract proposals and persisted

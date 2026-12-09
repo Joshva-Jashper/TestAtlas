@@ -294,3 +294,67 @@ async def test_real_reviewed_ui_interactions_and_exact_failure_steps(tmp_path):
         "{{.Names}}",
     )
     assert remaining.code == 0 and not remaining.stdout.strip()
+
+
+@pytest.mark.asyncio
+async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path):
+    from testatlas.services.source_analysis import analyze_sources, contract_proposals
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    html = "<html><body><label>Name<input></label></body></html>"
+    server = """require('node:http').createServer((q,r)=>{
+      r.writeHead(200, {'Content-Type':'text/html'});
+      let body='<html><body><label>Name<input></label></body></html>';
+      if(q.url==='/blocked.html') body=body.replace('<input>', '<input readonly>');
+      r.end(body);
+    }).listen(3000,'127.0.0.1')"""
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    paths = ("public/good.html", "public/blocked.html")
+    analysis = analyze_sources(original, paths, 0, dict.fromkeys(paths, html))
+    batch = contract_proposals(analysis)
+    assert len(batch.proposals) == 2 and all(
+        p.expectation_basis == "assumption" for p in batch.proposals
+    )
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+    assert plan.suite_kind == "interaction"
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase)
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
+    outcomes = {outcome.test_id: outcome for outcome in bundle.outcomes}
+    for test in plan.tests:
+        outcome = outcomes[test.test_id]
+        assert outcome.status == ("passed" if test.path == "/good.html" else "failed")
+        if test.path == "/good.html":
+            assert outcome.ui_actions_completed == 1 and outcome.ui_assertions_passed == 1
+        else:
+            assert outcome.ui_failed_step == "action:1:fill" and outcome.ui_actions_completed == 0
+    await assert_removed(backend.setup, request)
+    remaining = await backend.setup.cli.call(
+        "ps",
+        "--all",
+        "--filter",
+        f"name=^/testatlas-tests-{request.run_id.hex}$",
+        "--format",
+        "{{.Names}}",
+    )
+    assert remaining.code == 0 and not remaining.stdout.strip()
