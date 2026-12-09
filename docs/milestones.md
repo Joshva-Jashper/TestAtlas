@@ -63,6 +63,11 @@ structured evidence; reusable secret storage and broader authentication remain u
 Explicit reviewed API resource workflows now compile create/read/update/delete chains and declared
 cleanup, with strict ID/path scope and separate primary-step/resource-cleanup evidence.
 
+Authenticated execution history and snapshots now support explicit same-repository comparisons across
+attempts/runs/commits. Only unchanged reviewed checks with passed/failed outcomes receive direct status
+comparisons; changed, ambiguous, added/removed and unobserved checks remain distinct. This does not
+establish root causes, flakiness or performance trends.
+
 Remaining: inferred UI workflows, general OpenAPI mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
 quotas and production orchestration. These milestones are not equal percentages of completion.

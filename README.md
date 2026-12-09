@@ -75,7 +75,9 @@ unconfirmed causes, with optional BYOK prioritization. Reviewed [ordered UI jour
 support intermediate assertions, same-origin page changes and session continuity. [Execution-only credentials](docs/test-credentials.md)
 enable reviewed UI login references and API bearer checks while omitting raw captures for those executions.
 Reviewed [API resource workflows](docs/api-workflows.md) now compile POST/GET/PUT/PATCH/DELETE chains
-with captured IDs, literal JSON checks and explicit resource cleanup. Inferred workflows, deeper diagnosis and
+with captured IDs, literal JSON checks and explicit resource cleanup. [Execution history and comparisons](docs/execution-comparisons.md)
+highlight observed failures/recoveries while separating changed, missing and ambiguous checks.
+Inferred workflows, deeper diagnosis and
 richer behavior remain future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke

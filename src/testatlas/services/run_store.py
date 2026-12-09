@@ -110,6 +110,9 @@ class RunPlanStore:
                 "created_at TEXT NOT NULL, payload TEXT NOT NULL)"
             )
             db.execute(
+                "CREATE INDEX IF NOT EXISTS execution_history ON executions(run_id, created_at, id)"
+            )
+            db.execute(
                 "CREATE TABLE IF NOT EXISTS evidence (attempt_id TEXT NOT NULL, "
                 "artifact_id TEXT NOT NULL, content BLOB NOT NULL, "
                 "PRIMARY KEY(attempt_id, artifact_id))"
@@ -161,6 +164,38 @@ class RunPlanStore:
                 (str(run_id), str(attempt_id)),
             ).fetchone()
         return ExecutionAttempt.model_validate_json(row[0]) if row else None
+
+    def list_executions(self, run_id: UUID, *, limit=20, before: UUID | None = None):
+        from testatlas.domain.execution import ExecutionAttempt
+
+        if type(limit) is not int or not 1 <= limit <= 51:
+            raise ValueError("Execution history page size is unsupported.")
+        with self._connect() as db:
+            parameters = [str(run_id)]
+            cursor = ""
+            if before is not None:
+                anchor = db.execute(
+                    "SELECT created_at, id FROM executions WHERE run_id = ? AND id = ?",
+                    (str(run_id), str(before)),
+                ).fetchone()
+                if anchor is None:
+                    raise LookupError("Execution history cursor not found.")
+                cursor = " AND (created_at < ? OR (created_at = ? AND id < ?))"
+                parameters.extend((anchor[0], anchor[0], anchor[1]))
+            parameters.append(limit)
+            rows = db.execute(
+                "SELECT id, payload FROM executions WHERE run_id = ?"
+                + cursor
+                + " ORDER BY created_at DESC, id DESC LIMIT ?",
+                parameters,
+            ).fetchall()
+        attempts = [ExecutionAttempt.model_validate_json(row[1]) for row in rows]
+        if any(
+            str(attempt.attempt_id) != row[0] or attempt.run_id != run_id
+            for row, attempt in zip(rows, attempts, strict=True)
+        ):
+            raise ValueError("Execution history identity mismatch.")
+        return attempts
 
     def read_artifact(self, attempt_id: UUID, artifact_id: str) -> bytes | None:
         with self._connect() as db:

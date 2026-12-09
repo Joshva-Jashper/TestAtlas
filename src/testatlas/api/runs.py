@@ -29,6 +29,7 @@ from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 from testatlas.web.dashboard import render_dashboard
+from testatlas.web.execution_comparisons import history_html
 from testatlas.web.failure_explanations import render_failure_explanation
 from testatlas.web.source_planning import SCRIPT, render_source_panel
 
@@ -368,13 +369,20 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         f"Download executable {plan.suite_kind} tests</a>"
         ' · <a href="/dashboard/runs">All runs</a></section>'
     )
+    try:
+        history = await asyncio.to_thread(_store(request).list_executions, run_id)
+        if any(item.commit_sha != plan.inventory.commit_sha for item in history):
+            raise ValueError("Execution history commit mismatch")
+        history_panel = history_html(plan, history)
+    except ValueError:
+        history_panel = "<p>Execution history unavailable: stored identity requires review.</p>"
     analysis = await asyncio.to_thread(_store(request).get_analysis, run_id)
     proposals = await asyncio.to_thread(_store(request).get_source_proposals, run_id)
     source_panel = render_source_panel(
         plan, analysis, proposals, request.app.state.provider_registry
     )
     html = render_dashboard(summaries).replace(
-        "</header>", f"</header>{details}{controls}{source_panel}", 1
+        "</header>", f"</header>{details}{controls}{history_panel}{source_panel}", 1
     )
     html = html.replace("</body>", '<script src="/api/v1/runs/planning.js" defer></script></body>')
     return _page(html)

@@ -207,6 +207,21 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                 ).to_be_visible()
                 assert page.locator("[data-api-bearer]").first.input_value() == ""
                 assert "dummy-execution-token" not in page.content()
+                baseline, current = seed_comparison_attempts(application, plan)
+                page.goto(original_url)
+                page.get_by_role("link", name=str(current.attempt_id), exact=True).click()
+                playwright.expect(
+                    page.get_by_role("heading", name="Execution snapshot and comparison")
+                ).to_be_visible()
+                page.get_by_label("Baseline run ID").fill(str(plan.run_id))
+                page.get_by_label("Baseline attempt ID").fill(str(baseline.attempt_id))
+                page.get_by_role("button", name="Compare executions").click()
+                playwright.expect(
+                    page.get_by_role("heading", name="Observed changes")
+                ).to_be_visible()
+                playwright.expect(page.get_by_text("New failure: 1", exact=False)).to_be_visible()
+                assert "baseline_attempt_id=" in page.url
+                assert page.locator("script:not([src])").count() == 0
                 assert not errors
             finally:
                 browser.close()
@@ -271,6 +286,42 @@ def seed_browser_report(application, identity):
         artifacts=(metadata,),
     )
     store.save_execution(attempt, ((metadata, raw),))
+
+
+def seed_comparison_attempts(application, plan):
+    from datetime import UTC, datetime, timedelta
+
+    from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
+    from testatlas.domain.execution import TestOutcome as Outcome
+
+    attempts = []
+    for index, status in enumerate(("passed", "failed")):
+        entry = ExecutionAttempt(
+            attempt_id=uuid4(),
+            run_id=plan.run_id,
+            commit_sha=plan.inventory.commit_sha,
+            status="succeeded" if status == "passed" else "failed",
+            reason_code=None if status == "passed" else "tests_not_passed",
+            cleanup_confirmed=True,
+            events=(
+                ExecutionEvent(
+                    phase="collecting", occurred_at=datetime.now(UTC) + timedelta(seconds=index)
+                ),
+            ),
+            outcomes=tuple(
+                Outcome(
+                    test_id=case.test_id,
+                    status=status,
+                    actual_http_status=200 if status == "passed" else 500,
+                    duration_ms=10,
+                    body_visible=case.kind == "ui",
+                )
+                for case in plan.tests
+            ),
+        )
+        application.state.run_plan_store.save_execution(entry)
+        attempts.append(entry)
+    return attempts
 
 
 class DashboardRankingAgent:

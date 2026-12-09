@@ -1,0 +1,170 @@
+"""Escaped execution history, snapshot and observed-change tables."""
+
+import json
+from html import escape
+from urllib.parse import urlencode
+
+LABELS = {
+    "new_failure": "New failure",
+    "recovered": "Recovered",
+    "still_failing": "Still failing",
+    "still_passing": "Still passing",
+    "inconclusive": "Inconclusive",
+    "definition_changed": "Definition changed",
+    "added": "Added",
+    "removed": "Removed",
+    "ambiguous": "Ambiguous match",
+}
+
+
+def history_html(plan, attempts):
+    html = '<section class="panel"><h2>Execution history</h2>'
+    if not attempts:
+        return html + "<p>No execution attempts recorded.</p></section>"
+    html += (
+        "<p>Most recent 20 attempts. Open an attempt to select a baseline, "
+        "including another run.</p><ol>"
+    )
+    for index, attempt in enumerate(attempts):
+        root = f"/dashboard/runs/{plan.run_id}/executions/{attempt.attempt_id}"
+        html += (
+            f'<li><a href="{root}">{attempt.attempt_id}</a> · '
+            f"{attempt.events[0].occurred_at.isoformat()} · {attempt.status}"
+        )
+        older = next((item for item in attempts[index + 1 :] if item.status != "running"), None)
+        if plan.suite_kind != "discovery" and attempt.status != "running" and older is not None:
+            html += (
+                f' · <a href="{root}?baseline_attempt_id={older.attempt_id}">'
+                "Compare with previous execution</a>"
+            )
+        html += "</li>"
+    return (
+        html + f'</ol><p><a href="/api/v1/runs/{plan.run_id}/executions">'
+        "Execution history API</a></p></section>"
+    )
+
+
+def comparison_document(
+    plan, attempt, report, *, baseline_run_id=None, baseline_attempt_id=None, comparison=None
+):
+    root = f"/dashboard/runs/{plan.run_id}/executions/{attempt.attempt_id}"
+    api_root = f"/api/v1/runs/{plan.run_id}/executions/{attempt.attempt_id}"
+    html = (
+        f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Execution comparison</title>'
+        "<style>body{font:16px system-ui;margin:2rem auto;max-width:1100px;"
+        "padding:0 1rem;color:#20212a}table{width:100%;border-collapse:collapse}"
+        "td,th{padding:.6rem;text-align:left;border-bottom:1px solid #ddd;vertical-align:top}"
+        "pre{white-space:pre-wrap;overflow-wrap:anywhere}input{margin:.4rem;padding:.4rem;max-width:100%}"
+        ".panel{margin:1rem 0;padding:1rem;border:1px solid #ddd;border-radius:.5rem}"
+        "a{color:#3730a3}</style>"
+        "<h1>Execution snapshot and comparison</h1>"
+        f'<p><a href="/dashboard/runs/{plan.run_id}">Run dashboard</a> · '
+        '<a href="/dashboard/runs">All runs</a></p>'
+        f'<section class="panel"><h2>{escape(plan.inventory.repository)}</h2>'
+        f"<p>Run {plan.run_id} · Attempt {attempt.attempt_id}</p>"
+        f"<p>Commit {attempt.commit_sha} · Status {attempt.status}. Container cleanup confirmed: "
+        f"{str(attempt.cleanup_confirmed).lower()}.</p><p>{escape(report.summary)}</p>"
+        f'<p><a href="{api_root}/explanation">Private JSON explanation</a></p>'
+    )
+    if attempt.restricted_evidence:
+        html += "<p>Credential-protected attempt: raw captures were omitted.</p>"
+    html += (
+        "<table><thead><tr><th>Check</th><th>Recorded outcome</th>"
+        "<th>Evidence</th></tr></thead><tbody>"
+    )
+    for case in report.cases:
+        links = " ".join(
+            f'<a href="{escape(link.url, quote=True)}">{escape(link.path)}</a>'
+            for link in case.artifacts
+        )
+        html += (
+            f"<tr><td>{escape(case.title)}</td><td>{case.status}: "
+            f"{escape(case.summary)}</td><td>{links or 'No per-test artifacts'}</td></tr>"
+        )
+    html += "</tbody></table>"
+    for artifact in attempt.artifacts:
+        if "/" not in artifact.relative_path:
+            html += (
+                f'<p><a href="{api_root}/artifacts/{artifact.artifact_id}">'
+                f"{escape(artifact.relative_path)}</a></p>"
+            )
+    html += "</section>"
+    if plan.suite_kind == "discovery" or attempt.status == "running":
+        return html + "<p>Comparisons require terminal functional test executions.</p></html>"
+    html += (
+        f'<section class="panel"><h2>Choose baseline</h2><form method="get" action="{root}">'
+        '<label>Baseline run ID <input name="baseline_run_id" required '
+        f'minlength="36" maxlength="36" value="{baseline_run_id or plan.run_id}"></label>'
+        '<label>Baseline attempt ID <input name="baseline_attempt_id" required '
+        f'minlength="36" maxlength="36" value="{baseline_attempt_id or ""}"></label>'
+        '<button type="submit">Compare executions</button></form>'
+        "<p>Only unchanged definitions with passed/failed outcomes are compared directly. "
+        "Changed or missing checks are not inferred regressions.</p></section>"
+    )
+    if comparison is None:
+        return html + "</html>"
+    baseline = comparison.baseline
+    if not baseline.cleanup_confirmed or not comparison.current.cleanup_confirmed:
+        html += (
+            '<p role="alert">At least one execution needs worker cleanup reconciliation. '
+            "Comparison describes recorded checks only.</p>"
+        )
+    html += (
+        '<section class="panel"><h2>Observed changes</h2>'
+        f'<p>Baseline: <a href="/dashboard/runs/{baseline.run_id}/executions/'
+        f'{baseline.attempt_id}">{baseline.attempt_id}</a>'
+        f" · Commit {baseline.commit_sha} · {baseline.status}.</p>"
+    )
+    html += (
+        f"<p>Same commit: {comparison.same_commit}. "
+        f"Declared setup changed: {comparison.setup_changed}. "
+        f"Credential profile changed: {comparison.credential_profile_changed}.</p>"
+    )
+    html += "<ul>" + "".join(f"<li>{escape(note)}</li>" for note in comparison.notes) + "</ul>"
+    html += (
+        "<p>"
+        + " · ".join(f"{label}: {comparison.counts[key]}" for key, label in LABELS.items())
+        + "</p>"
+    )
+    html += (
+        "<table><thead><tr><th>Change</th><th>Baseline</th><th>Current</th>"
+        "<th>Duration difference</th></tr></thead><tbody>"
+    )
+
+    def side(items):
+        if not items:
+            return "Not selected"
+        values = []
+        for item in items:
+            status = item.outcome.status if item.outcome else "No recorded outcome"
+            value = f"<p>{escape(item.title)} — {status}</p>"
+            value += " ".join(
+                f'<a href="{escape(link.url, quote=True)}">{escape(link.path)}</a>'
+                for link in item.artifacts
+            )
+            value += (
+                "<details><summary>Saved check definition</summary><pre>"
+                f"{escape(json.dumps(item.definition, indent=2))}</pre>"
+                f"<p>SHA-256: {item.definition_digest}</p></details>"
+            )
+            values.append(value)
+        return "".join(values)
+
+    for case in comparison.cases:
+        delta = (
+            f"{case.duration_change_ms:+d} ms"
+            if case.duration_change_ms is not None
+            else "Not compared"
+        )
+        html += (
+            f"<tr><td>{LABELS[case.change]}<br>{case.kind.upper()} {escape(case.path)}</td>"
+            f"<td>{side(case.baseline)}</td><td>{side(case.current)}</td><td>{delta}</td></tr>"
+        )
+    query = urlencode(
+        {"baseline_run_id": baseline.run_id, "baseline_attempt_id": baseline.attempt_id}
+    )
+    html += (
+        f'</tbody></table><p><a href="{api_root}/comparison?{escape(query, quote=True)}">'
+        "Private JSON comparison</a></p></section></html>"
+    )
+    return html
