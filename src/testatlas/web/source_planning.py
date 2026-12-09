@@ -152,7 +152,8 @@ def render_source_panel(plan, analysis, proposals, providers):
     if proposals is not None and proposals.analysis_id == analysis.analysis_id:
         preview = compilation_preview(analysis, proposals)
         html += (
-            "<h3>Compile reviewed tests</h3><p>Select supported contract checks. "
+            "<h3>Compile reviewed tests</h3><p>Select supported source-backed checks. "
+            "Inferred input tests use assumptions. "
             "Creating a new run preserves this source plan and does not start execution.</p>"
             f'<form data-compile-form data-analysis-id="{analysis.analysis_id}" '
             f'data-proposal-digest="{preview["proposal_digest"]}">'
@@ -163,7 +164,8 @@ def render_source_panel(plan, analysis, proposals, providers):
                 html += (
                     '<p><label><input type="checkbox" name="case_select" '
                     f'value="{escape(item["case_id"], quote=True)}"> '
-                    f"{escape(test['title'])} — HTTP {test['expected_http_status']}</label></p>"
+                    f"{escape(test['title'])} — HTTP {test['expected_http_status']} "
+                    f"({test['expectation_basis']})</label></p>"
                 )
                 if test["ui_flow"] is not None:
                     html += "<pre>" + escape(json.dumps(test["ui_flow"], indent=2)) + "</pre>"
@@ -182,6 +184,6 @@ def render_source_panel(plan, analysis, proposals, providers):
         html += (
             '<p><label><input type="checkbox" name="reviewed" required> '
             "I reviewed these assertions, server paths, application state and GET side effects."
-            '</label></p><button type="submit">Create executable contract run</button></form>'
+            '</label></p><button type="submit">Create executable test run</button></form>'
         )
     return html + "</section>"

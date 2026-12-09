@@ -25,7 +25,7 @@ class SourceFact(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     fact_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     module_id: str = Field(min_length=1, max_length=1200)
-    kind: Literal["api_contract", "python_route", "ui_contract"]
+    kind: Literal["api_contract", "python_route", "ui_contract", "ui_observation"]
     method: str = Field(max_length=10)
     route: str = Field(max_length=500)
     evidence_id: str = Field(pattern=r"^[0-9a-f]{24}$")

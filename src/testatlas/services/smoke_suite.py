@@ -260,10 +260,12 @@ def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
             """# TestAtlas executable test bundle
 
 Review plan.json before running against an authorized test application. Smoke suites use
-path-derived HTTP 200 assumptions. Contract suites use reviewed pinned GET status expectations
+path-derived HTTP 200 assumptions. Reviewed suites use pinned GET status expectations
 a limited JSON type/required-property shape, or declared UI flows. Review ui_flow actions and
 assertions before execution. Fill values must be synthetic public test data, never credentials.
-UI screenshots/traces can capture entered values. Provenance is stored in each test.
+Automatically inferred input flows are assumptions, not requirements. Review their served paths
+and runtime behavior. UI screenshots/traces can capture entered values.
+Provenance is stored in each test.
 These are platform-owned Playwright/pytest templates; no AI-written code is executed.
 Review GET side effects, server prefixes and application state. Unsupported schemas and
 unselected proposals are not covered. No tests means no coverage.

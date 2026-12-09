@@ -52,20 +52,25 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                 json={
                     "sha": sha,
                     "truncated": False,
-                    "tree": [{"path": "openapi.json", "mode": "100644", "type": "blob"}],
+                    "tree": [
+                        {"path": path, "mode": "100644", "type": "blob"}
+                        for path in ("openapi.json", "index.html")
+                    ],
                 },
             )
-        assert request.url.path.endswith("/contents/openapi.json")
+        filename = request.url.path.rsplit("/", 1)[-1]
+        assert filename in {"openapi.json", "index.html"}
+        body = raw if filename == "openapi.json" else b"<label>Name<input></label>"
         assert request.url.params["ref"] == sha
         return httpx.Response(
             200,
             json={
                 "type": "file",
-                "path": "openapi.json",
+                "path": filename,
                 "encoding": "base64",
-                "content": base64.b64encode(raw).decode(),
+                "content": base64.b64encode(body).decode(),
                 "sha": hashlib.sha1(
-                    b"blob " + str(len(raw)).encode() + b"\0" + raw, usedforsecurity=False
+                    b"blob " + str(len(body)).encode() + b"\0" + body, usedforsecurity=False
                 ).hexdigest(),
             },
         )
@@ -109,18 +114,21 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                     page.get_by_role("heading", name="Bring your own model")
                 ).to_be_visible()
                 playwright.expect(
-                    page.get_by_role("heading", name="Proposed tests (1)")
+                    page.get_by_role("heading", name="Proposed tests (2)")
                 ).to_be_visible()
                 assert page.locator("script:not([src])").count() == 0
                 original_url = page.url
                 compile_form = page.locator("[data-compile-form]")
-                compile_form.locator("[name=case_select]").check()
+                compile_form.locator("[name=case_select]").last.check()
                 compile_form.locator("[name=reviewed]").check()
-                page.get_by_role("button", name="Create executable contract run").click()
+                page.get_by_role("button", name="Create executable test run").click()
                 playwright.expect(
-                    page.get_by_text("Reviewed contract run derived from", exact=False)
+                    page.get_by_text("Reviewed interaction run derived from", exact=False)
                 ).to_be_visible()
                 assert page.url != original_url
+                playwright.expect(
+                    page.get_by_text("Suite: interaction.", exact=True)
+                ).to_be_visible()
                 page.get_by_role("button", name="Start isolated execution").click()
                 playwright.expect(
                     page.get_by_text("Reason: execution_not_configured", exact=False)

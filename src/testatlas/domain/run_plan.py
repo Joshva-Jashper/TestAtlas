@@ -58,7 +58,7 @@ class SavedRunPlan(BaseModel):
     setup: RepositorySetupPlan
     tests: tuple[SmokeTest, ...]
     execution_status: Literal["not_run"] = "not_run"
-    suite_kind: Literal["smoke", "contract"] = "smoke"
+    suite_kind: Literal["smoke", "contract", "interaction"] = "smoke"
     compilation: CompilationOrigin | None = None
     limitations: tuple[str, ...] = (
         "Smoke expectations are assumptions, not verified application requirements.",
@@ -71,13 +71,20 @@ class SavedRunPlan(BaseModel):
     def require_same_commit(self) -> "SavedRunPlan":
         if self.setup.commit_sha != self.inventory.commit_sha:
             raise ValueError("Setup and inventory must refer to the same commit.")
-        if self.suite_kind == "contract":
+        if self.suite_kind in {"contract", "interaction"}:
             if (
                 self.compilation is None
                 or not self.tests
                 or any(
                     test.provenance is None
-                    or test.expectation_basis != "documented"
+                    or (
+                        test.expectation_basis != "documented"
+                        and not (
+                            self.suite_kind == "interaction"
+                            and test.kind == "ui"
+                            and test.expectation_basis == "assumption"
+                        )
+                    )
                     or (
                         test.kind == "ui"
                         and (

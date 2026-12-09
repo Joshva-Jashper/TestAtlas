@@ -49,6 +49,9 @@ Copy its expected_behavior verbatim into
 expected_behavior and the sole assertions entry. Set contract_fact_id to its fact_id. Use exactly
 its evidence_id as expectation_evidence and in evidence_ids. Do not add other expected behaviors.
 Never infer business rules, credentials, selectors, prefixes, or payloads.
+For ui_observation use kind browser and assumption; copy its canonical expected_behavior
+into expected_behavior and the sole assertion, cite only its evidence_id in evidence_ids,
+and keep contract_fact_id null and expectation_evidence empty. Do not invent interactions.
 For ui_contract use kind browser; the declared UI flow supplies controls and assertions.
 Proposals need review; they are not executable tests or confirmed bugs.""",
     )
