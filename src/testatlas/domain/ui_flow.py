@@ -59,7 +59,8 @@ class UiFlow(BaseModel):
     @classmethod
     def concrete_path(cls, value):
         if (
-            not re.fullmatch(r"/[A-Za-z0-9_./~-]*", value)
+            len(value) > 400
+            or not re.fullmatch(r"/[A-Za-z0-9_./~-]*", value)
             or value.startswith("//")
             or any(part in {".", ".."} for part in value.split("/"))
         ):

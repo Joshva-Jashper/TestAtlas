@@ -177,9 +177,14 @@ def compile_ui_case(analysis, proposal, fact, evidence):
     try:
         if observed:
             fragment = json.loads(evidence.excerpt)
-            if fragment.get("profile") != "static-html-input-v1":
+            if fragment.get("profile") not in {"static-html-input-v1", "live-dom-input-v1"}:
                 raise ValueError("Unknown observation profile")
             flow = UiFlow.model_validate(fragment["flow"])
+            if fragment["profile"] == "live-dom-input-v1" and not re.fullmatch(
+                rf"/api/v1/runs/{analysis.run_id}/executions/[0-9a-f-]{{36}}/artifacts/[0-9a-f]{{32}}",
+                evidence.source_url,
+            ):
+                raise ValueError("Live observation requires an authenticated artifact reference")
         else:
             flow = UiFlow.model_validate_json(evidence.excerpt)
         if (
@@ -221,10 +226,14 @@ def compile_ui_case(analysis, proposal, fact, evidence):
         name=flow.title,
         kind="page",
         source_path=evidence.source_path,
-        source_url=evidence.source_url,
+        source_url=(
+            f"https://github.com/{analysis.repository}/commit/{analysis.commit_sha}"
+            if evidence.source_url.startswith("/api/v1/runs/")
+            else evidence.source_url
+        ),
         route_path=flow.path,
         confidence="low" if observed else "high",
-        evidence="Static HTML input observation; behavior unverified."
+        evidence="Observed UI input; behavior unverified."
         if observed
         else "Explicit pinned UI contract; runtime behavior unverified.",
     )

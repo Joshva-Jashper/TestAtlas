@@ -35,6 +35,7 @@ class _Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
+    dom_controls_found: int | None = Field(default=None, ge=0, le=10)
     ui_actions_completed: int = Field(default=0, ge=0, le=10)
     ui_assertions_passed: int = Field(default=0, ge=0, le=10)
     ui_failed_step: str | None = Field(default=None, max_length=80)
@@ -70,7 +71,9 @@ def validate_evidence(
                     continue
                 allowed = (
                     path in {"results.json", "junit.xml"}
-                    or re.fullmatch(r"[0-9a-f]{24}/(?:observation.json|page.png|trace.zip)", path)
+                    or re.fullmatch(
+                        r"[0-9a-f]{24}/(?:observation.json|page.png|trace.zip|dom.json)", path
+                    )
                     and path.split("/")[0] in expected
                 )
                 if not entry.isfile() or not allowed or path in files:
@@ -91,6 +94,13 @@ def validate_evidence(
                     raise EvidenceRejected("evidence_media_invalid")
                 if path.endswith(".zip") and not body.startswith(b"PK\x03\x04"):
                     raise EvidenceRejected("evidence_media_invalid")
+                if path.endswith("/dom.json"):
+                    case = expected[path.split("/")[0]]
+                    if not case.discover_dom:
+                        raise EvidenceRejected("unexpected_dom_report")
+                    from testatlas.domain.dom_discovery import validate_dom_report
+
+                    validate_dom_report(body, plan, case, attempt_id or plan.run_id)
                 files[path] = body
         reports = _Reports.model_validate_json(files["results.json"])
         if (
@@ -141,6 +151,18 @@ def validate_evidence(
                 )
             ):
                 raise EvidenceRejected("result_ui_observation_mismatch")
+            if report.status == "passed" and case.discover_dom:
+                from testatlas.domain.dom_discovery import validate_dom_report
+
+                dom = validate_dom_report(
+                    files[f"{report.test_id}/dom.json"], plan, case, attempt_id or plan.run_id
+                )
+                if (
+                    observed.dom_controls_found != len(dom.controls)
+                    or f"{report.test_id}/page.png" not in files
+                    or f"{report.test_id}/trace.zip" not in files
+                ):
+                    raise EvidenceRejected("dom_observation_mismatch")
             outcomes.append(
                 TestOutcome(
                     test_id=report.test_id,
@@ -148,6 +170,7 @@ def validate_evidence(
                     actual_http_status=observed.actual_http_status,
                     error_code=observed.error_code,
                     body_visible=observed.body_visible,
+                    dom_controls_found=observed.dom_controls_found,
                     ui_actions_completed=observed.ui_actions_completed,
                     ui_assertions_passed=observed.ui_assertions_passed,
                     ui_failed_step=observed.ui_failed_step,

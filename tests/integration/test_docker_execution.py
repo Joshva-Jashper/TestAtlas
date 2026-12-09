@@ -358,3 +358,109 @@ async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path
         "{{.Names}}",
     )
     assert remaining.code == 0 and not remaining.stdout.strip()
+
+
+@pytest.mark.asyncio
+async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(tmp_path):
+    from testatlas.domain.dom_discovery import BrowserDiscoveryRequest
+    from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
+    from testatlas.services.browser_discovery import discovery_plan, import_browser_evidence
+    from testatlas.services.html_discovery import discover_html_inputs
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    html = """<html><body><h1>App</h1><main id="app"></main><script>
+      setTimeout(()=>{document.getElementById('app').innerHTML=
+        '<label>Hydrated name<input></label>' +
+        '<label>Password<input type="password"></label>' +
+        '<label>Prefilled<input value="private-value-do-not-report"></label>' +
+        '<label>Readonly<input readonly></label>' +
+        '<label>Hidden<input type="hidden"></label>' +
+        '<label>API key<input data-testid="ordinary"></label>' +
+        '<label>Duplicate<input></label>' +
+        '<label>Duplicate<input data-testid="unique-field"></label>' +
+        '<input>';
+      },200);
+    </script></body></html>"""
+    assert not discover_html_inputs("index.html", html)[0]
+    import json
+
+    server = (
+        "require('node:http').createServer((q,r)=>{r.writeHead(200,"
+        "{'Content-Type':'text/html'});r.end(" + json.dumps(html) + ");}).listen(3000,'127.0.0.1')"
+    )
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    plan = discovery_plan(original, BrowserDiscoveryRequest())
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase)
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
+    assert bundle.outcomes[0].status == "passed" and bundle.outcomes[0].dom_controls_found == 2
+    report_raw = next(
+        raw for metadata, raw in bundle.artifacts if metadata.relative_path.endswith("/dom.json")
+    )
+    report = json.loads(report_raw)
+    assert {control["locator"]["name"] for control in report["controls"]} == {
+        "Hydrated name",
+        "unique-field",
+    }
+    assert b"private-value-do-not-report" not in report_raw
+    assert report["total_controls"] == 9 and report["excluded_controls"] == 7
+    attempt = ExecutionAttempt(
+        attempt_id=request.run_id,
+        run_id=plan.run_id,
+        commit_sha=request.commit_sha,
+        status="succeeded",
+        cleanup_confirmed=True,
+        events=(ExecutionEvent(phase="collecting"),),
+        outcomes=bundle.outcomes,
+        artifacts=tuple(metadata for metadata, _ in bundle.artifacts),
+    )
+    artifacts = {metadata.artifact_id: raw for metadata, raw in bundle.artifacts}
+    analysis, batch = import_browser_evidence(plan, attempt, lambda aid, key: artifacts[key])
+    assert len(batch.proposals) == 2 and all(
+        p.expectation_basis == "assumption" for p in batch.proposals
+    )
+    executable = compile_plan(
+        plan,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+    followup = request.model_copy(update={"run_id": uuid4()})
+    tested = await backend.execute(followup, source, executable, phase)
+    assert (
+        revalidate_bundle(tested, executable, request.limits.total_artifact_bytes, followup.run_id)
+        == tested
+    )
+    assert all(
+        result.status == "passed"
+        and result.ui_actions_completed == 1
+        and result.ui_assertions_passed == 1
+        for result in tested.outcomes
+    )
+    await assert_removed(backend.setup, request)
+    await assert_removed(backend.setup, followup)
+    for identity in (request.run_id, followup.run_id):
+        remaining = await backend.setup.cli.call(
+            "ps",
+            "--all",
+            "--filter",
+            f"name=^/testatlas-tests-{identity.hex}$",
+            "--format",
+            "{{.Names}}",
+        )
+        assert remaining.code == 0 and not remaining.stdout.strip()

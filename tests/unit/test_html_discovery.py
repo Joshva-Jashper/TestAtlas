@@ -74,6 +74,7 @@ def test_automatic_discovery_without_ui_manifest_is_reviewable_assumption():
         '<input aria-label="Name" maxlength="10">',
         '<input aria-label="Name" pattern="[a-z]+">',
         '<input aria-label="API key">',
+        '<input aria-label="API key" data-testid="ordinary">',
         '<input aria-label="Name" autocomplete="one-time-code">',
         '<input type="number" aria-label="Age">',
         '<input aria-labelledby="dynamic-label" data-testid="x">',

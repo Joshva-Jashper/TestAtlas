@@ -45,6 +45,7 @@ class SmokeTest(BaseModel):
     expected_http_status: int = Field(default=200, ge=200, le=299)
     response_shape: ResponseShape | None = None
     ui_flow: UiFlow | None = None
+    discover_dom: bool = False
     provenance: ContractProvenance | None = None
     status: Literal["not_run", "blocked"] = "not_run"
 
@@ -58,8 +59,9 @@ class SavedRunPlan(BaseModel):
     setup: RepositorySetupPlan
     tests: tuple[SmokeTest, ...]
     execution_status: Literal["not_run"] = "not_run"
-    suite_kind: Literal["smoke", "contract", "interaction"] = "smoke"
+    suite_kind: Literal["smoke", "contract", "interaction", "discovery"] = "smoke"
     compilation: CompilationOrigin | None = None
+    discovery_origin: UUID | None = None
     limitations: tuple[str, ...] = (
         "Smoke expectations are assumptions, not verified application requirements.",
         "Path-only discovery can miss modules and cannot establish API methods or schemas.",
@@ -71,6 +73,29 @@ class SavedRunPlan(BaseModel):
     def require_same_commit(self) -> "SavedRunPlan":
         if self.setup.commit_sha != self.inventory.commit_sha:
             raise ValueError("Setup and inventory must refer to the same commit.")
+        if self.suite_kind == "discovery":
+            for case in self.tests:
+                UiFlow.concrete_path(case.path)
+            if len({case.path for case in self.tests}) != len(self.tests):
+                raise ValueError("Discovery paths must be unique.")
+            if (
+                self.discovery_origin is None
+                or self.compilation is not None
+                or not 1 <= len(self.tests) <= 3
+                or any(
+                    not test.discover_dom
+                    or test.kind != "ui"
+                    or test.ui_flow is not None
+                    or test.provenance is not None
+                    or test.response_shape is not None
+                    or test.expectation_basis != "assumption"
+                    or test.expected_http_status != 200
+                    for test in self.tests
+                )
+            ):
+                raise ValueError("Discovery runs require bounded UI inspection definitions.")
+        elif self.discovery_origin is not None or any(test.discover_dom for test in self.tests):
+            raise ValueError("Only discovery runs can inspect the live DOM.")
         if self.suite_kind in {"contract", "interaction"}:
             if (
                 self.compilation is None
@@ -101,13 +126,16 @@ class SavedRunPlan(BaseModel):
                 raise ValueError(
                     "Contract runs require reviewed provenance and matching API/UI definitions."
                 )
-        elif self.compilation is not None or any(
-            test.provenance is not None
-            or test.expectation_basis != "assumption"
-            or test.response_shape is not None
-            or test.ui_flow is not None
-            or test.expected_http_status != 200
-            for test in self.tests
+        elif self.suite_kind != "discovery" and (
+            self.compilation is not None
+            or any(
+                test.provenance is not None
+                or test.expectation_basis != "assumption"
+                or test.response_shape is not None
+                or test.ui_flow is not None
+                or test.expected_http_status != 200
+                for test in self.tests
+            )
         ):
             raise ValueError("Smoke runs cannot claim compiled contract expectations.")
         if len({test.test_id for test in self.tests}) != len(self.tests):

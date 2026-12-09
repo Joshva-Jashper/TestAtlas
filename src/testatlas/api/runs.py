@@ -155,7 +155,8 @@ async def runs_page(request: Request) -> HTMLResponse:
     rows = "".join(
         f'<li><a href="/dashboard/runs/{plan.run_id}">'
         f"{escape(plan.inventory.repository)}</a> — {plan.created_at.isoformat()} "
-        f"— {len(plan.tests)} {plan.suite_kind} tests — "
+        f"— {len(plan.tests)} {plan.suite_kind} "
+        f"{'pages' if plan.suite_kind == 'discovery' else 'tests'} — "
         f"{execution.status if execution else 'not run'}</li>"
         for plan, execution in zip(plans, executions, strict=True)
     )
@@ -172,7 +173,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     execution = await asyncio.to_thread(_store(request).latest_execution, run_id)
     outcomes = {outcome.test_id: outcome for outcome in execution.outcomes} if execution else {}
     summaries = []
-    for module in plan.inventory.modules:
+    for module in () if plan.suite_kind == "discovery" else plan.inventory.modules:
         for kind in ("ui", "api"):
             tests = tuple(
                 DashboardTestCase(
@@ -213,7 +214,8 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     execution_html = "<p>No verified test execution results yet.</p>"
     if execution is not None:
         execution_html = (
-            f"<h3>Test execution: {execution.status}</h3>"
+            f"<h3>{'Browser inspection' if plan.suite_kind == 'discovery' else 'Test execution'}: "
+            f"{execution.status}</h3>"
             f"<p>Reason: {execution.reason_code or 'none'}. "
             f"Cleanup confirmed: {str(execution.cleanup_confirmed).lower()}.</p>"
         )
@@ -226,6 +228,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 f"Actual HTTP status: {outcome.actual_http_status or 'unavailable'}. "
                 "Visible body: "
                 f"{outcome.body_visible if outcome.body_visible is not None else 'unavailable'}. "
+                f"Browser controls captured: {outcome.dom_controls_found}. "
                 f"UI actions completed: {outcome.ui_actions_completed}. "
                 f"UI assertions passed: {outcome.ui_assertions_passed}. "
                 f"UI failure: {escape(outcome.ui_failed_step or 'none')}. "
@@ -259,6 +262,33 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     else:
         controls += '<button data-execution-action="start">Start isolated execution</button>'
     controls += '<p role="status" aria-live="polite"></p></section>'
+    if plan.suite_kind == "discovery":
+        controls += (
+            f'<p>Browser inspection of <a href="/dashboard/runs/{plan.discovery_origin}">'
+            "the source run</a>. Inspection pages are not functional tests. "
+            "A successful snapshot does not prove complete application hydration or coverage.</p>"
+        )
+        if (
+            execution is not None
+            and execution.status == "succeeded"
+            and execution.cleanup_confirmed
+        ):
+            controls += (
+                f'<section><button data-browser-import="{run_id}" '
+                f'data-attempt-id="{execution.attempt_id}">'
+                "Draft tests from browser evidence</button>"
+                '<p role="status" aria-live="polite"></p></section>'
+            )
+    else:
+        controls += (
+            "<section><h2>Discover live browser inputs</h2>"
+            "<p>Create an inspection run for JavaScript-rendered fields. It starts no app until "
+            "you run it. No fields are filled or submitted during inspection.</p>"
+            f'<form data-browser-plan="{run_id}"><label>Paths (up to three, separated by commas) '
+            '<input name="paths" value="/"></label> '
+            "<button>Create browser discovery run</button>"
+            '<p role="status" aria-live="polite"></p></form></section>'
+        )
     origin_html = ""
     if plan.compilation is not None:
         origin_html = (

@@ -76,7 +76,9 @@ The milestone guide is the current acceptance summary; older entries below recor
   assertions; saved evidence records completed counts and the exact failed step.
 - [x] Static HTML discovery drafts bounded input-edit tests without a manifest, reports excluded/
   omitted controls, preserves assumption labels and compiles reviewed interaction runs.
-- [ ] Discover live/React controls and infer multi-step workflows; add authenticated/mutation flows.
+- [x] Isolated live browser discovery captures bounded rendered input metadata without filling or
+  submitting, stores private verified evidence and drafts assumption-based interaction tests.
+- [ ] Infer multi-step workflows; expand discovery/hydration coverage and authenticated/mutation flows.
 
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
   Python AST observations, explicit evidence binding, deterministic contract proposals and persisted
