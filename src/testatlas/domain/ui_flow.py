@@ -6,6 +6,17 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+def concrete_path(value):
+    if (
+        len(value) > 400
+        or not re.fullmatch(r"/[A-Za-z0-9_./~-]*", value)
+        or value.startswith("//")
+        or any(part in {".", ".."} for part in value.split("/"))
+    ):
+        raise ValueError("UI flows require a concrete same-origin path.")
+    return value
+
+
 class UiLocator(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     by: Literal["role", "label", "test_id"]
@@ -47,28 +58,61 @@ class UiAssertion(BaseModel):
         return self
 
 
+class UiNavigation(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    action: Literal["navigate"]
+    path: str = Field(max_length=400)
+    _path = field_validator("path")(concrete_path)
+
+
+class UiUrlAssertion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    assertion: Literal["url"]
+    path: str = Field(max_length=400)
+    _path = field_validator("path")(concrete_path)
+
+
 class UiFlow(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,79}$")
     title: str = Field(min_length=1, max_length=120)
     path: str = Field(max_length=400)
-    actions: tuple[UiAction, ...] = Field(min_length=1, max_length=10)
-    assertions: tuple[UiAssertion, ...] = Field(min_length=1, max_length=10)
+    actions: tuple[UiAction, ...] = Field(default=(), max_length=10)
+    assertions: tuple[UiAssertion, ...] = Field(default=(), max_length=10)
+    steps: tuple[UiAction | UiAssertion | UiNavigation | UiUrlAssertion, ...] = Field(
+        default=(), max_length=25
+    )
+    _path = field_validator("path")(concrete_path)
 
-    @field_validator("path")
-    @classmethod
-    def concrete_path(cls, value):
-        if (
-            len(value) > 400
-            or not re.fullmatch(r"/[A-Za-z0-9_./~-]*", value)
-            or value.startswith("//")
-            or any(part in {".", ".."} for part in value.split("/"))
-        ):
-            raise ValueError("UI flows require a concrete same-origin path.")
-        return value
+    concrete_path = staticmethod(concrete_path)
+
+    @property
+    def action_count(self):
+        return (
+            sum(isinstance(step, UiAction) for step in self.steps)
+            if self.steps
+            else len(self.actions)
+        )
+
+    @property
+    def assertion_count(self):
+        return (
+            sum(isinstance(step, (UiAssertion, UiUrlAssertion)) for step in self.steps)
+            if self.steps
+            else len(self.assertions)
+        )
 
     @model_validator(mode="after")
     def evidence_budget(self):
+        if self.steps:
+            if self.actions or self.assertions:
+                raise ValueError("Choose ordered steps or legacy actions/assertions, not both.")
+            if not 1 <= self.action_count <= 10 or not 1 <= self.assertion_count <= 10:
+                raise ValueError("Journeys require one to ten control actions and assertions.")
+            if sum(isinstance(step, UiNavigation) for step in self.steps) > 5:
+                raise ValueError("Journeys allow at most five navigation steps.")
+        elif not self.actions or not self.assertions:
+            raise ValueError("UI flows require actions and assertions or an ordered journey.")
         if len(self.model_dump_json().encode()) > 3500:
             raise ValueError("UI flow exceeds the reviewable evidence budget.")
         return self

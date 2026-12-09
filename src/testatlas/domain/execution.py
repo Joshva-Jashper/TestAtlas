@@ -16,6 +16,7 @@ class TestOutcome(BaseModel):
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
     dom_controls_found: int | None = Field(default=None, ge=0, le=10)
+    ui_steps_completed: int = Field(default=0, ge=0, le=25)
     ui_actions_completed: int = Field(default=0, ge=0, le=10)
     ui_assertions_passed: int = Field(default=0, ge=0, le=10)
     ui_failed_step: str | None = Field(default=None, max_length=80)

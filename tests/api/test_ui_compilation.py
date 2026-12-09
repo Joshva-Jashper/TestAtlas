@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from test_source_plans import AUTH, app, prepare, source_handler
 
@@ -13,12 +14,14 @@ from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
 from testatlas.domain.execution import TestOutcome as Outcome
 
 
+@pytest.mark.parametrize("ordered", [False, True])
 def test_ui_contract_intake_review_compile_export_and_observed_failure_dashboard(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, ordered
 ):
     import test_source_plans
 
-    contract = (Path(__file__).parents[2] / "examples/testatlas.ui.json").read_bytes()
+    filename = "testatlas.journey.ui.json" if ordered else "testatlas.ui.json"
+    contract = (Path(__file__).parents[2] / "examples" / filename).read_bytes()
 
     def handler(request):
         if "/git/trees/" in request.url.path:
@@ -58,15 +61,14 @@ def test_ui_contract_intake_review_compile_export_and_observed_failure_dashboard
         response = client.post(root + "/compile", json=body, auth=AUTH)
         assert response.status_code == 201, response.text
         run = response.json()
-        assert run["tests"][0]["ui_flow"]["id"] == "greeting"
+        assert run["tests"][0]["ui_flow"]["id"] == ("profile" if ordered else "greeting")
         new_root = "/api/v1/runs/" + run["run_id"]
         with zipfile.ZipFile(
             io.BytesIO(client.get(new_root + "/bundle", auth=AUTH).content)
         ) as archive:
-            assert (
-                json.loads(archive.read("plan.json"))["tests"][0]["ui_flow"]["actions"][0]["value"]
-                == "Tester"
-            )
+            flow = json.loads(archive.read("plan.json"))["tests"][0]["ui_flow"]
+            assert (flow["steps"][1] if ordered else flow["actions"][0])["value"] == "Tester"
+        failed_step = "step:5:text" if ordered else "assertion:2:text"
         outcome = Outcome(
             test_id=run["tests"][0]["test_id"],
             status="failed",
@@ -74,9 +76,10 @@ def test_ui_contract_intake_review_compile_export_and_observed_failure_dashboard
             body_visible=True,
             duration_ms=1,
             error_code="assertion_failed",
-            ui_actions_completed=4,
-            ui_assertions_passed=1,
-            ui_failed_step="assertion:2:text",
+            ui_actions_completed=2 if ordered else 4,
+            ui_assertions_passed=2 if ordered else 1,
+            ui_steps_completed=4 if ordered else 0,
+            ui_failed_step=failed_step,
         )
         attempt = ExecutionAttempt(
             attempt_id=analysis.analysis_id,
@@ -90,6 +93,14 @@ def test_ui_contract_intake_review_compile_export_and_observed_failure_dashboard
         )
         client.app.state.run_plan_store.save_execution(attempt)
         page = client.get(new_root.replace("/api/v1", "/dashboard"), auth=AUTH)
-        assert "UI failure: assertion:2:text" in page.text
-        assert "UI actions completed: 4" in page.text and "UI assertions passed: 1" in page.text
+        assert f"UI failure: {failed_step}" in page.text
+        if ordered:
+            assert "Journey steps completed: 4" in page.text
+            explanation = client.get(
+                new_root + f"/executions/{attempt.attempt_id}/explanation", auth=AUTH
+            ).json()["report"]
+            assert "step:5:text" in explanation["cases"][0]["summary"]
+            assert explanation["cases"][0]["category"] != "runner_metadata_mismatch"
+        else:
+            assert "UI actions completed: 4" in page.text and "UI assertions passed: 1" in page.text
         assert "Expected (documented)" in page.text

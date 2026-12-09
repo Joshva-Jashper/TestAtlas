@@ -54,6 +54,10 @@ Structured [failure explanations](failure-explanations.md) now cite stored obser
 assumptions/setup/runner issues and provide optional evidence-bound BYOK prioritization. Artifact
 contents are not interpreted and causes remain unconfirmed.
 
+Reviewed ordered UI journeys now support intermediate checks, same-origin navigation and exact URL
+assertions within one fresh browser context per test. All steps must complete for a pass; failures
+retain the step index and completed counts. Credential-backed authentication remains unsupported.
+
 Remaining: inferred UI workflows, mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
 quotas and production orchestration. These milestones are not equal percentages of completion.

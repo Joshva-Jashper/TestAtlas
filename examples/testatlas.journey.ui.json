@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "flows": [
+    {
+      "id": "profile",
+      "title": "Edit and review profile",
+      "path": "/start",
+      "steps": [
+        {
+          "assertion": "text",
+          "locator": {
+            "by": "test_id",
+            "name": "state"
+          },
+          "value": "Empty"
+        },
+        {
+          "action": "fill",
+          "locator": {
+            "by": "label",
+            "name": "Name"
+          },
+          "value": "Tester"
+        },
+        {
+          "action": "click",
+          "locator": {
+            "by": "role",
+            "role": "button",
+            "name": "Save"
+          }
+        },
+        {
+          "assertion": "url",
+          "path": "/review"
+        },
+        {
+          "assertion": "text",
+          "locator": {
+            "by": "test_id",
+            "name": "state"
+          },
+          "value": "Tester"
+        },
+        {
+          "action": "navigate",
+          "path": "/done"
+        },
+        {
+          "assertion": "text",
+          "locator": {
+            "by": "test_id",
+            "name": "state"
+          },
+          "value": "Tester"
+        }
+      ]
+    }
+  ]
+}

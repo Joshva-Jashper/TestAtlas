@@ -429,8 +429,11 @@ def contract_proposals(analysis: SourceAnalysis):
                 (
                     f"Open {fact.route}.",
                     *(
-                        f"{step.action} control {step.locator.name}."
-                        for step in fact.ui_flow.actions
+                        f"Perform ordered step {index + 1}: "
+                        f"{getattr(step, 'action', None) or getattr(step, 'assertion', None)}."
+                        if fact.ui_flow.steps
+                        else f"{step.action} control {step.locator.name}."
+                        for index, step in enumerate(fact.ui_flow.steps or fact.ui_flow.actions)
                     ),
                     "Check the declared UI assertions.",
                 )

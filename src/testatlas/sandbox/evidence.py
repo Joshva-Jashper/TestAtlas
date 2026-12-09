@@ -36,6 +36,7 @@ class _Observation(BaseModel):
     actual_http_status: int | None = Field(default=None, ge=100, le=599)
     body_visible: bool | None = None
     dom_controls_found: int | None = Field(default=None, ge=0, le=10)
+    ui_steps_completed: int = Field(default=0, ge=0, le=25)
     ui_actions_completed: int = Field(default=0, ge=0, le=10)
     ui_assertions_passed: int = Field(default=0, ge=0, le=10)
     ui_failed_step: str | None = Field(default=None, max_length=80)
@@ -143,9 +144,13 @@ def validate_evidence(
                 report.status == "passed"
                 and case.ui_flow is not None
                 and (
-                    observed.ui_actions_completed != len(case.ui_flow.actions)
-                    or observed.ui_assertions_passed != len(case.ui_flow.assertions)
+                    observed.ui_actions_completed != case.ui_flow.action_count
+                    or observed.ui_assertions_passed != case.ui_flow.assertion_count
                     or observed.ui_failed_step is not None
+                    or (
+                        case.ui_flow.steps
+                        and observed.ui_steps_completed != len(case.ui_flow.steps)
+                    )
                     or f"{report.test_id}/page.png" not in files
                     or f"{report.test_id}/trace.zip" not in files
                 )
@@ -171,6 +176,7 @@ def validate_evidence(
                     error_code=observed.error_code,
                     body_visible=observed.body_visible,
                     dom_controls_found=observed.dom_controls_found,
+                    ui_steps_completed=observed.ui_steps_completed,
                     ui_actions_completed=observed.ui_actions_completed,
                     ui_assertions_passed=observed.ui_assertions_passed,
                     ui_failed_step=observed.ui_failed_step,
