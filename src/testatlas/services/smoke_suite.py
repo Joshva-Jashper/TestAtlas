@@ -114,34 +114,62 @@ def ui_locator(page, definition):
 
 
 def run_ui_flow(page, flow, observed):
-    for index, action in enumerate(flow["actions"]):
-        observed["ui_failed_step"] = "action:" + str(index + 1) + ":" + action["action"]
-        locator = ui_locator(page, action["locator"])
-        expect(locator).to_have_count(1, timeout=5000)
-        if action["action"] == "fill":
-            assert (locator.get_attribute("type") or "").lower() != "password", (
-                "Password fields are unsupported"
+    journey = flow.get("steps", [])
+    if journey:
+        initial = urlsplit(page.url)
+        origin = ui_origin(page.url)
+        assert origin is not None, "Journey requires a supported origin"
+        journey_base = initial.scheme + "://" + initial.netloc
+        steps = [("step", index + 1, step) for index, step in enumerate(journey)]
+        observed["ui_steps_completed"] = 0
+    else:
+        steps = [("action", index + 1, step) for index, step in enumerate(flow["actions"])]
+        steps += [("assertion", index + 1, step)
+                  for index, step in enumerate(flow["assertions"])]
+    for kind, index, step in steps:
+        operation = step.get("action", step.get("assertion"))
+        observed["ui_failed_step"] = kind + ":" + str(index) + ":" + operation
+        if journey:
+            assert ui_origin(page.url) == origin, "Journey left the initial origin"
+        if operation == "navigate":
+            response = page.goto(journey_base + step["path"], timeout=15000,
+                                 wait_until="domcontentloaded")
+            assert response is not None and response.status == 200, (
+                "Journey navigation needs HTTP 200"
             )
-            locator.fill(action["value"], timeout=5000)
-        elif action["action"] == "click":
-            locator.click(timeout=5000)
-        elif action["action"] == "check":
-            locator.check(timeout=5000)
+            expect(page.locator("body")).to_be_visible(timeout=5000)
+        elif operation == "url":
+            expect(page).to_have_url(journey_base + step["path"], timeout=5000)
+            observed["ui_assertions_passed"] += 1
         else:
-            locator.uncheck(timeout=5000)
-        observed["ui_actions_completed"] += 1
-    for index, assertion in enumerate(flow["assertions"]):
-        observed["ui_failed_step"] = "assertion:" + str(index + 1) + ":" + assertion["assertion"]
-        locator = ui_locator(page, assertion["locator"])
-        expect(locator).to_have_count(1, timeout=5000)
-        if assertion["assertion"] == "visible":
-            expect(locator).to_be_visible(timeout=5000)
-        elif assertion["assertion"] == "text":
-            expect(locator).to_have_text(assertion["value"], timeout=5000)
-        else:
-            expect(locator).to_have_value(assertion["value"], timeout=5000)
-        observed["ui_assertions_passed"] += 1
+            locator = ui_locator(page, step["locator"])
+            expect(locator).to_have_count(1, timeout=5000)
+            if "action" in step:
+                if operation == "fill":
+                    assert (locator.get_attribute("type") or "").lower() != "password", (
+                        "Password fields are unsupported"
+                    )
+                    locator.fill(step["value"], timeout=5000)
+                elif operation == "click":
+                    locator.click(timeout=5000)
+                elif operation == "check":
+                    locator.check(timeout=5000)
+                else:
+                    locator.uncheck(timeout=5000)
+                observed["ui_actions_completed"] += 1
+            else:
+                if operation == "visible":
+                    expect(locator).to_be_visible(timeout=5000)
+                elif operation == "text":
+                    expect(locator).to_have_text(step["value"], timeout=5000)
+                else:
+                    expect(locator).to_have_value(step["value"], timeout=5000)
+                observed["ui_assertions_passed"] += 1
+        if journey:
+            assert ui_origin(page.url) == origin, "Journey left the initial origin"
+            observed["ui_steps_completed"] += 1
     observed["ui_failed_step"] = None
+
 
 def reject_constant(value):
     raise ValueError("Non-finite numbers are not valid JSON")
@@ -162,7 +190,8 @@ def test_smoke(case):
     observed = {"actual_http_status": None, "error_code": None,
                 "duration_ms": 0, "body_visible": None,
                 "json_shape_matches": None, "json_error_path": None, "dom_controls_found": None,
-                "ui_actions_completed": 0, "ui_assertions_passed": 0, "ui_failed_step": None}
+                "ui_actions_completed": 0, "ui_assertions_passed": 0, "ui_steps_completed": 0,
+                "ui_failed_step": None}
     target = base.rstrip("/") + case["path"]
     try:
         with sync_playwright() as pw:

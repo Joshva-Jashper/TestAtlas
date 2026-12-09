@@ -232,6 +232,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 f"{outcome.body_visible if outcome.body_visible is not None else 'unavailable'}. "
                 f"Browser controls captured: {outcome.dom_controls_found}. "
                 f"UI actions completed: {outcome.ui_actions_completed}. "
+                f"Journey steps completed: {outcome.ui_steps_completed}. "
                 f"UI assertions passed: {outcome.ui_assertions_passed}. "
                 f"UI failure: {escape(outcome.ui_failed_step or 'none')}. "
                 f"JSON shape matches: {outcome.json_shape_matches}. "

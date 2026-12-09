@@ -308,6 +308,112 @@ async def test_real_reviewed_ui_interactions_and_exact_failure_steps(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_real_ordered_journeys_keep_session_and_stop_at_failed_step(tmp_path):
+    import copy
+    import json
+
+    from testatlas.services.failure_explanations import valid_ui_stage
+    from testatlas.services.source_analysis import analyze_sources, contract_proposals
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    server = """require('node:http').createServer((q,r)=>{
+      if(q.url==='/external') {
+        r.writeHead(302, {'Location':'http://outside.invalid/never'});r.end();return;
+      }
+      r.writeHead(q.url==='/missing' ? 404 : 200, {'Content-Type':'text/html'});
+      if(q.url==='/start') r.end(`<html><body><label>Name<input id="name"></label>
+        <p data-testid="state" id="state"></p>
+        <script>document.getElementById('state').textContent=
+          sessionStorage.getItem('name')||'Empty';</script>
+        <button onclick="sessionStorage.setItem('name',document.getElementById('name').value);
+          document.cookie='fixture=ready; Path=/';location.href='/review'">Save</button>
+          </body></html>`);
+      else r.end(`<html><body><p data-testid="state" id="state"></p>
+        <script>document.getElementById('state').textContent=document.cookie.includes('fixture=ready')
+          ? sessionStorage.getItem('name') : 'Missing';</script>
+        <button onclick="sessionStorage.clear();document.cookie='fixture=; Max-Age=0; Path=/';
+          location.href='/start'">Clear session</button></body></html>`);
+    }).listen(3000,'127.0.0.1')"""
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    flows = []
+    for identifier in ("good", "wrong", "missing", "external"):
+        example = Path(__file__).parents[2] / "examples/testatlas.journey.ui.json"
+        flow = copy.deepcopy(json.loads(example.read_text())["flows"][0])
+        flow["id"] = identifier
+        if identifier == "good":
+            flow["steps"].extend(
+                [
+                    {
+                        "action": "click",
+                        "locator": {"by": "role", "role": "button", "name": "Clear session"},
+                    },
+                    {"assertion": "url", "path": "/start"},
+                    {
+                        "assertion": "text",
+                        "locator": {"by": "test_id", "name": "state"},
+                        "value": "Empty",
+                    },
+                ]
+            )
+        elif identifier == "wrong":
+            flow["steps"][4]["value"] = "Incorrect expected value"
+        else:
+            flow["steps"][5]["path"] = "/" + identifier
+        flows.append(flow)
+    analysis = analyze_sources(
+        original,
+        ("testatlas.ui.json",),
+        0,
+        {"testatlas.ui.json": json.dumps({"version": 1, "flows": flows})},
+    )
+    batch = contract_proposals(analysis)
+    assert len(batch.proposals) == 4
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase)
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
+    outcomes = {outcome.test_id: outcome for outcome in bundle.outcomes}
+    files = {metadata.relative_path for metadata, _ in bundle.artifacts}
+    for case in plan.tests:
+        outcome = outcomes[case.test_id]
+        if case.ui_flow.id == "good":
+            assert outcome.status == "passed"
+            assert outcome.ui_steps_completed == 10
+            assert outcome.ui_actions_completed == 3 and outcome.ui_assertions_passed == 6
+            assert outcome.ui_failed_step is None
+        else:
+            assert outcome.status == "failed"
+            assert outcome.ui_steps_completed == (4 if case.ui_flow.id == "wrong" else 5)
+            assert outcome.ui_failed_step == (
+                "step:5:text" if case.ui_flow.id == "wrong" else "step:6:navigate"
+            )
+            assert valid_ui_stage(case, outcome.ui_failed_step)
+        assert f"{case.test_id}/page.png" in files
+        assert f"{case.test_id}/trace.zip" in files
+    await assert_removed(backend.setup, request)
+
+
+@pytest.mark.asyncio
 async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path):
     from testatlas.services.source_analysis import analyze_sources, contract_proposals
     from testatlas.services.test_compilation import (

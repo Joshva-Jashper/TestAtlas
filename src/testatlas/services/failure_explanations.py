@@ -274,6 +274,7 @@ def build_failure_report(plan, attempt):
                             "observation",
                             f"/outcomes/{position}/ui_failed_step",
                             f"Failed step {outcome.ui_failed_step}; completed "
+                            f"{outcome.ui_steps_completed} journey steps; "
                             f"{outcome.ui_actions_completed} actions; "
                             f"passed {outcome.ui_assertions_passed} assertions. Actual "
                             f"text/values are not in structured evidence.",
@@ -373,9 +374,21 @@ def valid_ui_stage(case, stage):
         return False
     if stage == "navigation":
         return True
-    match = re.fullmatch(r"(action|assertion):([1-9][0-9]?):([a-z_]+)", stage)
+    match = re.fullmatch(r"(action|assertion|step):([1-9][0-9]?):([a-z_]+)", stage)
     if match is None or case.ui_flow is None:
         return False
     kind, index, operation = match.groups()
+    if kind == "step":
+        items = case.ui_flow.steps
+        return (
+            int(index) <= len(items)
+            and (
+                getattr(items[int(index) - 1], "action", None)
+                or getattr(items[int(index) - 1], "assertion", None)
+            )
+            == operation
+        )
+    if case.ui_flow.steps:
+        return False
     items = case.ui_flow.actions if kind == "action" else case.ui_flow.assertions
     return int(index) <= len(items) and getattr(items[int(index) - 1], kind) == operation

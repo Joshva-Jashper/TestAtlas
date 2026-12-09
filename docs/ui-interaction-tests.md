@@ -44,6 +44,34 @@ revision checks reject stale selections. UI and API contract cases can coexist i
 
 ## Supported data and boundaries
 
+### Ordered journeys across pages
+
+For intermediate checks, use `steps` instead of `actions` and `assertions`. Each step is a
+supported control action/assertion, a navigation (`{"action":"navigate","path":"/review"}`),
+or an exact URL check (`{"assertion":"url","path":"/review"}`). Steps execute in declaration
+order and stop at the first failure. The two formats cannot be mixed in a flow.
+See [the journey example](../examples/testatlas.journey.ui.json): verify an empty form, fill and
+save a synthetic name, check the resulting URL and text, navigate to another page and verify state.
+Save this document as `testatlas.ui.json` in the target repository and adapt it to that application.
+
+One journey uses one browser context, so same-origin cookies and browser storage survive page
+changes. Every test gets a fresh context; state is not reused between tests or runs. This supports
+public application state, not secret-backed login: password inputs, credential references and
+persisted storage-state imports remain unsupported.
+
+Explicit navigation requires HTTP 200 and a visible body. URL checks match the full initial origin
+plus the declared path, including the absence of query/fragment suffixes. Paths use the same strict
+rules as the starting path. Requests outside the starting origin are aborted, including redirect
+targets. Navigating to a different port or scheme is also outside that origin. Pop-ups and switching
+tabs are unsupported. A click may navigate the current page; add a URL/element assertion to verify
+its destination. The isolated network boundary is unchanged.
+
+Journeys allow at most 25 steps, comprising up to ten control actions, ten assertions (including URL
+checks), and five explicit navigations; at least one control action and one assertion are required.
+The existing 3,500-byte normalized-flow budget and execution deadline still apply. Long or ambiguous
+journeys are rejected rather than silently truncated. Deterministic source proposals preserve step
+order; review/compilation, BYOK planning and exports use the same pinned flow data.
+
 - Locators: exact accessible role/name, exact label, or test ID. Roles: button, textbox, checkbox,
   link, heading, status and alert. Controls must match exactly one element; ambiguous matches fail.
 - Actions: fill, click, check, uncheck. Only fill accepts a value. Password fields are rejected at
@@ -51,7 +79,7 @@ revision checks reject stale selections. UI and API contract cases can coexist i
 - Assertions: visible, text and value. Text/value use Playwright string expectations, including its
   standard text-whitespace normalization. Regexes, JavaScript, raw CSS/XPath and executable code are
   not accepted as locator/action programs. Literal strings remain data.
-- Limits: ten flows/document; ten actions and ten assertions/flow; 3,500 bytes of normalized flow
+- Limits: ten flows/document; ten actions and ten assertions/legacy flow; 3,500 bytes of normalized flow
   data; 120-character locator names; 200-character input/expectation values. Existing analysis,
   AI-context, suite size, wall-clock and artifact limits still apply. Large combined analyses can
   exceed the AI prompt limit even though deterministic compilation remains available.
@@ -73,9 +101,16 @@ claiming its root cause. Initial HTTP status, body visibility, duration and erro
 available. Passed flows require all declared actions/assertions to be reported complete, no failed
 step, and screenshot/trace artifacts. Counts cannot turn an incomplete flow into a passed result.
 
+Ordered journeys additionally record `ui_steps_completed` and use labels such as `step:5:text`,
+`step:4:url`, and `step:6:navigate`. A passed journey requires every ordered step, including
+navigation, to be recorded complete, plus the expected action/assertion counts and captures.
+The dashboard and explanation API show the exact failed step and completed counts. HTTP status and
+body visibility describe initial navigation; later navigation status values are not separately
+stored. Use the private trace to investigate a failed navigation; a step label alone is not a cause.
+
 Compilation and execution use the existing authenticated preview/compile/run routes; see the
 [contract API guide](contract-tests.md). The generated runner interprets only this bounded data
 schema through platform-owned Playwright calls. It never executes AI-generated Python or JS.
 
-Still unsupported: inferred workflows, authentication/password inputs, uploads/downloads, arbitrary
-navigation commands, custom scripts, drag/drop, multi-page/pop-up workflows and richer assertions.
+Still unsupported: inferred workflows, authentication/password inputs, uploads/downloads, external
+navigation, custom scripts, drag/drop, pop-up/tab workflows and richer assertions.

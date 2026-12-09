@@ -80,7 +80,8 @@ The milestone guide is the current acceptance summary; older entries below recor
   submitting, stores private verified evidence and drafts assumption-based interaction tests.
 - [x] Structured execution explanations cite evidence and separate observed mismatches from
   unconfirmed causes; optional request-scoped BYOK ranks closed-list investigation options.
-- [ ] Infer multi-step workflows; deepen diagnosis, discovery coverage and authenticated/mutation flows.
+- [x] Compile reviewed ordered UI journeys with intermediate assertions, same-origin navigation, URL checks and exact step-completion evidence.
+- [ ] Infer workflows; deepen diagnosis, discovery coverage and authenticated/mutation flows.
 
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
   Python AST observations, explicit evidence binding, deterministic contract proposals and persisted
