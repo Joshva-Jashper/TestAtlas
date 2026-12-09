@@ -134,6 +134,21 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                     page.get_by_text("Reason: execution_not_configured", exact=False)
                 ).to_be_visible(timeout=10000)
                 page.goto(original_url)
+                page.get_by_role("button", name="Create browser discovery run").click()
+                playwright.expect(page.get_by_text("Suite: discovery.", exact=True)).to_be_visible()
+                inspection_id = page.url.rsplit("/", 1)[-1]
+                seed_browser_report(application, inspection_id)
+                page.reload()
+                page.get_by_role("button", name="Draft tests from browser evidence").click()
+                playwright.expect(
+                    page.get_by_role("heading", name="Proposed tests (1)")
+                ).to_be_visible()
+                playwright.expect(
+                    page.locator("[data-compile-form]")
+                    .get_by_text("Browser-only field", exact=False)
+                    .first
+                ).to_be_visible()
+                page.goto(original_url)
                 page.locator("[name=model]").fill("my-exact-model-id")
                 page.locator("[name=api_key]").fill("dummy-browser-key")
                 button = page.get_by_role("button", name="Generate reviewable test proposals")
@@ -157,3 +172,60 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
         server.should_exit = True
         thread.join(10)
         listener.close()
+
+
+def seed_browser_report(application, identity):
+    """Controlled dashboard result; actual browser capture is checked in Docker."""
+    from uuid import UUID
+
+    from testatlas.domain.dom_discovery import DomControl, DomPageReport
+    from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent, StoredArtifact
+    from testatlas.domain.execution import TestOutcome as Outcome
+    from testatlas.domain.ui_flow import UiLocator
+
+    store = application.state.run_plan_store
+    plan = store.get(UUID(identity))
+    case, attempt_id = plan.tests[0], uuid4()
+    report = DomPageReport(
+        run_id=plan.run_id,
+        attempt_id=attempt_id,
+        commit_sha=plan.inventory.commit_sha,
+        test_id=case.test_id,
+        path=case.path,
+        total_controls=1,
+        scanned_controls=1,
+        excluded_controls=0,
+        omitted_controls=0,
+        controls=(
+            DomControl(input_type="text", locator=UiLocator(by="label", name="Browser-only field")),
+        ),
+    )
+    raw = report.model_dump_json().encode()
+    path = f"{case.test_id}/dom.json"
+    metadata = StoredArtifact(
+        artifact_id=hashlib.sha256(path.encode()).hexdigest()[:32],
+        relative_path=path,
+        media_type="application/json",
+        sha256=hashlib.sha256(raw).hexdigest(),
+        size_bytes=len(raw),
+    )
+    attempt = ExecutionAttempt(
+        attempt_id=attempt_id,
+        run_id=plan.run_id,
+        commit_sha=plan.inventory.commit_sha,
+        status="succeeded",
+        cleanup_confirmed=True,
+        events=(ExecutionEvent(phase="collecting"),),
+        outcomes=(
+            Outcome(
+                test_id=case.test_id,
+                status="passed",
+                actual_http_status=200,
+                body_visible=True,
+                duration_ms=1,
+                dom_controls_found=1,
+            ),
+        ),
+        artifacts=(metadata,),
+    )
+    store.save_execution(attempt, ((metadata, raw),))

@@ -102,7 +102,13 @@ class ExecutionService:
                     **attempt.model_dump(),
                     "status": "succeeded" if passed else "failed",
                     "cleanup_confirmed": True,
-                    "reason_code": None if passed else "tests_not_passed",
+                    "reason_code": None
+                    if passed
+                    else (
+                        "discovery_incomplete"
+                        if plan.suite_kind == "discovery"
+                        else "tests_not_passed"
+                    ),
                     "outcomes": bundle.outcomes,
                     "artifacts": tuple(metadata for metadata, _ in bundle.artifacts),
                 }

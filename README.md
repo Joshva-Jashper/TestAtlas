@@ -69,7 +69,8 @@ source-code or execution tools, and cannot claim documented behavior from paths 
 provider/model selection. Reviewed GET contracts can now be [compiled into executable Playwright
 status and JSON-shape checks](docs/contract-tests.md); [declared UI flows](docs/ui-interaction-tests.md) can also compile fill/click/check actions and
 visible/text/value assertions. [Static HTML discovery](docs/automatic-ui-discovery.md) also drafts reviewed field-edit tests
-without a manifest. Live-DOM/React discovery, workflow inference and richer behavior remain future work.
+without a manifest. [Isolated browser discovery](docs/live-browser-discovery.md) can also observe JavaScript-rendered
+inputs and draft reviewed tests. Multi-step workflow inference and richer behavior remain future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke
 tests. The dedicated offline setup worker can install/build/start supported applications temporarily.

@@ -4,11 +4,13 @@ import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict
 from pydantic_ai.exceptions import UsageLimitExceeded
 
 from testatlas.ai.byok import SourcePlanningRequest, source_agent_for
 from testatlas.ai.source_planning import generate_source_proposals, source_context
 from testatlas.api.runs import _get, _store, require_run_access
+from testatlas.domain.dom_discovery import BrowserDiscoveryRequest
 from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import SourceAnalysis, SourceProposalBatch
@@ -175,3 +177,40 @@ async def compile_tests(run_id: UUID, payload: CompilationRequest, request: Requ
     except ValueError as exc:
         raise HTTPException(409, "Source review changed; refresh before compiling.") from exc
     return compiled
+
+
+class BrowserEvidenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    attempt_id: UUID
+
+
+@router.post("/{run_id}/browser-discovery", response_model=SavedRunPlan, status_code=201)
+async def create_browser_discovery(
+    run_id: UUID, payload: BrowserDiscoveryRequest, request: Request
+):
+    from testatlas.services.browser_discovery import discovery_plan
+
+    parent = await _get(request, run_id)
+    plan = discovery_plan(parent, payload)
+    await durable_write(_store(request).save, plan)
+    return plan
+
+
+@router.post("/{run_id}/browser-candidates", response_model=SourceAnalysis, status_code=201)
+async def draft_browser_candidates(run_id: UUID, payload: BrowserEvidenceRequest, request: Request):
+    from testatlas.services.browser_discovery import import_browser_evidence
+
+    plan = await _get(request, run_id)
+    attempt = await asyncio.to_thread(_store(request).get_execution, run_id, payload.attempt_id)
+    if attempt is None:
+        raise HTTPException(404, "Browser discovery execution not found.")
+    try:
+        analysis, batch = await asyncio.to_thread(
+            import_browser_evidence, plan, attempt, _store(request).read_artifact
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            409, "Completed browser evidence is unavailable or failed validation."
+        ) from exc
+    await durable_write(_store(request).save_analysis, analysis, batch)
+    return analysis

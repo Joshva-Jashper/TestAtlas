@@ -37,6 +37,10 @@ def hosted_suite_tar(plan: SavedRunPlan, attempt_id: UUID | None = None) -> byte
         "conftest.py": _PLUGIN,
         "pytest.ini": "[pytest]\naddopts = --junitxml=/evidence/junit.xml\n",
     }
+    if any(case.discover_dom for case in plan.tests):
+        from testatlas.services.dom_probe import DOM_PROBE_SOURCE
+
+        data["dom_probe.py"] = DOM_PROBE_SOURCE
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w") as archive:
         for path, text in data.items():

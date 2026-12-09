@@ -6,6 +6,41 @@ from html import escape
 from testatlas.services.test_compilation import compilation_preview
 
 SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-browser-plan]").forEach(form => {
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = form.querySelector("button");
+      const paths = form.elements.paths.value.split(",").map(v => v.trim()).filter(Boolean);
+      button.disabled = true;
+      try {
+        const response = await fetch("/api/v1/runs/" + form.dataset.browserPlan +
+          "/browser-discovery", {method: "POST", credentials: "same-origin",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({paths: paths.length ? paths : ["/"]})});
+        if (!response.ok) throw new Error("Discovery plan failed. Use up to three concrete paths.");
+        const plan = await response.json();
+        location.assign("/dashboard/runs/" + encodeURIComponent(plan.run_id));
+      } catch (error) {
+        form.querySelector("[role=status]").textContent = error.message;
+        button.disabled = false;
+      }
+    });
+  });
+  const importButton = document.querySelector("[data-browser-import]");
+  if (importButton) importButton.addEventListener("click", async () => {
+    importButton.disabled = true;
+    try {
+      const response = await fetch("/api/v1/runs/" + importButton.dataset.browserImport +
+        "/browser-candidates", {method: "POST", credentials: "same-origin",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({attempt_id: importButton.dataset.attemptId})});
+      if (!response.ok) throw new Error("Browser evidence is unavailable or failed validation.");
+      location.reload();
+    } catch (error) {
+      importButton.parentElement.querySelector("[role=status]").textContent = error.message;
+      importButton.disabled = false;
+    }
+  });
   const controls = document.querySelector("[data-execution-run]");
   if (controls) {
     const executionRoot = "/api/v1/runs/" + controls.dataset.executionRun + "/executions";

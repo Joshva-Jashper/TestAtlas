@@ -52,5 +52,6 @@ uses the same citation rules, and cannot bypass the compiler's fixed inferred fl
 trusted service and never enter the test container. Existing same-origin routing, screenshot/trace
 privacy, cancellation and cleanup controls remain in force.
 
-Still to build: isolated live-DOM discovery, JavaScript-rendered controls, reliable route resolution,
-reviewable multi-step workflow inference, and expected business outcomes grounded in requirements.
+An additional [isolated live browser profile](live-browser-discovery.md) now observes supported
+JavaScript-rendered inputs. Reliable route resolution, multi-step workflow inference and expected
+business outcomes grounded in requirements remain outstanding.

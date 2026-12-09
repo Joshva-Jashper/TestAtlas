@@ -239,6 +239,9 @@ def discover_html_inputs(path, content):
             skipped += 1
             continue
         name = names[id(node)]
+        if name and _SENSITIVE.search(name):
+            skipped += 1
+            continue
         test_id = _plain(attrs.get("data-testid", ""))
         if name and name_counts[name] == 1 and not _SENSITIVE.search(name):
             locator = {"by": "label", "name": name}

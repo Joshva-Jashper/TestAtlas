@@ -161,7 +161,7 @@ def test_smoke(case):
     started = time.monotonic()
     observed = {"actual_http_status": None, "error_code": None,
                 "duration_ms": 0, "body_visible": None,
-                "json_shape_matches": None, "json_error_path": None,
+                "json_shape_matches": None, "json_error_path": None, "dom_controls_found": None,
                 "ui_actions_completed": 0, "ui_assertions_passed": 0, "ui_failed_step": None}
     target = base.rstrip("/") + case["path"]
     try:
@@ -201,8 +201,9 @@ def test_smoke(case):
             else:
                 browser = pw.chromium.launch(chromium_sandbox=True)
                 context = (browser.new_context(accept_downloads=False, service_workers="block")
-                           if case.get("ui_flow") else browser.new_context())
-                if case.get("ui_flow"):
+                           if case.get("ui_flow") or case.get("discover_dom")
+                           else browser.new_context())
+                if case.get("ui_flow") or case.get("discover_dom"):
                     origin = ui_origin(base)
                     def same_origin(route):
                         if ui_origin(route.request.url) == origin:
@@ -213,7 +214,7 @@ def test_smoke(case):
                 context.tracing.start(screenshots=True, snapshots=True, sources=False)
                 page = context.new_page()
                 try:
-                    if case.get("ui_flow"):
+                    if case.get("ui_flow") or case.get("discover_dom"):
                         observed["ui_failed_step"] = "navigation"
                     response = page.goto(target, timeout=15000, wait_until="domcontentloaded")
                     observed["actual_http_status"] = response.status if response else None
@@ -224,7 +225,11 @@ def test_smoke(case):
                     observed["body_visible"] = False
                     expect(page.locator("body")).to_be_visible(timeout=5000)
                     observed["body_visible"] = True
-                    if case.get("ui_flow"):
+                    if case.get("discover_dom"):
+                        from dom_probe import inspect_page
+                        observed["dom_controls_found"] = inspect_page(page, case, PLAN, evidence)
+                        observed["ui_failed_step"] = None
+                    elif case.get("ui_flow"):
                         run_ui_flow(page, case["ui_flow"], observed)
                 finally:
                     try:
@@ -253,6 +258,10 @@ def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("plan.json", plan.model_dump_json(indent=2))
         archive.writestr("test_smoke.py", _TEST_SOURCE)
+        if any(case.discover_dom for case in plan.tests):
+            from testatlas.services.dom_probe import DOM_PROBE_SOURCE
+
+            archive.writestr("dom_probe.py", DOM_PROBE_SOURCE)
         archive.writestr("requirements.txt", "pytest>=8,<9\nplaywright>=1.49,<2\n")
         archive.writestr("pytest.ini", "[pytest]\naddopts = --junitxml=evidence/junit.xml\n")
         archive.writestr(

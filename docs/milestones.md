@@ -46,8 +46,9 @@ execution controls and observed failure paths. It never executes model-authored 
 
 Declared [UI contracts](ui-interaction-tests.md) now compile bounded interactions and assertions,
 with exact failed-step observations, screenshots and traces. [Automatic static HTML discovery](automatic-ui-discovery.md) also drafts bounded field-edit
-assumptions without a UI manifest; these compile into reviewed interaction runs. Live-DOM/React
-discovery and arbitrary workflow inference are absent.
+assumptions without a UI manifest; these compile into reviewed interaction runs. [Isolated browser discovery](live-browser-discovery.md) observes JavaScript-rendered input metadata
+and drafts reviewed assumptions from verified private evidence. Inspection pages do not count as
+functional test passes. Arbitrary workflow inference and complete discovery remain absent.
 
 Remaining: inferred UI workflows, mutation and richer API compilation, browser evidence discovery, grounded failure
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
