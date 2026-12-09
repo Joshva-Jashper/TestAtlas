@@ -96,6 +96,18 @@ async def test_worker_persists_verified_results_and_prints_summary(
     assert output["status"] == "succeeded" and output["artifacts"]
     assert output["restricted_evidence"] is with_credentials
     assert "cli-test-credential" not in json.dumps(output)
+    if with_credentials:
+        args.credentials_file.write_text(
+            json.dumps(
+                {
+                    "allow_test_credentials": True,
+                    "values": {"cli-test-credential": "invalid-map-key"},
+                }
+            )
+        )
+        with pytest.raises(ValueError, match="Invalid or unavailable") as error:
+            await worker.run(args)
+        assert "cli-test-credential" not in str(error.value)
     policy.write_text('{"bad":"policy"}')
     with pytest.raises(ValueError, match="exactly"):
         await worker.run(args)

@@ -35,11 +35,14 @@ async def run(args) -> int:
     )
     service = ExecutionService(store, backend=backend, policy=policy)
     try:
-        credentials = (
-            TestCredentials.model_validate_json(args.credentials_file.read_text())
-            if args.credentials_file
-            else None
-        )
+        try:
+            credentials = (
+                TestCredentials.model_validate_json(args.credentials_file.read_text())
+                if args.credentials_file
+                else None
+            )
+        except (ValueError, OSError):
+            raise ValueError("Invalid or unavailable execution credential file.") from None
         await service.start(plan, credentials)
         credentials = None
         task = service.tasks[plan.run_id]
