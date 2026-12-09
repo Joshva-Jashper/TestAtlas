@@ -14,6 +14,7 @@ from testatlas.ai.provider_config import (
     build_configured_candidate_test_agent,
     close_configured_candidate_test_agent,
 )
+from testatlas.api.failure_explanations import router as failure_router
 from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
 from testatlas.api.source_plans import router as source_plans_router
@@ -42,6 +43,7 @@ def create_app(
     preflight_policy: WorkerPolicy | None = None,
     execution_backend=None,
     source_test_agent=None,
+    failure_test_agent=None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
 
@@ -59,6 +61,7 @@ def create_app(
         if app_settings.run_access_token is not None:
             app.state.run_plan_store = RunPlanStore(app_settings.run_database_path)
             app.state.run_plan_store.initialize_analysis()
+            app.state.run_plan_store.initialize_failure_rankings()
             app.state.preflight_service = PreflightService(
                 app.state.run_plan_store, backend=preflight_backend, policy=preflight_policy
             )
@@ -90,6 +93,7 @@ def create_app(
     app.state.dashboard_module_source = dashboard_module_source or EmptyDashboardModuleSource()
     app.state.candidate_test_agent = candidate_test_agent
     app.state.source_test_agent = source_test_agent
+    app.state.failure_test_agent = failure_test_agent
     from testatlas.ai.byok import provider_registry
 
     app.state.provider_registry = provider_registry(app_settings.ai_compatible_endpoints)
@@ -103,6 +107,7 @@ def create_app(
 
     app.include_router(repositories_router)
     app.include_router(source_plans_router)
+    app.include_router(failure_router)
     app.include_router(runs_router)
 
     @app.middleware("http")

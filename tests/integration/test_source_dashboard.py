@@ -87,6 +87,7 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
         settings=Settings(run_access_token=token, run_database_path=database),
         github_transport=httpx.MockTransport(handle),
         source_test_agent=build_source_test_agent(TestModel(custom_output_args={"proposals": []})),
+        failure_test_agent=DashboardRankingAgent(),
     )
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -133,6 +134,26 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                 playwright.expect(
                     page.get_by_text("Reason: execution_not_configured", exact=False)
                 ).to_be_visible(timeout=10000)
+                failure_form = page.locator("[data-failure-ai]")
+                failure_form.locator("[name=model]").fill("my-failure-model")
+                failure_form.locator("[name=api_key]").fill("dummy-failure-key")
+                failure_form.get_by_role("button", name="Prioritize investigation checks").click()
+                assert failure_form.locator("[name=api_key]").input_value() == "dummy-failure-key"
+                failure_form.locator("[name=share_evidence_with_ai]").check()
+                with page.expect_response(
+                    lambda response: (
+                        response.url.endswith("/explanation/ai")
+                        and response.request.method == "POST"
+                    )
+                ) as prioritized:
+                    failure_form.get_by_role(
+                        "button", name="Prioritize investigation checks"
+                    ).click()
+                assert prioritized.value.status == 201
+                playwright.expect(
+                    page.get_by_text("AI prioritization:", exact=False)
+                ).to_be_visible()
+                assert page.locator("[data-failure-ai] [name=api_key]").input_value() == ""
                 page.goto(original_url)
                 page.get_by_role("button", name="Create browser discovery run").click()
                 playwright.expect(page.get_by_text("Suite: discovery.", exact=True)).to_be_visible()
@@ -229,3 +250,25 @@ def seed_browser_report(application, identity):
         artifacts=(metadata,),
     )
     store.save_execution(attempt, ((metadata, raw),))
+
+
+class DashboardRankingAgent:
+    async def run(self, *args, deps, **kwargs):
+        from types import SimpleNamespace
+
+        from testatlas.domain.failure_explanation import FailureSelection, HypothesisRanking
+
+        fact = next(
+            item for item in deps.facts if item.test_id is None and item.kind == "execution"
+        )
+        return SimpleNamespace(
+            output=FailureSelection(
+                rankings=(
+                    HypothesisRanking(
+                        test_id=None,
+                        hypothesis_ids=(deps.run_hypotheses[0].hypothesis_id,),
+                        evidence_ids=(fact.fact_id,),
+                    ),
+                )
+            )
+        )

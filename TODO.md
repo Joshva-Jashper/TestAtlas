@@ -78,7 +78,9 @@ The milestone guide is the current acceptance summary; older entries below recor
   omitted controls, preserves assumption labels and compiles reviewed interaction runs.
 - [x] Isolated live browser discovery captures bounded rendered input metadata without filling or
   submitting, stores private verified evidence and drafts assumption-based interaction tests.
-- [ ] Infer multi-step workflows; expand discovery/hydration coverage and authenticated/mutation flows.
+- [x] Structured execution explanations cite evidence and separate observed mismatches from
+  unconfirmed causes; optional request-scoped BYOK ranks closed-list investigation options.
+- [ ] Infer multi-step workflows; deepen diagnosis, discovery coverage and authenticated/mutation flows.
 
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,
   Python AST observations, explicit evidence binding, deterministic contract proposals and persisted

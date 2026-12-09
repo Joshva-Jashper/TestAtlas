@@ -136,6 +136,17 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
         response = client.get(url, auth=auth)
         assert response.status_code == 200 and response.content.startswith(b"\x89PNG")
         assert response.headers["content-disposition"].startswith("attachment;")
+        explanation_url = f"/api/v1/runs/{plan.run_id}/executions/{attempt.attempt_id}/explanation"
+        assert client.get(explanation_url).status_code == 401
+        explained = client.get(explanation_url, auth=auth).json()["report"]
+        assert explained["attempt_id"] == str(attempt.attempt_id)
+        assert any("HTTP 500" in case["summary"] for case in explained["cases"])
+        assert all(
+            hypothesis["certainty"] == "unconfirmed"
+            for case in explained["cases"]
+            for hypothesis in case["hypotheses"]
+        )
+        assert any(case["artifacts"] for case in explained["cases"])
 
 
 @pytest.mark.asyncio

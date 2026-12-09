@@ -29,9 +29,8 @@ DEFAULT_ENDPOINTS = {
 }
 
 
-class SourcePlanningRequest(BaseModel):
+class ModelCredentials(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-    share_source_with_ai: Literal[True]
     provider: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
     model: str = Field(min_length=1, max_length=200)
     api_key: SecretStr = Field(repr=False, exclude=True)
@@ -51,6 +50,10 @@ class SourcePlanningRequest(BaseModel):
         if any(c.isspace() or ord(c) < 32 for c in value):
             raise ValueError("Supply the provider's exact model ID without whitespace.")
         return value
+
+
+class SourcePlanningRequest(ModelCredentials):
+    share_source_with_ai: Literal[True]
 
 
 def provider_registry(custom: dict[str, str] | None = None):
@@ -78,7 +81,9 @@ def provider_registry(custom: dict[str, str] | None = None):
 
 
 @asynccontextmanager
-async def source_agent_for(payload: SourcePlanningRequest, registry, *, transport=None):
+async def source_agent_for(
+    payload: ModelCredentials, registry, *, transport=None, agent_builder=build_source_test_agent
+):
     from anthropic import AsyncAnthropic
     from google import genai
     from google.genai.types import HttpOptions, HttpRetryOptions
@@ -129,7 +134,7 @@ async def source_agent_for(payload: SourcePlanningRequest, registry, *, transpor
                 ),
             )
             model = GoogleModel(payload.model, provider=GoogleProvider(client=client))
-        yield build_source_test_agent(model)
+        yield agent_builder(model)
     finally:
         try:
             if client is not None:
