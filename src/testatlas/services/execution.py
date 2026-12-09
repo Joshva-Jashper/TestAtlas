@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from testatlas.domain.execution import MAX_EXECUTION_TESTS, ExecutionAttempt, ExecutionEvent
 from testatlas.domain.run_plan import SavedRunPlan
+from testatlas.domain.test_credentials import TestCredentials, required_secrets
 from testatlas.sandbox.contracts import build_sandbox_run_request
 from testatlas.sandbox.docker_setup import CleanupFailure, SetupFailure
 from testatlas.sandbox.evidence import EvidenceRejected, revalidate_bundle
@@ -27,7 +28,17 @@ class ExecutionService:
         self.lock = asyncio.Lock()
         store.initialize_executions()
 
-    async def start(self, plan: SavedRunPlan) -> ExecutionAttempt:
+    async def start(
+        self, plan: SavedRunPlan, credentials: TestCredentials | None = None
+    ) -> ExecutionAttempt:
+        if credentials is not None:
+            credentials.bind(plan)
+            if self.backend is not None and not getattr(
+                self.backend, "supports_credentials", False
+            ):
+                raise ValueError("This worker cannot accept execution credentials.")
+        elif required_secrets(plan) or any(case.requires_bearer for case in plan.tests):
+            raise ValueError("Supply the named test credentials for this execution.")
         async with self.lock:
             self.tasks = {key: task for key, task in self.tasks.items() if not task.done()}
             if self.tasks or await asyncio.to_thread(self.store.has_unconfirmed_cleanup):
@@ -39,6 +50,7 @@ class ExecutionService:
                 attempt_id=uuid4(),
                 run_id=plan.run_id,
                 commit_sha=plan.inventory.commit_sha,
+                restricted_evidence=credentials is not None,
                 events=(ExecutionEvent(phase="queued"),),
             )
             try:
@@ -50,11 +62,11 @@ class ExecutionService:
             except Exception:
                 await durable_write(self.store.release_worker, attempt.attempt_id)
                 raise
-            self.tasks[plan.run_id] = asyncio.create_task(self._run(plan, attempt))
+            self.tasks[plan.run_id] = asyncio.create_task(self._run(plan, attempt, credentials))
             await asyncio.sleep(0)
             return attempt
 
-    async def _run(self, plan, attempt):
+    async def _run(self, plan, attempt, credentials=None):
         async def save(artifacts=(), **updates):
             nonlocal attempt
             attempt = ExecutionAttempt.model_validate({**attempt.model_dump(), **updates})
@@ -91,9 +103,18 @@ class ExecutionService:
                 await phase("checkout")
                 source = await self.source.fetch(request)
                 await save(source_sha256=source.sha256)
-                bundle = await self.backend.execute(request, source, plan, phase)
+                if credentials is None:
+                    bundle = await self.backend.execute(request, source, plan, phase)
+                else:
+                    bundle = await self.backend.execute(
+                        request, source, plan, phase, credentials=credentials
+                    )
             bundle = revalidate_bundle(
-                bundle, plan, self.policy.limits.total_artifact_bytes, attempt.attempt_id
+                bundle,
+                plan,
+                self.policy.limits.total_artifact_bytes,
+                attempt.attempt_id,
+                restricted=attempt.restricted_evidence,
             )
             passed = all(outcome.status == "passed" for outcome in bundle.outcomes)
             # Commit outcomes and evidence bytes atomically after both containers are removed.
@@ -131,5 +152,6 @@ class ExecutionService:
         except Exception:
             await save(status="failed", reason_code="worker_error", cleanup_confirmed=False)
         finally:
+            credentials = None
             if attempt.cleanup_confirmed:
                 await durable_write(self.store.release_worker, attempt.attempt_id)

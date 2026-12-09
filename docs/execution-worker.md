@@ -95,3 +95,12 @@ Reviewed GET contract runs use the same isolated runner and evidence path. See t
 [contract compiler guide](contract-tests.md) for the bounded schema subset and immutable review
 provenance. A passed contract test must report the plan's expected status and, when required, a
 positive JSON-shape observation. Existing smoke tests retain their HTTP 200/visible-body checks.
+
+## Disposable test credentials
+
+[Execution-only credentials](test-credentials.md) support named UI login fills and API bearer tokens.
+Use the dashboard's execution fields, the optional execution POST body, or standalone worker
+`--credentials-file /private/path.json`. Referenced values must be supplied again for each execution;
+no reusable credentials are stored. These runs set `restricted_evidence: true`, omit raw captures
+and detailed pytest/JUnit output, and store normalized structured results plus minimal host-generated
+JUnit. Existing anonymous executions retain their prior evidence behavior.

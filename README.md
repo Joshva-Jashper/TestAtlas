@@ -72,7 +72,9 @@ visible/text/value assertions. [Static HTML discovery](docs/automatic-ui-discove
 without a manifest. [Isolated browser discovery](docs/live-browser-discovery.md) can also observe JavaScript-rendered
 inputs and draft reviewed tests. [Execution explanations](docs/failure-explanations.md) now cite structured observations and separate
 unconfirmed causes, with optional BYOK prioritization. Reviewed [ordered UI journeys](docs/ui-interaction-tests.md#ordered-journeys-across-pages)
-support intermediate assertions, same-origin page changes and session continuity. Inferred workflows, deeper diagnosis and
+support intermediate assertions, same-origin page changes and session continuity. [Execution-only credentials](docs/test-credentials.md)
+enable reviewed UI login references and API bearer checks while omitting raw captures for those executions.
+Inferred workflows, deeper diagnosis and
 richer behavior remain future work.
 
 The authenticated saved-run workflow persists setup evidence and deterministic executable smoke

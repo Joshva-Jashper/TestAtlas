@@ -37,11 +37,17 @@ class UiAction(BaseModel):
     action: Literal["fill", "click", "check", "uncheck"]
     locator: UiLocator
     value: str | None = Field(default=None, max_length=200)
+    secret_ref: str | None = Field(
+        default=None, pattern=r"^[a-z][a-z0-9_]{0,39}$", exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def fill_value(self):
-        if (self.action == "fill") != (self.value is not None):
-            raise ValueError("Only fill actions require a literal synthetic value.")
+        inputs = int(self.value is not None) + int(self.secret_ref is not None)
+        if inputs != (1 if self.action == "fill" else 0):
+            raise ValueError(
+                "Fill requires exactly one synthetic value or named credential reference."
+            )
         return self
 
 

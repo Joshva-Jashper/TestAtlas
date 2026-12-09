@@ -250,8 +250,11 @@ def analyze_sources(
                         )
                         pointer = route.replace("~", "~0").replace("/", "~1")
                         locator = f"/paths/{pointer}/{method}/responses/{code}"
+                        security = operation.get("security", document.get("security", []))
+                        bearer = supported_bearer(document, security)
                         fragment = json.dumps(
                             {
+                                "auth": {"type": "http", "scheme": "bearer"} if bearer else None,
                                 "method": method.upper(),
                                 "path": route,
                                 "response_status": code,
@@ -276,7 +279,7 @@ def analyze_sources(
                             and "{" not in route
                             and "}" not in route
                             and isinstance(security, list)
-                            and not security
+                            and (not security or bearer)
                             and valid_parameters
                             and not operation.get("requestBody")
                             and all(
@@ -294,6 +297,7 @@ def analyze_sources(
                                 evidence_id=ref,
                                 expected_behavior=expected,
                                 automatic_proposal=eligible,
+                                requires_bearer=bearer,
                             )
                         )
             except (json.JSONDecodeError, RecursionError, TypeError, ValueError) as exc:
@@ -407,6 +411,29 @@ def analyze_sources(
         evidence=tuple(evidence),
         facts=tuple(facts),
         warnings=tuple(warnings),
+    )
+
+
+def supported_bearer(document, security):
+    if (
+        not isinstance(security, list)
+        or len(security) != 1
+        or not isinstance(security[0], dict)
+        or len(security[0]) != 1
+    ):
+        return False
+    name, scopes = next(iter(security[0].items()))
+    components = document.get("components", {})
+    if not isinstance(components, dict):
+        return False
+    schemes = components.get("securitySchemes", {})
+    scheme = schemes.get(name) if isinstance(schemes, dict) else None
+    return (
+        scopes == []
+        and isinstance(scheme, dict)
+        and scheme.get("type") == "http"
+        and scheme.get("scheme") == "bearer"
+        and "$ref" not in scheme
     )
 
 

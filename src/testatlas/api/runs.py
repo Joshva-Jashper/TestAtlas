@@ -17,6 +17,7 @@ from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.preflight import PreflightAttempt
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
+from testatlas.domain.test_credentials import TestCredentials, required_secrets
 from testatlas.services.failure_explanations import build_failure_report, compatible_ranking
 from testatlas.services.github_metadata import (
     GitHubRateLimited,
@@ -276,6 +277,36 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     if execution is not None and execution.status == "running":
         controls += '<button data-execution-action="cancel">Cancel execution</button>'
     else:
+        names = sorted(required_secrets(plan))
+        api_tests = [case for case in plan.tests if case.kind == "api"]
+        if names or api_tests:
+            controls += (
+                "<details data-test-credentials>"
+                "<summary>Test credentials for this execution</summary>"
+                "<p>Use disposable test accounts and tokens only. The target application receives "
+                "these values. They are used for this execution only; "
+                "supply them again for reruns. "
+                "Screenshots, traces, response bodies and detailed failure text are omitted when "
+                "credentials are supplied.</p>"
+            )
+            for name in names:
+                controls += (
+                    f'<label>{escape(name)} <input type="password" autocomplete="off" '
+                    f'data-secret-ref="{escape(name)}" maxlength="4096" required></label>'
+                )
+            for case in api_tests:
+                requirement = "Required" if case.requires_bearer else "Optional"
+                required = "required" if case.requires_bearer else ""
+                controls += (
+                    f"<label>{requirement} bearer token: {escape(case.title)} "
+                    f'<input type="password" autocomplete="off" data-api-bearer="{case.test_id}" '
+                    f'maxlength="4096" {required}></label>'
+                )
+            controls += (
+                '<p><label><input type="checkbox" data-allow-test-credentials required> '
+                "I reviewed these tests and authorize sending these test credentials to the "
+                "isolated application.</label></p></details>"
+            )
         controls += '<button data-execution-action="start">Start isolated execution</button>'
     controls += '<p role="status" aria-live="polite"></p></section>'
     if plan.suite_kind == "discovery":
@@ -372,12 +403,16 @@ async def cancel_preflight(run_id: UUID, request: Request) -> dict[str, bool]:
 
 
 @router.post("/api/v1/runs/{run_id}/executions", response_model=ExecutionAttempt, status_code=202)
-async def start_execution(run_id: UUID, request: Request) -> ExecutionAttempt:
+async def start_execution(
+    run_id: UUID, request: Request, credentials: TestCredentials | None = None
+) -> ExecutionAttempt:
     plan = await _get(request, run_id)
     try:
-        return await request.app.state.execution_service.start(plan)
+        return await request.app.state.execution_service.start(plan, credentials)
     except PreflightBusy as exc:
         raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, "Credentials do not match this run or worker capability.") from exc
 
 
 @router.get("/api/v1/runs/{run_id}/executions/latest", response_model=ExecutionAttempt)

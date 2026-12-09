@@ -7,6 +7,7 @@ import signal
 from pathlib import Path
 from uuid import UUID
 
+from testatlas.domain.test_credentials import TestCredentials
 from testatlas.sandbox.contracts import SandboxLimits, SandboxSecurityPolicy
 from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPolicy
 from testatlas.sandbox.docker_setup import DockerProfiles, DockerSetupBackend
@@ -34,7 +35,16 @@ async def run(args) -> int:
     )
     service = ExecutionService(store, backend=backend, policy=policy)
     try:
-        await service.start(plan)
+        try:
+            credentials = (
+                TestCredentials.model_validate_json(args.credentials_file.read_text())
+                if args.credentials_file
+                else None
+            )
+        except (ValueError, OSError):
+            raise ValueError("Invalid or unavailable execution credential file.") from None
+        await service.start(plan, credentials)
+        credentials = None
         task = service.tasks[plan.run_id]
         loop = asyncio.get_running_loop()
         loop.add_signal_handler(signal.SIGTERM, task.cancel)
@@ -53,6 +63,7 @@ def main():
     parser = argparse.ArgumentParser(description="Experimental offline UI/API execution worker")
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--run-id", type=UUID, required=True)
+    parser.add_argument("--credentials-file", type=Path)
     for name in (
         "policy",
         "seccomp",

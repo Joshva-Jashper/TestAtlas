@@ -170,6 +170,8 @@ def build_failure_report(plan, attempt):
         summary = (
             "Recorded checks did not all pass; inspect each observation and expectation basis."
         )
+    if attempt.restricted_evidence:
+        summary += " Credential-protected execution: raw captures are omitted."
     if hold:
         summary += " Cleanup requires reconciliation before retrying."
     outcomes = {outcome.test_id: (index, outcome) for index, outcome in enumerate(attempt.outcomes)}

@@ -101,6 +101,10 @@ def compile_case(analysis, proposal):
             or fact.expected_behavior != f"A successful GET {fact.route} response uses HTTP {code}."
         ):
             raise ValueError("Contract mismatch")
+        if fragment.get("auth") != (
+            {"type": "http", "scheme": "bearer"} if fact.requires_bearer else None
+        ):
+            raise CompilationBlocked("Unsupported or mismatched authentication requirement.")
         response = fragment["response"]
         content = response.get("content", {})
         if not isinstance(content, dict) or (content and set(content) != {"application/json"}):
@@ -141,6 +145,7 @@ def compile_case(analysis, proposal):
         expectation_basis="documented",
         expected_http_status=int(code),
         response_shape=shape,
+        requires_bearer=fact.requires_bearer,
         provenance=ContractProvenance(
             case_id=proposal.case_id,
             fact_id=fact.fact_id,
@@ -322,7 +327,8 @@ def compile_plan(plan, analysis, batch, selection: CompilationRequest):
         ),
         limitations=(
             "Only selected API contract checks and declared UI interactions are compiled.",
-            "No inferred business rules, arbitrary code, authentication, or full schema coverage.",
+            "No inferred business rules, arbitrary code, "
+            "authentication inference, or full schema coverage.",
             "Review paths, application state, synthetic input values and interaction side effects.",
             "This immutable plan is not an execution result.",
         ),

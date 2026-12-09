@@ -56,8 +56,9 @@ Save this document as `testatlas.ui.json` in the target repository and adapt it 
 
 One journey uses one browser context, so same-origin cookies and browser storage survive page
 changes. Every test gets a fresh context; state is not reused between tests or runs. This supports
-public application state, not secret-backed login: password inputs, credential references and
-persisted storage-state imports remain unsupported.
+public application state and [execution-only login credentials](test-credentials.md). Password fills
+require named credential references supplied separately. Persisted storage-state imports remain
+unsupported; credential-bearing executions omit raw captures.
 
 Explicit navigation requires HTTP 200 and a visible body. URL checks match the full initial origin
 plus the declared path, including the absence of query/fragment suffixes. Paths use the same strict
@@ -74,8 +75,9 @@ order; review/compilation, BYOK planning and exports use the same pinned flow da
 
 - Locators: exact accessible role/name, exact label, or test ID. Roles: button, textbox, checkbox,
   link, heading, status and alert. Controls must match exactly one element; ambiguous matches fail.
-- Actions: fill, click, check, uncheck. Only fill accepts a value. Password fields are rejected at
-  runtime. Use synthetic public test data only; remembered credentials/authenticated flows are absent.
+- Actions: fill, click, check, uncheck. Only fill accepts a value or named `secret_ref`, exclusively.
+  Password fields require an execution-only named credential. Use synthetic public data for literals;
+  remembered credentials and session imports are absent.
 - Assertions: visible, text and value. Text/value use Playwright string expectations, including its
   standard text-whitespace normalization. Regexes, JavaScript, raw CSS/XPath and executable code are
   not accepted as locator/action programs. Literal strings remain data.
@@ -99,11 +101,13 @@ Each UI observation records completed action count, passed assertion count and a
 such as `action:4:click`, `assertion:2:text`, or `navigation`. This identifies the failing step without
 claiming its root cause. Initial HTTP status, body visibility, duration and error category remain
 available. Passed flows require all declared actions/assertions to be reported complete, no failed
-step, and screenshot/trace artifacts. Counts cannot turn an incomplete flow into a passed result.
+step, and screenshot/trace artifacts for executions without credentials. Credential-bearing attempts
+require the same completion counts but omit raw captures and retain validated structured evidence.
+Counts cannot turn an incomplete flow into a passed result.
 
 Ordered journeys additionally record `ui_steps_completed` and use labels such as `step:5:text`,
 `step:4:url`, and `step:6:navigate`. A passed journey requires every ordered step, including
-navigation, to be recorded complete, plus the expected action/assertion counts and captures.
+navigation, to be recorded complete, plus the expected action/assertion counts and applicable captures.
 The dashboard and explanation API show the exact failed step and completed counts. HTTP status and
 body visibility describe initial navigation; later navigation status values are not separately
 stored. Use the private trace to investigate a failed navigation; a step label alone is not a cause.
@@ -112,5 +116,5 @@ Compilation and execution use the existing authenticated preview/compile/run rou
 [contract API guide](contract-tests.md). The generated runner interprets only this bounded data
 schema through platform-owned Playwright calls. It never executes AI-generated Python or JS.
 
-Still unsupported: inferred workflows, authentication/password inputs, uploads/downloads, external
+Still unsupported: inferred workflows, OAuth/MFA, reusable credentials, uploads/downloads, external
 navigation, custom scripts, drag/drop, pop-up/tab workflows and richer assertions.

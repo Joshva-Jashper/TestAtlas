@@ -14,7 +14,10 @@ from testatlas.services.run_store import RunPlanStore
 
 
 @pytest.mark.asyncio
-async def test_worker_persists_verified_results_and_prints_summary(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("with_credentials", [False, True])
+async def test_worker_persists_verified_results_and_prints_summary(
+    tmp_path, monkeypatch, capsys, with_credentials
+):
     plan = mixed_plan()
     path = tmp_path / "runs.sqlite3"
     RunPlanStore(path).save(plan)
@@ -35,6 +38,25 @@ async def test_worker_persists_verified_results_and_prints_summary(tmp_path, mon
         )
     )
     backend = FixtureExecution()
+    if with_credentials:
+        from test_test_credentials import restricted_archive
+
+        from testatlas.sandbox.evidence import validate_evidence
+
+        class CredentialBackend:
+            supports_credentials = True
+
+            async def execute(self, request, source, plan, phase, *, credentials):
+                return validate_evidence(
+                    restricted_archive(plan, attempt_id=request.run_id),
+                    plan,
+                    0,
+                    1024**2,
+                    request.run_id,
+                    restricted=True,
+                )
+
+        backend = CredentialBackend()
     monkeypatch.setattr(worker, "DockerExecutionBackend", lambda *args: backend)
     monkeypatch.setattr(
         worker,
@@ -52,10 +74,40 @@ async def test_worker_persists_verified_results_and_prints_summary(tmp_path, mon
         runner_seccomp=tmp_path / "runner-seccomp",
         runner_apparmor=tmp_path / "runner-apparmor",
         runner_apparmor_name="test-runner",
+        credentials_file=None,
     )
+    if with_credentials:
+        credential_path = tmp_path / "credentials.json"
+        credential_path.write_text(
+            json.dumps(
+                {
+                    "allow_test_credentials": True,
+                    "api_bearer": {
+                        next(
+                            case.test_id for case in plan.tests if case.kind == "api"
+                        ): "cli-test-credential"
+                    },
+                }
+            )
+        )
+        args.credentials_file = credential_path
     assert await worker.run(args) == 0
     output = json.loads(capsys.readouterr().out)
     assert output["status"] == "succeeded" and output["artifacts"]
+    assert output["restricted_evidence"] is with_credentials
+    assert "cli-test-credential" not in json.dumps(output)
+    if with_credentials:
+        args.credentials_file.write_text(
+            json.dumps(
+                {
+                    "allow_test_credentials": True,
+                    "values": {"cli-test-credential": "invalid-map-key"},
+                }
+            )
+        )
+        with pytest.raises(ValueError, match="Invalid or unavailable") as error:
+            await worker.run(args)
+        assert "cli-test-credential" not in str(error.value)
     policy.write_text('{"bad":"policy"}')
     with pytest.raises(ValueError, match="exactly"):
         await worker.run(args)

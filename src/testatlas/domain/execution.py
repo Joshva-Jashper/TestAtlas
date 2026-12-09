@@ -77,6 +77,7 @@ class ExecutionAttempt(BaseModel):
     )
     events: tuple[ExecutionEvent, ...] = Field(min_length=1, max_length=32)
     reason_code: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    restricted_evidence: bool = False
     cleanup_confirmed: bool = False
     source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     outcomes: tuple[TestOutcome, ...] = Field(default=(), max_length=MAX_EXECUTION_TESTS)

@@ -294,10 +294,25 @@ async def test_cancel_and_worker_exclusion(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_network(profiles):
+@pytest.mark.parametrize("with_credentials", [False, True])
+async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_network(
+    profiles, with_credentials
+):
     from test_preflight_backend import FakeDocker
 
     plan = mixed_plan()
+    from test_test_credentials import PASSWORD, restricted_archive
+
+    from testatlas.domain.test_credentials import TestCredentials
+
+    credentials = (
+        TestCredentials(
+            allow_test_credentials=True,
+            api_bearer={next(case.test_id for case in plan.tests if case.kind == "api"): PASSWORD},
+        )
+        if with_credentials
+        else None
+    )
 
     class CLI(FakeDocker):
         async def call(self, *args, **kw):
@@ -305,7 +320,12 @@ async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_networ
 
             if args[0] == "exec" and "tar" in args and "-c" in args:
                 self.calls.append((args, kw))
-                return CommandResult(0, evidence_tar(plan, attempt_id=request.run_id))
+                data = (
+                    restricted_archive(plan, attempt_id=request.run_id)
+                    if with_credentials
+                    else evidence_tar(plan, attempt_id=request.run_id)
+                )
+                return CommandResult(0, data)
             return await super().call(*args, **kw)
 
     cli = CLI()
@@ -327,7 +347,11 @@ async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_networ
         pass
 
     result = await backend.execute(
-        request, normalize_archive(archive_for(request), request), plan, phase
+        request,
+        normalize_archive(archive_for(request), request),
+        plan,
+        phase,
+        credentials=credentials,
     )
     assert all(test.status == "passed" for test in result.outcomes)
     runner_create = next(
@@ -338,6 +362,16 @@ async def test_docker_execution_uses_separate_filesystem_pid_and_only_app_networ
     assert not any(
         arg in runner_create for arg in ["--pid=host", "--ipc=host", "--privileged", "--volume"]
     )
+    if with_credentials:
+        assert PASSWORD not in repr([args for args, _ in cli.calls])
+        private_writes = [
+            (args, kw) for args, kw in cli.calls if PASSWORD.encode() in kw.get("input_bytes", b"")
+        ]
+        assert len(private_writes) == 1
+        args, kw = private_writes[0]
+        assert "-i" in args and f"testatlas-tests-{request.run_id.hex}" in args
+        assert "0o600" in args[-1] and "O_EXCL" in args[-1]
+        assert json.loads(kw["input_bytes"])["api_bearer"]
     removed = [args[-1] for args, _ in cli.calls if args[0] == "rm"]
     assert removed == [
         f"testatlas-tests-{request.run_id.hex}",
