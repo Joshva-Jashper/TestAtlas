@@ -67,6 +67,8 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 ## Current progress
 
+- [x] Bounded queue-worker heartbeats and authenticated read-only dispatch diagnostics; dashboard distinguishes unavailable consumers, stale/untracked owners, clock uncertainty and cleanup holds without altering leases/results.
+
 - [x] Durable credential-free SQLite execution queue, atomic claims, separate polling worker, dashboard status/cancellation and pending-work restart recovery. In-flight crashes keep cleanup holds; distributed dispatch and automatic reconciliation remain outstanding.
 
 The milestone guide is the current acceptance summary; older entries below record historical slices.

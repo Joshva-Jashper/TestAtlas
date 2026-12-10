@@ -70,8 +70,11 @@ A hard worker crash leaves the attempt and worker lease in place. Restarting **d
 attempt or release its lock based on elapsed time. Pending jobs wait until an operator reconciles the
 existing containers, execution state and cleanup lease. The sandbox watchdog bounds container lifetime,
 but elapsed time alone is not proof of cleanup. The job remains `running` if its owner died; it must
-not be interpreted as proof of a live worker. Automatic orphan reconciliation, worker heartbeats and
-an operator recovery interface remain future work. Never delete a lease merely to unblock the queue.
+not be interpreted as proof of a live worker. Automatic orphan reconciliation and an operator
+recovery interface remain future work.
+[Worker contact diagnostics](queue-worker-health.md) now distinguish recent, stale, stopped and unknown
+queue-consumer contact, without changing execution or cleanup state. Never delete a lease merely to
+unblock the queue.
 
 The queue deliberately has no automatic retries: UI/API workflows may mutate state, and a crash does
 not establish whether an operation already happened. A changed or corrupt queued plan stops the
@@ -84,6 +87,6 @@ plan binding, capacity, FIFO selection, cancellation, cleanup holds, graceful wo
 API access and dashboard controls. Real Docker fixtures queue Express UI/API suites with and without
 Redis, persist evidence, and verify teardown and fresh Redis state on a second request.
 
-Remaining: distributed PostgreSQL-backed dispatch, worker heartbeats, automatic orphan reconciliation,
+Remaining: distributed PostgreSQL-backed dispatch, automatic orphan reconciliation,
 reviewed recovery, tenant quotas, retained-job pruning, fair scheduling and retry policies. Credential
 vaults are required before queued secret-bearing tests can be supported.

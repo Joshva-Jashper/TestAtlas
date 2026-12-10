@@ -9,6 +9,8 @@ from testatlas.domain.execution import MAX_EXECUTION_TESTS
 from testatlas.domain.execution_job import ExecutionJob
 from testatlas.domain.test_credentials import required_secrets
 from testatlas.services.preflight import PreflightBusy
+from testatlas.services.queue_health import QueueHealthStore
+from testatlas.services.worker_tasks import durable_write
 
 
 class QueueFull(ValueError):
@@ -174,9 +176,26 @@ class ExecutionQueueWorker:
     def __init__(self, service):
         self.service = service
         self.jobs = ExecutionJobStore(service.store)
+        self.health = QueueHealthStore(service.store)
+        self.worker_id = uuid4()
         self.active = None
 
+    async def heartbeat(self, *, stopped=False):
+        attempt_id = None
+        if self.active:
+            run_id, job_id = self.active
+            job = await asyncio.to_thread(self.jobs.get, run_id, job_id)
+            attempt_id = job.attempt_id
+        await durable_write(self.health.record, self.worker_id, attempt_id, stopped)
+
     async def tick(self):
+        await self.heartbeat()
+        try:
+            await self._tick()
+        finally:
+            await self.heartbeat()
+
+    async def _tick(self):
         if self.active:
             run_id, job_id = self.active
             job = await asyncio.to_thread(self.jobs.get, run_id, job_id)
@@ -206,4 +225,7 @@ class ExecutionQueueWorker:
                 except TimeoutError:
                     pass
         finally:
-            await self.service.close()
+            try:
+                await self.service.close()
+            finally:
+                await self.heartbeat(stopped=True)

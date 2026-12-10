@@ -16,6 +16,7 @@ from testatlas.domain.execution import ExecutionAttempt
 from testatlas.domain.execution_job import ExecutionJob, QueueExecutionRequest
 from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.preflight import PreflightAttempt
+from testatlas.domain.queue_health import QueueHealth
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.test_credentials import TestCredentials, required_secrets
@@ -27,6 +28,7 @@ from testatlas.services.github_metadata import (
     RepositoryUnavailable,
 )
 from testatlas.services.preflight import PreflightBusy
+from testatlas.services.queue_health import QueueHealthStore
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
@@ -318,12 +320,19 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         controls += '<button data-execution-action="start">Start isolated execution</button>'
     controls += '<p role="status" aria-live="polite"></p></section>'
     jobs = await asyncio.to_thread(ExecutionJobStore(_store(request)).list_recent, run_id)
+    queue_health = await asyncio.to_thread(QueueHealthStore(_store(request)).snapshot)
     controls += (
         f'<section class="panel" data-queue-run="{run_id}" '
         f'data-pending="{str(any(job.status in {"queued", "running"} for job in jobs)).lower()}">'
         "<h2>Background execution queue</h2><p>Pending requests survive restarts. "
         "A dedicated queue worker must be running. An interrupted execution keeps its cleanup "
         "lock and is not automatically retried.</p>"
+        f"<p>Queue dispatch: <strong>{queue_health.dispatch_state}</strong>. "
+        f"{escape(queue_health.explanation)}</p>"
+        f"<p>Consumers reporting recently: {queue_health.consumers_reporting}. "
+        f"Worker slot: {queue_health.worker_slot}. Owner contact: {queue_health.owner_contact}.</p>"
+        f"<p>Observed at: {queue_health.observed_at.isoformat()}. "
+        f"Clock warning: {str(queue_health.clock_warning).lower()}.</p>"
     )
     if not required_secrets(plan) and not any(case.requires_bearer for case in plan.tests):
         controls += (
@@ -471,6 +480,11 @@ async def latest_execution(run_id: UUID, request: Request) -> ExecutionAttempt:
     if attempt is None:
         raise HTTPException(404, "No execution has been requested.")
     return attempt
+
+
+@router.get("/api/v1/runs/queue/status", response_model=QueueHealth)
+async def queue_status(request: Request):
+    return await asyncio.to_thread(QueueHealthStore(_store(request)).snapshot)
 
 
 @router.post("/api/v1/runs/{run_id}/jobs", response_model=ExecutionJob, status_code=202)
