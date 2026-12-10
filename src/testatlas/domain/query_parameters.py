@@ -33,7 +33,7 @@ def validate_query(values):
     return values
 
 
-def query_parameters(path_parameters, operation_parameters):
+def query_parameters(path_parameters, operation_parameters, *, include_path=False):
     merged = {}
     for layer in (path_parameters, operation_parameters):
         if not isinstance(layer, list) or len(layer) > 12:
@@ -51,10 +51,37 @@ def query_parameters(path_parameters, operation_parameters):
             seen.add(key)
             merged[key] = item
     values = {}
+    paths = {}
     for (location, name), item in merged.items():
         required = item.get("required", False)
         if type(required) is not bool:
             raise ValueError("Required must be a boolean.")
+        if location == "path" and include_path:
+            allowed = {
+                "name",
+                "in",
+                "required",
+                "schema",
+                "style",
+                "explode",
+                "description",
+                "deprecated",
+                "example",
+                "examples",
+            }
+            if (
+                item.keys() - allowed
+                or required is not True
+                or item.get("style", "simple") != "simple"
+                or item.get("explode", False) is not False
+                or item.get("deprecated", False) is not False
+            ):
+                raise ValueError("Unsupported path serialization.")
+            schema = item.get("schema")
+            if not isinstance(schema, dict) or schema.get("type") not in {"string", "integer"}:
+                raise ValueError("Path inputs require string or integer identifiers.")
+            paths[name] = synthetic_scalar(schema)
+            continue
         if location != "query":
             if required or location == "path":
                 raise ValueError("Required non-query parameters are unsupported.")
@@ -83,7 +110,8 @@ def query_parameters(path_parameters, operation_parameters):
         ):
             raise ValueError("Unsupported query serialization.")
         values[name] = synthetic_scalar(item.get("schema"))
-    return validate_query(values)
+    query = validate_query(values)
+    return (query, validate_path(paths)) if include_path else query
 
 
 def synthetic_scalar(schema):
@@ -163,4 +191,46 @@ def synthetic_scalar(schema):
 def query_expectation(method, route, code, values):
     return f"A successful {method} {route} response uses HTTP {code}." + (
         " Uses reviewed synthetic query inputs." if values else ""
+    )
+
+
+def validate_path(values):
+    validate_query(values)
+    for value in values.values():
+        if type(value) not in (str, int) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(value)):
+            raise ValueError("Path inputs require safe identifier segments.")
+    return values
+
+
+def request_parameters(route, path_parameters, operation_parameters):
+    query, paths = query_parameters(path_parameters, operation_parameters, include_path=True)
+    return query, paths, concrete_path(route, paths)
+
+
+def concrete_path(route, paths):
+    # Placeholders must occupy whole segments and have exactly one declared value.
+    names = re.findall(r"\{([A-Za-z][A-Za-z0-9_.-]{0,63})\}", route)
+    concrete = route
+    for name in names:
+        if name not in paths:
+            raise ValueError("Missing path parameter declaration.")
+        concrete = concrete.replace("{" + name + "}", str(paths[name]))
+    if set(names) != set(paths) or any(
+        "{" in segment and not re.fullmatch(r"\{[A-Za-z][A-Za-z0-9_.-]{0,63}\}", segment)
+        for segment in route.split("/")
+    ):
+        raise ValueError("Path declarations must match whole route segments.")
+    if (
+        len(concrete) > 500
+        or not re.fullmatch(r"/[A-Za-z0-9_./~-]*", concrete)
+        or concrete.startswith("//")
+        or any(p in {".", ".."} for p in concrete.split("/"))
+    ):
+        raise ValueError("Unsupported concrete request path.")
+    return concrete
+
+
+def request_expectation(method, route, code, query, paths):
+    return query_expectation(method, route, code, query) + (
+        " Uses reviewed synthetic path inputs." if paths else ""
     )

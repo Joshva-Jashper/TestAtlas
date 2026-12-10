@@ -111,3 +111,7 @@ A run reports what TestAtlas discovered and tested, plus items blocked or left u
 Interrupted newly bound attempts can use [offline operator reconciliation](docs/operator-reconciliation.md) after workers are stopped and cleanup is verified.
 
 Reviewed GET contracts now support [bounded typed query parameters](docs/query-contracts.md), including required search/pagination inputs with schema evidence and safe Playwright encoding.
+
+Reviewed GET contracts also support bounded synthetic path identifiers, with the
+source template and selected values retained for review and comparison. See
+[reviewed path inputs](docs/path-contracts.md) for the supported schema profile.

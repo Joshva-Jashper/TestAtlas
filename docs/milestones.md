@@ -115,3 +115,10 @@ Docker/browser fixture workflow. See the execution guide for validation scope an
 The [responsive frontend workspace](frontend-workspace.md) now connects the existing public-repository intake, saved plans, full module inventory, UI/API graphs, source/AI review, setup and execution controls, private evidence, history/comparisons and worker/queue/recovery diagnostics. Browser users can create a plan without using the API reference. Accounts, private repository authorization, saved key vaults and unsupported runtime profiles remain future backend work.
 
 Reviewed OpenAPI GET contracts now compile [bounded scalar query inputs](query-contracts.md) from pinned schemas, with explicit synthetic-input review, inherited overrides and the same portable/isolated runner. General query serialization, path inputs and broader mutation inference remain outstanding.
+
+## Reviewed GET path identifiers
+
+Compile whole-segment OpenAPI string/integer path parameters into concrete API
+requests while retaining their source template and reviewed synthetic values.
+Unsupported URL forms block proposals; changed identifiers are definition changes
+and failures flag potentially missing synthetic resources. See [path-contracts.md](path-contracts.md).

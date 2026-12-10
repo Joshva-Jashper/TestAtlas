@@ -8,7 +8,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from testatlas.domain.api_workflow import ApiWorkflowDocument, api_workflow_expectation
-from testatlas.domain.query_parameters import query_expectation, query_parameters
+from testatlas.domain.query_parameters import request_expectation, request_parameters
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import (
     AnalysisModule,
@@ -287,12 +287,15 @@ def analyze_sources(
                         path_parameters = path_item.get("parameters", [])
                         op_parameters = operation.get("parameters", [])
                         try:
-                            query = query_parameters(path_parameters, op_parameters)
-                            if _SECRET.search(json.dumps(query)):
+                            query, path_values, _ = request_parameters(
+                                route, path_parameters, op_parameters
+                            )
+                            if _SECRET.search(json.dumps([query, path_values])):
                                 raise ValueError("Credential-like query value.")
                             supported_parameters = True
                         except ValueError:
                             query = {}
+                            path_values = {}
                             supported_parameters = False
                             warnings.append(
                                 f"{path}: {method.upper()} {route} has unsupported parameters."
@@ -318,11 +321,11 @@ def analyze_sources(
                             ensure_ascii=True,
                         )
                         ref = add_evidence(path, content, "contract", locator, fragment)
-                        expected = query_expectation(method.upper(), route, code, query)
+                        expected = request_expectation(
+                            method.upper(), route, code, query, path_values
+                        )
                         eligible = (
                             method == "get"
-                            and "{" not in route
-                            and "}" not in route
                             and isinstance(security, list)
                             and (not security or bearer)
                             and supported_parameters
@@ -340,6 +343,7 @@ def analyze_sources(
                                 automatic_proposal=eligible,
                                 requires_bearer=bearer,
                                 query_params=query,
+                                path_params=path_values,
                             )
                         )
             except (json.JSONDecodeError, RecursionError, TypeError, ValueError) as exc:

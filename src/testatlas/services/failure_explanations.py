@@ -14,6 +14,14 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "synthetic_path_inputs": (
+        "Synthetic path inputs",
+        "Schema-valid identifiers may not exist in the target application.",
+        (
+            "Review saved path values and target data before treating this "
+            "as an application defect.",
+        ),
+    ),
     "synthetic_query_inputs": (
         "Synthetic query inputs",
         "Schema-valid synthetic values may not identify valid application data or state.",
@@ -393,6 +401,9 @@ def build_failure_report(plan, attempt):
                         "without a more specific structured mismatch."
                     )
                     keys.append("runner_or_evidence")
+                if case.path_params:
+                    keys.append("synthetic_path_inputs")
+                    text += " Path inputs are synthetic; the selected resource may not exist."
                 if case.query_params:
                     keys.append("synthetic_query_inputs")
                     text += " Query inputs are synthetic; their business validity needs review."

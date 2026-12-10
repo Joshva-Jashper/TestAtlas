@@ -33,6 +33,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
     paths = (
         "/good",
         "/query",
+        "/items/{id}",
         "/big-integer",
         "/missing",
         "/type",
@@ -49,6 +50,15 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
                 path: {
                     "get": {
                         "parameters": [
+                            {
+                                "name": "id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "string", "enum": ["item_2"]},
+                            }
+                        ]
+                        if path == "/items/{id}"
+                        else [
                             {
                                 "name": "limit",
                                 "in": "query",
@@ -105,6 +115,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         "/large": b" " * 65537,
         "/nan": b'{"id":NaN}',
     }
+    responses["/items/item_2"] = b'{"id":1}'
     responses["/query"] = b'{"id":1}'
     calls = []
 
@@ -144,10 +155,10 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             timeout=60,
         )
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "7 failed, 3 passed" in result.stdout
+        assert "7 failed, 4 passed" in result.stdout
         assert "sensitive-value-never-log" not in result.stdout + result.stderr
         assert {(method, urlsplit(path).path) for method, path in calls} == {
-            ("GET", path) for path in paths
+            ("GET", path.replace("{id}", "item_2")) for path in paths
         }
         errors = {
             "/missing": "$/id:missing",
@@ -161,7 +172,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             observed = json.loads(
                 (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
             )
-            if case.path in {"/good", "/big-integer", "/query"}:
+            if case.path in {"/good", "/big-integer", "/query", "/items/item_2"}:
                 assert observed["actual_http_status"] == 201 and observed["json_shape_matches"]
                 assert observed["error_code"] is None
             else:

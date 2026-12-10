@@ -116,8 +116,14 @@ def test_unsupported_shapes_never_silently_drop_constraints(schema):
 
 @pytest.mark.parametrize("route", ["/../admin", "/a/./b", "/%2fadmin", "/users;delete"])
 def test_executable_routes_reject_ambiguous_url_forms(route):
-    with pytest.raises(CompilationBlocked):
-        compiled(route=route)
+    original = plan()
+    analysis = analyze_sources(
+        original,
+        ("openapi.json",),
+        0,
+        {"openapi.json": contract({route: {"get": {"responses": {"200": {}}}}})},
+    )
+    assert not contract_proposals(analysis).proposals
 
 
 @pytest.mark.parametrize(

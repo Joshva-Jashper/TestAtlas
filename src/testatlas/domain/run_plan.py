@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from testatlas.domain.api_workflow import ApiWorkflow
 from testatlas.domain.modules import RepositoryModuleMap
-from testatlas.domain.query_parameters import validate_query
+from testatlas.domain.query_parameters import concrete_path, validate_path, validate_query
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.setup import RepositorySetupPlan
 from testatlas.domain.ui_flow import UiFlow
@@ -50,6 +50,11 @@ class SmokeTest(BaseModel):
         default_factory=dict, exclude_if=lambda value: not value
     )
     _query = field_validator("query_params", mode="before")(validate_query)
+    path_params: dict[str, str | int] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    _path = field_validator("path_params", mode="before")(validate_path)
+    path_template: str | None = Field(default=None, max_length=500, exclude_if=lambda v: v is None)
     response_shape: ResponseShape | None = None
     api_workflow: ApiWorkflow | None = Field(default=None, exclude_if=lambda value: value is None)
     ui_flow: UiFlow | None = None
@@ -59,8 +64,15 @@ class SmokeTest(BaseModel):
 
     @model_validator(mode="after")
     def query_scope(self):
-        if self.query_params and (self.kind != "api" or self.api_workflow is not None):
+        if (self.query_params or self.path_params) and (
+            self.kind != "api" or self.api_workflow is not None
+        ):
             raise ValueError("Query parameters require a standalone API GET check.")
+        if self.path_params:
+            if concrete_path(self.path_template or "", self.path_params) != self.path:
+                raise ValueError("Path inputs must match the template and concrete request path.")
+        elif self.path_template is not None:
+            raise ValueError("Path templates require reviewed path inputs.")
         return self
 
 
@@ -158,6 +170,7 @@ class SavedRunPlan(BaseModel):
             or any(
                 test.provenance is not None
                 or test.query_params
+                or test.path_params
                 or test.expectation_basis != "assumption"
                 or test.response_shape is not None
                 or test.ui_flow is not None

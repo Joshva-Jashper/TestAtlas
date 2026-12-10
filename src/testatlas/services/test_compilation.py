@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testatlas.domain.api_workflow import ApiWorkflow, api_workflow_expectation
 from testatlas.domain.modules import DiscoveredModule
-from testatlas.domain.query_parameters import query_expectation, query_parameters
+from testatlas.domain.query_parameters import request_expectation, request_parameters
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.run_plan import (
     CompilationOrigin,
@@ -85,13 +85,8 @@ def compile_case(analysis, proposal):
         raise CompilationBlocked(
             "Only documented GET contracts without unresolved prerequisites compile."
         )
-    if (
-        fact.method != "GET"
-        or not re.fullmatch(r"/[A-Za-z0-9_./~-]*", fact.route)
-        or any(part in {".", ".."} for part in fact.route.split("/"))
-        or fact.route.startswith("//")
-    ):
-        raise CompilationBlocked("This route needs explicit data or unsupported URL handling.")
+    if fact.method != "GET":
+        raise CompilationBlocked("Only GET contracts compile.")
     item = evidence[fact.evidence_id]
     if item.kind != "contract" or item.redacted:
         raise CompilationBlocked("Contract evidence is redacted or unavailable for compilation.")
@@ -104,14 +99,19 @@ def compile_case(analysis, proposal):
             "operation",
         }:
             raise CompilationBlocked("Query evidence is malformed.")
-        query = query_parameters(parameter_evidence["path"], parameter_evidence["operation"])
+        query, path_values, concrete = request_parameters(
+            fact.route, parameter_evidence["path"], parameter_evidence["operation"]
+        )
+        if json.dumps(path_values, sort_keys=True) != json.dumps(fact.path_params, sort_keys=True):
+            raise CompilationBlocked("Path values do not match their pinned contract fact.")
         if json.dumps(query, sort_keys=True) != json.dumps(fact.query_params, sort_keys=True):
             raise CompilationBlocked("Query values do not match their pinned contract fact.")
         if (
             fragment["method"] != fact.method
             or fragment["path"] != fact.route
             or not re.fullmatch(r"2\d\d", code)
-            or fact.expected_behavior != query_expectation("GET", fact.route, code, query)
+            or fact.expected_behavior
+            != request_expectation("GET", fact.route, code, query, path_values)
         ):
             raise ValueError("Contract mismatch")
         if fragment.get("auth") != (
@@ -153,13 +153,15 @@ def compile_case(analysis, proposal):
         module_id=fact.module_id,
         module_name=item.source_path,
         kind="api",
-        path=fact.route,
+        path=concrete,
         title=f"API GET {fact.route} contract check",
         expectation=expectation,
         expectation_basis="documented",
         expected_http_status=int(code),
         response_shape=shape,
         query_params=query,
+        path_params=path_values,
+        path_template=fact.route if path_values else None,
         requires_bearer=fact.requires_bearer,
         provenance=ContractProvenance(
             case_id=proposal.case_id,
