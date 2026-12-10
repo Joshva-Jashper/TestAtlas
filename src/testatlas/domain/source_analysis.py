@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testatlas.domain.api_workflow import ApiWorkflow
-from testatlas.domain.query_parameters import validate_query
+from testatlas.domain.query_parameters import validate_path, validate_query
 from testatlas.domain.testcases import CandidateTestCase
 from testatlas.domain.ui_flow import UiFlow
 
@@ -38,6 +38,10 @@ class SourceFact(BaseModel):
         default_factory=dict, exclude_if=lambda value: not value
     )
     _query = field_validator("query_params", mode="before")(validate_query)
+    path_params: dict[str, str | int] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    _path = field_validator("path_params", mode="before")(validate_path)
     api_workflow: ApiWorkflow | None = None
     ui_flow: UiFlow | None = None
 

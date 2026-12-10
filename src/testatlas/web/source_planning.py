@@ -269,6 +269,12 @@ def render_source_panel(plan, analysis, proposals, providers):
                     f"{escape(test['title'])} — HTTP {test['expected_http_status']} "
                     f"({test['expectation_basis']})</label></p>"
                 )
+                if test.get("path_params"):
+                    html += (
+                        "<p>Synthetic path inputs: review whether the resource exists.</p>"
+                        "<pre>" + escape(json.dumps(test["path_params"], indent=2)) + "</pre>"
+                        "<p>Request path: " + escape(test["path"]) + "</p>"
+                    )
                 if test.get("query_params"):
                     html += (
                         "<p>Synthetic query inputs: review their business validity "

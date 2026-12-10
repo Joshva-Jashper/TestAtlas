@@ -42,7 +42,8 @@ not proof that generated input values are meaningful to the application.
   URL encoding, including reserved characters inside values. Redirects remain disabled.
 
 String formats/patterns, exclusive bounds, arrays/objects, references, alternate serialization,
-request bodies and dynamic path parameters remain unsupported. Required headers/cookies are also
+request bodies remain unsupported. Bounded identifier path parameters are described in
+[path-contracts.md](path-contracts.md). Required headers/cookies are also
 unsupported; existing declared HTTP bearer authentication still uses execution-only headers.
 Credential-like parameter names are rejected, and recognized credential values in enum choices
 are not copied into source facts or model context. This is not a general secret detector.

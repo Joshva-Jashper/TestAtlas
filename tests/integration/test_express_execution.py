@@ -78,7 +78,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
         "testatlas.setup.json": declaration,
         "server.cjs": """const express=require('express');const app=express();
           app.get('/health',(q,r)=>r.json({ready:true}));
-          app.get('/api/items',(q,r)=>r.json({id:1}));
+          app.get('/api/items/:id',(q,r)=>r.json({id:1}));
           app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
           app.listen(Number(process.env.PORT),'127.0.0.1');""",
     }
@@ -89,7 +89,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
             ['-u',process.env.REDIS_URL,'--raw',...args],{encoding:'utf8'}).trim()}
           if(command('GET','fixture_counter')!=='')process.exit(9);
           app.get('/health',(q,r)=>r.status(command('PING')==='PONG'?200:503).end());
-          app.get('/api/items',(q,r)=>{
+          app.get('/api/items/:id',(q,r)=>{
             const count=Number(command('INCR','fixture_counter'));
             r.status(count===1?200:409).json({id:count});
           });
@@ -98,7 +98,8 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
     files["server.cjs"] = files["server.cjs"].replace(
         "const app=express();",
         "const app=express();app.use((q,r,n)=>{"
-        "if(q.path==='/api/items'&&q.query.limit!=='2')return r.sendStatus(400);n()});",
+        "if(q.path.startsWith('/api/items')&&(q.path!=='/api/items/2'||"
+        "q.query.limit!=='2'))return r.sendStatus(400);n()});",
     )
     plan = infer_repository_setup(
         SetupSnapshot(
@@ -151,15 +152,21 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
             {
                 "openapi": "3.1.0",
                 "paths": {
-                    "/api/items": {
+                    "/api/items/{id}": {
                         "get": {
                             "parameters": [
+                                {
+                                    "name": "id",
+                                    "in": "path",
+                                    "required": True,
+                                    "schema": {"type": "integer", "enum": [2]},
+                                },
                                 {
                                     "name": "limit",
                                     "in": "query",
                                     "required": True,
                                     "schema": {"type": "integer", "minimum": 2, "maximum": 2},
-                                }
+                                },
                             ],
                             "responses": {"200": {"description": "OK"}},
                         }

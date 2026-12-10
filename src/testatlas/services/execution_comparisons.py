@@ -25,6 +25,8 @@ _DEFINITION_FIELDS = {
     "requires_bearer",
     "response_shape",
     "query_params",
+    "path_params",
+    "path_template",
     "ui_flow",
     "api_workflow",
     "discover_dom",
@@ -89,7 +91,7 @@ def compare_executions(baseline_plan, baseline, current_plan, current):
                 for item in attempt.artifacts
                 if item.relative_path.startswith(case.test_id + "/")
             )
-            rows[(case.kind, case.module_id, case.path)].append(
+            rows[(case.kind, case.module_id, case.path_template or case.path)].append(
                 ComparedTest(
                     test_id=case.test_id,
                     title=case.title,

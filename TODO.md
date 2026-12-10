@@ -121,3 +121,6 @@ The milestone guide is the current acceptance summary; older entries below recor
 - [x] Provider configuration slice: server-wide OpenAI settings and startup wiring use `SecretStr`, validate all-or-none configuration, and close the SDK client on shutdown. Deterministic tests cover settings, masking, model construction, and app lifespan. Full verification: 117 tests pass, total coverage is 96.92% against the 95% gate, and Ruff format/lint pass. A Uvicorn health-only smoke check with a dummy key returned 200; no provider call occurred and the key did not appear in startup logs. Per-user provider selection and credential storage remain future work.
 - [ ] Remaining foundation: private-repository authorization, durable run persistence, queue/coordinator, and an independently reviewed isolated execution backend.
 - [ ] Fixture preflight: deferred until an isolated runner is available; no repository-defined scripts have been run in the API process or this sandbox.
+
+- [x] Reviewed OpenAPI GET path identifiers: bounded synthetic values, pinned evidence,
+  concrete Playwright requests, comparison and failure interpretation.
