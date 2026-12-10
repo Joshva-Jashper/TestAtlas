@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from pathlib import PurePosixPath
 from typing import Literal, Protocol
@@ -8,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from testatlas.domain.setup import RepositorySetupPlan
+from testatlas.domain.setup import RedisDependency, RepositorySetupPlan
 from testatlas.domain.ui_flow import concrete_path
 
 _SHA256_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -149,6 +150,9 @@ class SandboxRunRequest(BaseModel):
     port: int = Field(ge=1, le=65535)
     health_check_path: str = Field(min_length=1, max_length=400)
     _health = field_validator("health_check_path")(concrete_path)
+    services: tuple[RedisDependency, ...] = Field(
+        default=(), max_length=1, exclude_if=lambda value: not value
+    )
     steps: tuple[SandboxStep, ...] = Field(min_length=2, max_length=3)
     limits: SandboxLimits
     security: SandboxSecurityPolicy
@@ -157,6 +161,8 @@ class SandboxRunRequest(BaseModel):
     def validate_run_plan(self) -> SandboxRunRequest:
         if self.profile == "node-npm-vite" and self.health_check_path != "/":
             raise ValueError("Vite readiness remains scoped to its root path.")
+        if self.services and (self.profile != "node-npm-express" or self.port == 6379):
+            raise ValueError("Redis requires the Express profile and a distinct application port.")
         names = tuple(step.name for step in self.steps)
         if names not in (("install", "start"), ("install", "build", "start")):
             raise ValueError("Steps must be install, optional build, then start.")
@@ -201,6 +207,18 @@ def build_sandbox_run_request(
     if setup_plan.build_command not in (None, "npm run build"):
         raise ValueError("The setup plan contains an unsupported build command.")
 
+    if setup_plan.services:
+        declaration = json.dumps(
+            [item.model_dump(mode="json") for item in setup_plan.services], sort_keys=True
+        )
+        if setup_plan.profile != "node-npm-express" or not any(
+            item.field == "services"
+            and item.value == declaration
+            and item.confidence == "high"
+            and item.source_path == "testatlas.setup.json#services"
+            for item in setup_plan.evidence
+        ):
+            raise ValueError("Dependency services require matching pinned declaration evidence.")
     install_file = next(
         (
             item.source_path
@@ -311,6 +329,7 @@ def build_sandbox_run_request(
         profile=setup_plan.profile,
         port=setup_plan.port,
         health_check_path=setup_plan.health_check_path,
+        services=setup_plan.services,
         steps=tuple(steps),
         limits=limits,
         security=security,

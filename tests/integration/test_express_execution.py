@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import tarfile
 from hashlib import sha256
 from pathlib import Path
@@ -31,7 +32,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-async def express_fixture(tmp_path, *, health="/health"):
+async def express_fixture(tmp_path, *, health="/health", redis=False, redis_version=None):
     setup, original, _ = await fixture(tmp_path)
     image = os.environ["TESTATLAS_EXPRESS_FIXTURE_IMAGE"]
     result = await setup.cli.call(
@@ -48,8 +49,23 @@ async def express_fixture(tmp_path, *, health="/health"):
     )
     assert result.code == 0
     approved = json.loads(result.stdout)
+    services = []
+    if redis:
+        version = await setup.cli.call(
+            "run", "--rm", "--network=none", "--read-only", image, "redis-server", "--version"
+        )
+        assert version.code == 0
+        parsed = re.search(rb"v=(\d+\.\d+\.\d+)", version.stdout)
+        assert parsed is not None
+        services = [{"type": "redis", "version": redis_version or parsed.group(1).decode()}]
     declaration = json.dumps(
-        {"version": 1, "profile": "node-npm-express", "port": 3000, "health_check_path": health}
+        {
+            "version": 1,
+            "profile": "node-npm-express",
+            "port": 3000,
+            "health_check_path": health,
+            **({"services": services} if services else {}),
+        }
     )
     files = {
         "package.json": approved["manifest"],
@@ -62,6 +78,19 @@ async def express_fixture(tmp_path, *, health="/health"):
           app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
           app.listen(Number(process.env.PORT),'127.0.0.1');""",
     }
+    if redis:
+        files["server.cjs"] = """const express=require('express');const app=express();
+          const cp=require('node:child_process');
+          function command(...args){return cp.execFileSync('redis-cli',
+            ['-u',process.env.REDIS_URL,'--raw',...args],{encoding:'utf8'}).trim()}
+          if(command('GET','fixture_counter')!=='')process.exit(9);
+          app.get('/health',(q,r)=>r.status(command('PING')==='PONG'?200:503).end());
+          app.get('/api/items',(q,r)=>{
+            const count=Number(command('INCR','fixture_counter'));
+            r.status(count===1?200:409).json({id:count});
+          });
+          app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
+          app.listen(Number(process.env.PORT),'127.0.0.1');"""
     plan = infer_repository_setup(
         SetupSnapshot(
             commit_sha=original.commit_sha,
@@ -95,8 +124,9 @@ async def express_fixture(tmp_path, *, health="/health"):
 
 
 @pytest.mark.asyncio
-async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(tmp_path):
-    setup, request, source, setup_plan = await express_fixture(tmp_path)
+@pytest.mark.parametrize("with_redis", [False, True])
+async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(tmp_path, with_redis):
+    setup, request, source, setup_plan = await express_fixture(tmp_path, redis=with_redis)
     original = build_run_plan(
         uuid4(),
         discover_repository_modules(
@@ -167,15 +197,20 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(tmp_
     async def phase(name):
         phases.append(name)
 
-    bundle = await backend.execute(request, source, plan, phase)
-    assert (
-        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
-        == bundle
-    )
-    assert len(bundle.outcomes) == 2 and all(item.status == "passed" for item in bundle.outcomes)
-    assert {case.kind for case in plan.tests} == {"ui", "api"}
-    assert "install" in phases and "build" in phases and "readiness" in phases
-    await assert_removed(setup, request)
+    for _ in range(2 if with_redis else 1):
+        bundle = await backend.execute(request, source, plan, phase)
+        assert (
+            revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+            == bundle
+        )
+        assert len(bundle.outcomes) == 2 and all(
+            item.status == "passed" for item in bundle.outcomes
+        )
+        assert {case.kind for case in plan.tests} == {"ui", "api"}
+        assert "install" in phases and "build" in phases and "readiness" in phases
+        await assert_removed(setup, request)
+    if with_redis:
+        assert "dependencies" in phases and setup_plan.services
 
 
 @pytest.mark.asyncio
@@ -187,4 +222,18 @@ async def test_real_express_wrong_readiness_path_fails_and_cleans_up(tmp_path):
 
     with pytest.raises(SetupFailure, match="readiness_failed"):
         await setup.prepare(request, source, phase)
+    await assert_removed(setup, request)
+
+
+@pytest.mark.asyncio
+async def test_real_redis_version_mismatch_fails_without_installing_or_starting_app(tmp_path):
+    setup, request, source, _ = await express_fixture(tmp_path, redis=True, redis_version="0.0.1")
+    phases = []
+
+    async def phase(name):
+        phases.append(name)
+
+    with pytest.raises(SetupFailure, match="redis_version_mismatch"):
+        await setup.prepare(request, source, phase)
+    assert "dependencies" in phases and "install" not in phases and "starting" not in phases
     await assert_removed(setup, request)

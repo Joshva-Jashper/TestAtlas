@@ -19,9 +19,10 @@ The root application must declare `express` directly in dependencies or devDepen
 lockfile, an exact Node version in `.nvmrc` or `package.json#volta.node`, and a nonempty `start` script.
 An optional nonempty `build` script is supported. Existing package-manager, exact-version conflict,
 readability and Node-engine checks still apply. Mixed recognized Vite/Express roots and non-npm
-lockfiles remain unsupported. Monorepos, databases and dependent services need further profiles.
+lockfiles remain unsupported. Monorepos and other databases or dependent services need further profiles.
 
-The declaration accepts only version/profile/port/readiness path. Version must be integer 1 and port
+The declaration accepts version/profile/port/readiness path and an optional bounded
+[Redis dependency](redis-dependency.md). Version must be integer 1 and port
 an integer from 1 through 65535. Paths are concrete same-origin ASCII paths; remote URLs, authority
 paths, encoded characters, query strings, fragments, dot segments and code are rejected. No command,
 environment, credential or header overrides are accepted. Duplicate properties and declarations over
