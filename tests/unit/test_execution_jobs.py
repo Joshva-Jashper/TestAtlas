@@ -194,7 +194,14 @@ async def test_terminal_failure_is_atomic_and_uncertain_cleanup_stops_next_job(
     result = jobs.get(first.run_id, one.job_id)
     assert result.status == "failed" and result.cleanup_confirmed is clean
     await consumer.tick()
-    assert jobs.get(second.run_id, two.job_id).status == ("running" if clean else "queued")
+    dispatched = jobs.get(second.run_id, two.job_id)
+    if clean:
+        assert dispatched.attempt_id is not None
+        await service.tasks[second.run_id]
+        assert jobs.get(second.run_id, two.job_id).status == "failed"
+        assert jobs.get(second.run_id, two.job_id).cleanup_confirmed
+    else:
+        assert dispatched.status == "queued" and dispatched.attempt_id is None
     await service.close()
 
 
