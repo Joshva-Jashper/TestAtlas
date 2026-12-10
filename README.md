@@ -80,6 +80,8 @@ highlight observed failures/recoveries while separating changed, missing and amb
 [Express/npm setup](docs/express-setup.md) now supports an explicit port/readiness declaration and
 offline dependency installation alongside the existing Vite profile.
 Express tests may also declare one [ephemeral, exact-version Redis dependency](docs/redis-dependency.md)
+
+Saved credential-free runs can use the [durable execution queue](docs/execution-queue.md), with a separate worker and dashboard status/cancellation.
 inside the existing application sandbox, with fresh state per execution.
 Inferred workflows, deeper diagnosis and
 richer behavior remain future work.

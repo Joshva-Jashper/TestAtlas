@@ -21,6 +21,10 @@ from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPol
 from testatlas.sandbox.docker_setup import SetupFailure
 from testatlas.sandbox.evidence import revalidate_bundle
 from testatlas.sandbox.source import SourceSnapshot
+from testatlas.services.execution import ExecutionService
+from testatlas.services.execution_jobs import ExecutionJobStore, ExecutionQueueWorker
+from testatlas.services.preflight import WorkerPolicy
+from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan
 from testatlas.services.source_analysis import analyze_sources, contract_proposals
@@ -125,7 +129,10 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("with_redis", [False, True])
-async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(tmp_path, with_redis):
+@pytest.mark.parametrize("queued", [False, True])
+async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
+    tmp_path, with_redis, queued
+):
     setup, request, source, setup_plan = await express_fixture(tmp_path, redis=with_redis)
     original = build_run_plan(
         uuid4(),
@@ -196,6 +203,46 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(tmp_
 
     async def phase(name):
         phases.append(name)
+
+    if queued:
+
+        class FixtureSource:
+            async def fetch(self, incoming):
+                assert incoming.repository == source.repository
+                assert incoming.commit_sha == source.commit_sha
+                return source
+
+        store = RunPlanStore(tmp_path / "queued.sqlite3")
+        store.save(plan)
+        service = ExecutionService(
+            store,
+            backend=backend,
+            policy=WorkerPolicy(request.security, request.limits),
+            source=FixtureSource(),
+        )
+        consumer = ExecutionQueueWorker(service)
+        jobs = ExecutionJobStore(store)
+        try:
+            for _ in range(2 if with_redis else 1):
+                job = jobs.enqueue(plan)
+                await consumer.tick()
+                await service.tasks[plan.run_id]
+                result = jobs.get(plan.run_id, job.job_id)
+                assert result.status == "succeeded" and result.cleanup_confirmed
+                attempt = store.get_execution(plan.run_id, result.attempt_id)
+                assert len(attempt.outcomes) == 2 and attempt.artifacts
+                assert {case.kind for case in plan.tests} == {"ui", "api"}
+                if with_redis:
+                    assert "dependencies" in {event.phase for event in attempt.events}
+                for artifact in attempt.artifacts:
+                    assert store.read_artifact(attempt.attempt_id, artifact.artifact_id)
+                await assert_removed(
+                    setup, request.model_copy(update={"run_id": attempt.attempt_id})
+                )
+                await consumer.tick()
+        finally:
+            await service.close()
+        return
 
     for _ in range(2 if with_redis else 1):
         bundle = await backend.execute(request, source, plan, phase)

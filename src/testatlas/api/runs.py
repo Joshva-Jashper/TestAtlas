@@ -13,11 +13,13 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from testatlas.api.schemas import RepositoryInspectRequest
 from testatlas.domain.dashboard import DashboardTestCase, ModuleTestSummary, TestStatus
 from testatlas.domain.execution import ExecutionAttempt
+from testatlas.domain.execution_job import ExecutionJob, QueueExecutionRequest
 from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.preflight import PreflightAttempt
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.test_credentials import TestCredentials, required_secrets
+from testatlas.services.execution_jobs import ExecutionJobStore, QueueFull
 from testatlas.services.failure_explanations import build_failure_report, compatible_ranking
 from testatlas.services.github_metadata import (
     GitHubRateLimited,
@@ -315,6 +317,35 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             )
         controls += '<button data-execution-action="start">Start isolated execution</button>'
     controls += '<p role="status" aria-live="polite"></p></section>'
+    jobs = await asyncio.to_thread(ExecutionJobStore(_store(request)).list_recent, run_id)
+    controls += (
+        f'<section class="panel" data-queue-run="{run_id}" '
+        f'data-pending="{str(any(job.status in {"queued", "running"} for job in jobs)).lower()}">'
+        "<h2>Background execution queue</h2><p>Pending requests survive restarts. "
+        "A dedicated queue worker must be running. An interrupted execution keeps its cleanup "
+        "lock and is not automatically retried.</p>"
+    )
+    if not required_secrets(plan) and not any(case.requires_bearer for case in plan.tests):
+        controls += (
+            '<button data-queue-action="enqueue">Queue saved tests without credentials</button>'
+        )
+    else:
+        controls += "<p>This run needs credentials; use immediate execution above.</p>"
+    for job in jobs:
+        controls += (
+            f"<p>Job {job.job_id}: {job.status}. "
+            f"Cancel requested: {str(job.cancel_requested).lower()}. "
+            f"Reason: {escape(job.reason_code or 'none')}."
+        )
+        if job.attempt_id:
+            controls += f" Attempt: {job.attempt_id}."
+        if job.status in {"queued", "running"} and not job.cancel_requested:
+            controls += (
+                f' <button data-queue-action="cancel" data-job-id="{job.job_id}">'
+                "Request cancellation</button>"
+            )
+        controls += "</p>"
+    controls += '<p role="status" aria-live="polite"></p></section>'
     if plan.suite_kind == "discovery":
         controls += (
             f'<p>Browser inspection of <a href="/dashboard/runs/{plan.discovery_origin}">'
@@ -440,6 +471,43 @@ async def latest_execution(run_id: UUID, request: Request) -> ExecutionAttempt:
     if attempt is None:
         raise HTTPException(404, "No execution has been requested.")
     return attempt
+
+
+@router.post("/api/v1/runs/{run_id}/jobs", response_model=ExecutionJob, status_code=202)
+async def enqueue_execution(
+    run_id: UUID, request: Request, body: QueueExecutionRequest | None = None
+) -> ExecutionJob:
+    plan = await _get(request, run_id)
+    try:
+        return await asyncio.to_thread(ExecutionJobStore(_store(request)).enqueue, plan)
+    except QueueFull as exc:
+        raise HTTPException(429, "Execution queue is full; try again after jobs finish.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, "This saved run cannot be queued without credentials.") from exc
+
+
+@router.get("/api/v1/runs/{run_id}/jobs", response_model=list[ExecutionJob])
+async def list_jobs(run_id: UUID, request: Request):
+    await _get(request, run_id)
+    return await asyncio.to_thread(ExecutionJobStore(_store(request)).list_recent, run_id)
+
+
+@router.get("/api/v1/runs/{run_id}/jobs/{job_id}", response_model=ExecutionJob)
+async def get_job(run_id: UUID, job_id: UUID, request: Request):
+    await _get(request, run_id)
+    job = await asyncio.to_thread(ExecutionJobStore(_store(request)).get, run_id, job_id)
+    if job is None:
+        raise HTTPException(404, "Execution job not found.")
+    return job
+
+
+@router.post("/api/v1/runs/{run_id}/jobs/{job_id}/cancel", response_model=ExecutionJob)
+async def cancel_job(run_id: UUID, job_id: UUID, request: Request):
+    await _get(request, run_id)
+    job = await asyncio.to_thread(ExecutionJobStore(_store(request)).request_cancel, run_id, job_id)
+    if job is None:
+        raise HTTPException(404, "Execution job not found.")
+    return job
 
 
 @router.post("/api/v1/runs/{run_id}/executions/cancel")

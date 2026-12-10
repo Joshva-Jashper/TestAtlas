@@ -124,3 +124,68 @@ def test_execution_worker_cli_help_does_not_require_docker():
         timeout=10,
     )
     assert result.returncode == 0 and "--runner-policy" in result.stdout
+
+
+@pytest.mark.asyncio
+async def test_worker_queue_mode_consumes_saved_job_and_rejects_credentials(tmp_path, monkeypatch):
+    from testatlas.services.execution_jobs import ExecutionJobStore, ExecutionQueueWorker
+
+    request = request_for()
+    policy, runner = tmp_path / "policy.json", tmp_path / "runner.json"
+    policy.write_text(
+        json.dumps(
+            {
+                "security": request.security.model_dump(),
+                "limits": request.limits.model_dump(),
+            }
+        )
+    )
+    runner.write_text(
+        json.dumps(
+            {
+                "image_ref": request.security.image_ref,
+                "seccomp_digest": request.security.seccomp_profile_digest,
+                "apparmor_digest": request.security.mandatory_lsm_profile_digest,
+            }
+        )
+    )
+    path = tmp_path / "runs.sqlite3"
+    store = RunPlanStore(path)
+    plan = mixed_plan()
+    store.save(plan)
+    job = ExecutionJobStore(store).enqueue(plan)
+    backend = FixtureExecution()
+    monkeypatch.setattr(worker, "DockerExecutionBackend", lambda *args: backend)
+    monkeypatch.setattr(
+        worker,
+        "ExecutionService",
+        lambda *a, **kw: ExecutionService(*a, source=FixtureSource(), **kw),
+    )
+
+    class Once(ExecutionQueueWorker):
+        async def run(self, stop):
+            await self.tick()
+            await self.service.tasks[plan.run_id]
+            stop.set()
+            await super().run(stop)
+
+    monkeypatch.setattr(worker, "ExecutionQueueWorker", Once)
+    args = argparse.Namespace(
+        database=path,
+        run_id=None,
+        queue=True,
+        policy=policy,
+        runner_policy=runner,
+        seccomp=tmp_path / "seccomp",
+        apparmor=tmp_path / "apparmor",
+        apparmor_name="test",
+        runner_seccomp=tmp_path / "runner-seccomp",
+        runner_apparmor=tmp_path / "runner-apparmor",
+        runner_apparmor_name="test-runner",
+        credentials_file=None,
+    )
+    assert await worker.run(args) == 0 and backend.cleaned
+    assert ExecutionJobStore(store).get(plan.run_id, job.job_id).status == "succeeded"
+    args.credentials_file = tmp_path / "secret.json"
+    with pytest.raises(ValueError, match="do not accept credential"):
+        await worker.run(args)

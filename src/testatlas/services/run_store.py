@@ -103,6 +103,20 @@ class RunPlanStore:
         self.initialize_preflights()
         with self._connect() as db:
             db.execute(
+                "CREATE TABLE IF NOT EXISTS execution_jobs (id TEXT PRIMARY KEY, "
+                "run_id TEXT NOT NULL, commit_sha TEXT NOT NULL, plan_sha256 TEXT NOT NULL, "
+                "created_at TEXT NOT NULL, status TEXT NOT NULL, attempt_id TEXT UNIQUE, "
+                "cancel_requested INTEGER NOT NULL)"
+            )
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS one_pending_job_per_run "
+                "ON execution_jobs(run_id) WHERE status IN ('queued','running')"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS execution_job_order "
+                "ON execution_jobs(status,created_at,id)"
+            )
+            db.execute(
                 "CREATE TABLE IF NOT EXISTS worker_lease (slot INTEGER PRIMARY KEY, owner TEXT)"
             )
             db.execute(
@@ -143,6 +157,10 @@ class RunPlanStore:
                     "INSERT INTO evidence VALUES (?, ?, ?)",
                     (str(attempt.attempt_id), metadata.artifact_id, content),
                 )
+            db.execute(
+                "UPDATE execution_jobs SET status=? WHERE attempt_id=? AND run_id=?",
+                (attempt.status, str(attempt.attempt_id), str(attempt.run_id)),
+            )
 
     def latest_execution(self, run_id: UUID):
         from testatlas.domain.execution import ExecutionAttempt

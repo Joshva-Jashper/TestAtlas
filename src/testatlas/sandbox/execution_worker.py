@@ -12,14 +12,18 @@ from testatlas.sandbox.contracts import SandboxLimits, SandboxSecurityPolicy
 from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPolicy
 from testatlas.sandbox.docker_setup import DockerProfiles, DockerSetupBackend
 from testatlas.services.execution import ExecutionService
+from testatlas.services.execution_jobs import ExecutionQueueWorker
 from testatlas.services.preflight import WorkerPolicy
 from testatlas.services.run_store import RunPlanStore
 
 
 async def run(args) -> int:
     store = RunPlanStore(args.database)
-    plan = store.get(args.run_id)
-    if plan is None:
+    queued = getattr(args, "queue", False)
+    if queued and args.credentials_file:
+        raise ValueError("Queue workers do not accept credential files.")
+    plan = store.get(args.run_id) if not queued else None
+    if not queued and plan is None:
         raise ValueError("Saved run does not exist.")
     policy_data = json.loads(args.policy.read_text())
     if set(policy_data) != {"security", "limits"}:
@@ -34,6 +38,17 @@ async def run(args) -> int:
         setup, runner, args.runner_seccomp, args.runner_apparmor, args.runner_apparmor_name
     )
     service = ExecutionService(store, backend=backend, policy=policy)
+    if queued:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        loop.add_signal_handler(signal.SIGTERM, stop.set)
+        loop.add_signal_handler(signal.SIGINT, stop.set)
+        try:
+            await ExecutionQueueWorker(service).run(stop)
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+            loop.remove_signal_handler(signal.SIGINT)
+        return 0
     try:
         try:
             credentials = (
@@ -62,7 +77,9 @@ async def run(args) -> int:
 def main():
     parser = argparse.ArgumentParser(description="Experimental offline UI/API execution worker")
     parser.add_argument("--database", type=Path, required=True)
-    parser.add_argument("--run-id", type=UUID, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--run-id", type=UUID)
+    mode.add_argument("--queue", action="store_true", help="Consume saved jobs until stopped")
     parser.add_argument("--credentials-file", type=Path)
     for name in (
         "policy",
