@@ -108,6 +108,15 @@ class ExecutionJobStore:
             ).fetchall()
         return [self.get(run_id, row[0]) for row in rows]
 
+    def pending(self):
+        with self.store._connect() as db:
+            rows = db.execute(
+                "SELECT j.id,j.run_id,json_extract(p.payload,'$.inventory.repository') "
+                "FROM execution_jobs j JOIN run_plans p ON p.id=j.run_id "
+                "WHERE j.status IN ('queued','running') ORDER BY j.created_at,j.id LIMIT 100"
+            ).fetchall()
+        return [(self.get(row[1], row[0]), str(row[2] or "Saved repository")) for row in rows]
+
     def next_plan(self):
         with self.store._connect() as db:
             row = db.execute(

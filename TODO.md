@@ -67,6 +67,8 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 ## Current progress
 
+- [x] Responsive frontend workspace for built features: repository intake, saved runs/filters, full module inventory and UI/API graphs, reviewed planning/BYOK, setup/execution/queue controls, evidence/screenshots, paginated history/baseline picker, worker diagnostics and read-only recovery audit.
+
 - [x] Offline operator reconciliation for newly daemon-bound attempts: reviewed digest, stopped/expired exact-owned container cleanup, atomic audit/status/lease release; no automatic replay or live-container removal.
 
 - [x] Bounded queue-worker heartbeats and authenticated read-only dispatch diagnostics; dashboard distinguishes unavailable consumers, stale/untracked owners, clock uncertainty and cleanup holds without altering leases/results.

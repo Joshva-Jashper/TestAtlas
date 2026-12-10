@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from testatlas.domain.dashboard import ModuleTestSummary, TestStatus
+from testatlas.web.workspace import document
 
 router = APIRouter(tags=["dashboard"])
 
@@ -28,166 +29,6 @@ _STATUS_LABELS = {
     TestStatus.NOT_RUN: "Not run",
 }
 _EXECUTED_DEFINITION = "Executed counts include passed, failed, skipped, and inconclusive tests."
-_CSS = """
-:root {
-  color-scheme: light;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
-  color: #20212a;
-  background: #f7f8fb;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  --indigo: #4f46e5;
-  --muted: #626779;
-  --line: #dfe2eb;
-}
-* { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; }
-main {
-  max-width: 1440px;
-  margin: 0 auto;
-  padding: clamp(1.25rem, 4vw, 3.5rem);
-}
-.eyebrow {
-  color: var(--indigo);
-  font-size: .75rem;
-  font-weight: 750;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
-h1 {
-  margin: .45rem 0 .4rem;
-  font-size: clamp(1.8rem, 4vw, 2.6rem);
-  letter-spacing: -.04em;
-}
-.lede, .definition, .muted { color: var(--muted); }
-.lede { max-width: 60rem; line-height: 1.6; }
-.panel {
-  margin-top: 2rem;
-  padding: clamp(1rem, 2vw, 1.5rem);
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: 0 8px 30px rgb(32 33 42 / 4%);
-}
-.panel-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-.panel-heading h2 { margin: 0; font-size: 1.2rem; }
-.panel-heading p { margin: 0; color: var(--muted); font-size: .9rem; }
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .65rem 1rem;
-  list-style: none;
-  margin: 1.1rem 0;
-  padding: 0;
-  color: #454958;
-  font-size: .78rem;
-}
-.legend li { display: inline-flex; align-items: center; gap: .38rem; }
-.legend-swatch { width: .7rem; height: .7rem; border-radius: 2px; }
-.table-scroll { overflow-x: auto; }
-.module-table {
-  width: 100%;
-  min-width: 1040px;
-  border-collapse: collapse;
-  font-size: .875rem;
-}
-.module-table th, .module-table td {
-  border-top: 1px solid var(--line);
-  padding: .85rem .55rem;
-  text-align: left;
-  vertical-align: middle;
-}
-.module-table thead th {
-  color: var(--muted);
-  font-size: .72rem;
-  font-weight: 700;
-  letter-spacing: .04em;
-}
-.module-table tbody th { min-width: 185px; font-weight: 650; }
-.numeric { text-align: right !important; font-variant-numeric: tabular-nums; }
-.module-name, .module-state { display: block; }
-.module-state {
-  margin-top: .2rem;
-  color: var(--muted);
-  font-size: .75rem;
-  font-weight: 450;
-}
-.chart-cell { min-width: 205px; }
-.bar-track {
-  height: 16px;
-  width: 100%;
-  overflow: hidden;
-  background: #f1f2f6;
-  border-radius: 999px;
-}
-.bar-fill { display: flex; width: 100%; height: 100%; }
-.bar-segment { display: block; height: 100%; }
-.bar-empty {
-  display: flex;
-  align-items: center;
-  padding-left: .5rem;
-  color: var(--muted);
-  font-size: .68rem;
-}
-.status-passed { background: #198754; }
-.status-failed { background: #c93542; }
-.status-skipped { background: #8790a3; }
-.status-inconclusive { background: #a56a00; }
-.status-blocked { background: #7254a8; }
-.status-not_run { background: #cbd0dc; }
-.definition { margin: 1rem 0 0; font-size: .8rem; line-height: 1.5; }
-.test-details { margin-top: .4rem; font-size: .76rem; font-weight: 450; }
-.test-details summary { width: fit-content; color: var(--indigo); cursor: pointer; }
-.test-list { margin: .5rem 0 0; padding-left: 1.1rem; font-weight: 450; }
-.test-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: .8rem;
-  padding: .3rem 0;
-}
-.test-title { overflow-wrap: anywhere; }
-.test-status { flex: 0 0 auto; color: var(--muted); }
-.empty-state {
-  margin: 1rem 0 0;
-  padding: 1.5rem;
-  border: 1px dashed var(--line);
-  border-radius: 10px;
-}
-.empty-state h2 { margin: 0 0 .4rem; font-size: 1.05rem; }
-.empty-state p {
-  margin: 0;
-  max-width: 46rem;
-  color: var(--muted);
-  line-height: 1.6;
-}
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-:focus-visible { outline: 3px solid var(--indigo); outline-offset: 3px; }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-  }
-}
-"""
 
 
 class DashboardModuleSource(Protocol):
@@ -281,7 +122,7 @@ def _render_module_row(module: ModuleTestSummary) -> str:
     )
 
 
-def render_dashboard(modules: Sequence[ModuleTestSummary]) -> str:
+def render_dashboard(modules: Sequence[ModuleTestSummary], *, fragment=False) -> str:
     sorted_modules = sorted(
         modules, key=lambda module: (module.module_name.casefold(), module.module_id)
     )
@@ -321,36 +162,25 @@ def render_dashboard(modules: Sequence[ModuleTestSummary]) -> str:
         "</li>"
         for status in _STATUS_ORDER
     )
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>TestAtlas · Module test counts</title>
-  <style>
-{_CSS}
-  </style>
-</head>
-<body>
-  <main>
-    <header>
-      <div class="eyebrow">TestAtlas · Results</div>
-      <h1>Module test counts</h1>
-      <p class="lede">See generated tests and their latest outcomes by module. Each bar is paired
-      with exact counts and an expandable test list.</p>
-    </header>
-    <section class="panel" aria-labelledby="graph-title">
-      <div class="panel-heading">
-        <h2 id="graph-title">Tests by module</h2>
-        <p>Counts reflect the latest available results.</p>
-      </div>
-      <ul class="legend" aria-label="Test status legend">{legend}</ul>
-      {content}
-    </section>
-  </main>
-</body>
-</html>"""
+    if fragment:
+        return (
+            '<section class="panel" aria-labelledby="graph-title"><div class="panel-heading">'
+            '<h2 id="graph-title">Tests by module</h2><p>Latest recorded outcomes</p></div>'
+            f'<ul class="legend" aria-label="Test status legend">{legend}</ul>{content}</section>'
+        )
+    return document(
+        "Module test counts",
+        '<header><div class="eyebrow">TestAtlas · Results</div><h1>Module test counts</h1>'
+        '<p class="lede">See generated tests and their latest outcomes by module. Each bar is '
+        "paired with exact counts and an expandable test list.</p>"
+        '<a class="button" href="/dashboard/runs">Open saved run workspace</a></header>'
+        '<section class="panel" aria-labelledby="graph-title"><div class="panel-heading">'
+        '<h2 id="graph-title">Tests by module</h2>'
+        "<p>Counts reflect the latest available results.</p>"
+        f'</div><ul class="legend" aria-label="Test status legend">{legend}</ul>'
+        f"{content}</section>",
+        script=False,
+    )
 
 
 @router.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)

@@ -4,6 +4,8 @@ import json
 from html import escape
 from urllib.parse import urlencode
 
+from testatlas.web.workspace import document
+
 LABELS = {
     "new_failure": "New failure",
     "recovered": "Recovered",
@@ -23,7 +25,7 @@ def history_html(plan, attempts):
         return html + "<p>No execution attempts recorded.</p></section>"
     html += (
         "<p>Most recent 20 attempts. Open an attempt to select a baseline, "
-        "including another run.</p><ol>"
+        "including another run.</p><ol data-history-items>"
     )
     for index, attempt in enumerate(attempts):
         root = f"/dashboard/runs/{plan.run_id}/executions/{attempt.attempt_id}"
@@ -38,25 +40,25 @@ def history_html(plan, attempts):
                 "Compare with previous execution</a>"
             )
         html += "</li>"
+    html += "</ol>"
+    if len(attempts) == 20:
+        html += (
+            f'<button class="secondary" data-history-more="{plan.run_id}" '
+            f'data-before="{attempts[-1].attempt_id}">Load older executions</button>'
+            '<p role="status" aria-live="polite" data-history-status></p>'
+        )
     return (
-        html + f'</ol><p><a href="/api/v1/runs/{plan.run_id}/executions">'
+        html + f'<p><a href="/api/v1/runs/{plan.run_id}/executions">'
         "Execution history API</a></p></section>"
     )
 
 
-def comparison_document(
+def _comparison_body(
     plan, attempt, report, *, baseline_run_id=None, baseline_attempt_id=None, comparison=None
 ):
     root = f"/dashboard/runs/{plan.run_id}/executions/{attempt.attempt_id}"
     api_root = f"/api/v1/runs/{plan.run_id}/executions/{attempt.attempt_id}"
     html = (
-        f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Execution comparison</title>'
-        "<style>body{font:16px system-ui;margin:2rem auto;max-width:1100px;"
-        "padding:0 1rem;color:#20212a}table{width:100%;border-collapse:collapse}"
-        "td,th{padding:.6rem;text-align:left;border-bottom:1px solid #ddd;vertical-align:top}"
-        "pre{white-space:pre-wrap;overflow-wrap:anywhere}input{margin:.4rem;padding:.4rem;max-width:100%}"
-        ".panel{margin:1rem 0;padding:1rem;border:1px solid #ddd;border-radius:.5rem}"
-        "a{color:#3730a3}</style>"
         "<h1>Execution snapshot and comparison</h1>"
         f'<p><a href="/dashboard/runs/{plan.run_id}">Run dashboard</a> · '
         '<a href="/dashboard/runs">All runs</a></p>'
@@ -92,7 +94,15 @@ def comparison_document(
     if plan.suite_kind == "discovery" or attempt.status == "running":
         return html + "<p>Comparisons require terminal functional test executions.</p></html>"
     html += (
-        f'<section class="panel"><h2>Choose baseline</h2><form method="get" action="{root}">'
+        f'<section class="panel"><h2>Choose baseline</h2><form method="get" action="{root}" '
+        f'data-baseline-picker data-repository="{escape(plan.inventory.repository)}" '
+        f'data-current-run="{plan.run_id}" data-current-attempt="{attempt.attempt_id}">'
+        '<label>Saved baseline run<select data-baseline-run><option value="">'
+        "Choose a saved run</option></select></label>"
+        '<label>Saved baseline execution<select data-baseline-attempt><option value="">'
+        "Choose a run first</option></select></label>"
+        '<p class="help">Choose a saved execution above, or paste exact IDs below. '
+        "The picker lists the latest 50 plans and 20 executions per selected plan.</p>"
         '<label>Baseline run ID <input name="baseline_run_id" required '
         f'minlength="36" maxlength="36" value="{baseline_run_id or plan.run_id}"></label>'
         '<label>Baseline attempt ID <input name="baseline_attempt_id" required '
@@ -168,3 +178,13 @@ def comparison_document(
         "Private JSON comparison</a></p></section></html>"
     )
     return html
+
+
+def comparison_document(plan, attempt, report, **kwargs):
+    body = _comparison_body(plan, attempt, report, **kwargs).removesuffix("</html>")
+    body = body.replace("<table>", '<div class="table-scroll"><table>')
+    body = body.replace("</table>", "</table></div>")
+    return document(
+        "Execution snapshot",
+        body,
+    )

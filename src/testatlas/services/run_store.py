@@ -50,6 +50,14 @@ class RunPlanStore:
             ).fetchall()
         return [SavedRunPlan.model_validate_json(row[0]) for row in rows]
 
+    def list_reconciliations(self):
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT payload FROM reconciliations "
+                "ORDER BY json_extract(payload, '$.occurred_at') DESC, attempt_id DESC LIMIT 20"
+            ).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
     def initialize_preflights(self) -> None:
         with self._connect() as db:
             db.execute(

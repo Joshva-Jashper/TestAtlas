@@ -6,8 +6,9 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic_ai import Agent
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from testatlas.ai.planning import CandidateTestSet
 from testatlas.ai.provider_config import (
@@ -100,6 +101,36 @@ def create_app(
     app.state.provider_registry = provider_registry(app_settings.ai_compatible_endpoints)
     app.state.planning_total_timeout_seconds = app_settings.planning_total_timeout_seconds
 
+    @app.get("/", include_in_schema=False)
+    async def workspace_home():
+        return RedirectResponse("/dashboard/runs", headers={"Cache-Control": "no-store"})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def workspace_errors(request: Request, exc: StarletteHTTPException):
+        if request.url.path.startswith("/dashboard/"):
+            from html import escape
+
+            from testatlas.api.runs import _page
+            from testatlas.web.workspace import document
+
+            response = _page(
+                document(
+                    "Workspace unavailable",
+                    '<section class="panel"><h1>Workspace unavailable</h1>'
+                    f'<p role="alert">{escape(str(exc.detail))}</p>'
+                    "<p>Saved work is unchanged. Check your private run access configuration "
+                    'or return to your saved runs.</p><a class="button" href="/dashboard/runs">'
+                    "Open saved runs</a></section>",
+                    script=False,
+                ),
+            )
+            response.status_code = exc.status_code
+            response.headers.update(exc.headers or {})
+            return response
+        return JSONResponse(
+            {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
+        )
+
     @app.exception_handler(RequestValidationError)
     async def private_request_errors(request: Request, exc: RequestValidationError):
         # Never echo request inputs, especially a BYOK credential, in validation responses.
@@ -121,7 +152,7 @@ def create_app(
     @app.middleware("http")
     async def private_run_responses(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/runs", "/dashboard/runs")):
+        if request.url.path.startswith(("/api/v1/runs", "/dashboard")):
             response.headers["Cache-Control"] = "no-store"
         return response
 

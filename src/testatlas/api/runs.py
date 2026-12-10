@@ -36,6 +36,18 @@ from testatlas.web.dashboard import render_dashboard
 from testatlas.web.execution_comparisons import history_html
 from testatlas.web.failure_explanations import render_failure_explanation
 from testatlas.web.source_planning import SCRIPT, render_source_panel
+from testatlas.web.workspace import (
+    document,
+    guide_page,
+    home_page,
+    inventory_panel,
+    outcome_card,
+    run_header,
+    setup_details,
+    test_manifest,
+    workers_page,
+)
+from testatlas.web.workspace_script import SCRIPT as WORKSPACE_SCRIPT
 
 _auth = HTTPBasic(auto_error=False)
 
@@ -115,6 +127,18 @@ async def create_run(payload: RepositoryInspectRequest, request: Request) -> Sav
     return plan
 
 
+@router.get("/api/v1/runs/workspace.js", include_in_schema=False)
+async def workspace_script() -> Response:
+    return Response(
+        WORKSPACE_SCRIPT,
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/api/v1/runs", response_model=list[SavedRunPlan])
 async def list_runs(request: Request) -> list[SavedRunPlan]:
     return await asyncio.to_thread(_store(request).list_recent)
@@ -148,7 +172,8 @@ def _page(html: str) -> HTMLResponse:
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": (
                 "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
-                "form-action 'self'; frame-ancestors 'none'; script-src 'self'; connect-src 'self'"
+                "form-action 'self'; frame-ancestors 'none'; script-src 'self'; "
+                "connect-src 'self'; img-src 'self'"
             ),
         },
     )
@@ -160,19 +185,22 @@ async def runs_page(request: Request) -> HTMLResponse:
     executions = await asyncio.gather(
         *(asyncio.to_thread(_store(request).latest_execution, plan.run_id) for plan in plans)
     )
-    rows = "".join(
-        f'<li><a href="/dashboard/runs/{plan.run_id}">'
-        f"{escape(plan.inventory.repository)}</a> — {plan.created_at.isoformat()} "
-        f"— {len(plan.tests)} {plan.suite_kind} "
-        f"{'pages' if plan.suite_kind == 'discovery' else 'tests'} — "
-        f"{execution.status if execution else 'not run'}</li>"
-        for plan, execution in zip(plans, executions, strict=True)
+    return _page(home_page(plans, executions))
+
+
+@router.get("/dashboard/workers", response_class=HTMLResponse, include_in_schema=False)
+async def worker_dashboard(request: Request):
+    health, audits, pending = await asyncio.gather(
+        asyncio.to_thread(QueueHealthStore(_store(request)).snapshot),
+        asyncio.to_thread(_store(request).list_reconciliations),
+        asyncio.to_thread(ExecutionJobStore(_store(request)).pending),
     )
-    return _page(
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
-        "<title>TestAtlas runs</title><h1>Saved run plans</h1>"
-        f"<ul>{rows}</ul><p>Open a run to review verified outcomes and evidence.</p></html>"
-    )
+    return _page(workers_page(health, audits, pending))
+
+
+@router.get("/dashboard/guide", response_class=HTMLResponse, include_in_schema=False)
+async def workspace_guide():
+    return _page(guide_page())
 
 
 @router.get("/dashboard/runs/{run_id}", response_class=HTMLResponse, include_in_schema=False)
@@ -230,28 +258,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         definitions = {test.test_id: test for test in plan.tests}
         for outcome in execution.outcomes:
             test = definitions[outcome.test_id]
-            execution_html += (
-                f"<details><summary>{escape(test.title)} — {outcome.status}</summary>"
-                f"<p>Expected ({test.expectation_basis}): {escape(test.expectation)}. "
-                f"Actual HTTP status: {outcome.actual_http_status or 'unavailable'}. "
-                "Visible body: "
-                f"{outcome.body_visible if outcome.body_visible is not None else 'unavailable'}. "
-                f"Browser controls captured: {outcome.dom_controls_found}. "
-                f"UI actions completed: {outcome.ui_actions_completed}. "
-                f"Journey steps completed: {outcome.ui_steps_completed}. "
-                f"UI assertions passed: {outcome.ui_assertions_passed}. "
-                f"UI failure: {escape(outcome.ui_failed_step or 'none')}. "
-                f"API workflow steps completed: {outcome.api_steps_completed}. "
-                f"API workflow failure: {escape(outcome.api_failed_step or 'none')}. "
-                f"Last workflow HTTP status: {outcome.api_last_http_status}. "
-                f"Resource cleanup response: {outcome.api_cleanup_status} "
-                f"(HTTP {outcome.api_cleanup_http_status}). "
-                f"JSON shape matches: {outcome.json_shape_matches}. "
-                f"JSON failure: {escape(outcome.json_error_path or 'none')}. "
-                f"Error: {outcome.error_code or 'none'}. Duration: {outcome.duration_ms} ms.</p>"
-                "<p>An assertion failure is an observed result, "
-                "not a confirmed root cause.</p></details>"
-            )
+            execution_html += outcome_card(test, outcome, execution, run_id)
         execution_html += "<ul>"
         for artifact in execution.artifacts:
             execution_html += (
@@ -279,11 +286,17 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         else "not run"
     )
     controls = (
-        f'<section class="panel" data-execution-run="{run_id}" '
+        f'<section class="panel" id="execute" data-execution-run="{run_id}" '
         f'data-active="{str(execution is not None and execution.status == "running").lower()}">'
         "<h2>Execute saved tests</h2><p>Hosted execution requires a configured dedicated worker. "
         "Otherwise the run records a blocker.</p>"
     )
+    if request.app.state.execution_service.backend is None:
+        controls += (
+            '<p class="callout warning">Immediate execution is not configured in this API. '
+            "Queue a credential-free run for a dedicated worker, or configure the execution "
+            "backend. Starting here records a blocker.</p>"
+        )
     if execution is not None and execution.status == "running":
         controls += '<button data-execution-action="cancel">Cancel execution</button>'
     else:
@@ -374,7 +387,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             )
     else:
         controls += (
-            "<section><h2>Discover live browser inputs</h2>"
+            '<section class="panel"><h2>Discover live browser inputs</h2>'
             "<p>Create an inspection run for JavaScript-rendered fields. It starts no app until "
             "you run it. No fields are filled or submitted during inspection.</p>"
             f'<form data-browser-plan="{run_id}"><label>Paths (up to three, separated by commas) '
@@ -398,7 +411,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 f"Content SHA-256: {provenance.content_sha256}</p>"
             )
     details = (
-        f'<section class="panel"><h2>{escape(plan.inventory.repository)}</h2>'
+        f'<section class="panel" id="overview"><h2>Run overview</h2>'
         f"<p>Suite: {plan.suite_kind}.</p>{origin_html}"
         f"<p>Commit: {plan.inventory.commit_sha} · Execution: "
         f"{execution_label}</p>"
@@ -409,8 +422,10 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             "(ephemeral, within the application sandbox).</p>"
             for service in plan.setup.services
         )
-        + f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}{execution_html}"
-        f'<a href="/api/v1/runs/{plan.run_id}/bundle">'
+        + f"<ul>{blockers}</ul><details><summary>Scope and limitations</summary>"
+        f"<ul>{limitations}</ul></details>"
+        + setup_details(plan)
+        + f'<a href="/api/v1/runs/{plan.run_id}/bundle">'
         f"Download executable {plan.suite_kind} tests</a>"
         ' · <a href="/dashboard/runs">All runs</a></section>'
     )
@@ -426,11 +441,42 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     source_panel = render_source_panel(
         plan, analysis, proposals, request.app.state.provider_registry
     )
-    html = render_dashboard(summaries).replace(
-        "</header>", f"</header>{details}{controls}{history_panel}{source_panel}", 1
+    setup_action = "cancel" if preflight and preflight.status == "running" else "start"
+    setup_button = "Cancel setup check" if setup_action == "cancel" else "Check application setup"
+    setup_panel = (
+        f'<section class="panel" data-preflight-run="{run_id}" '
+        f'data-active="{str(setup_action == "cancel").lower()}">'
+        f"<h2>Application setup</h2>{preflight_html}"
+        f'<button type="button" data-preflight-action="{setup_action}">{setup_button}</button>'
+        '<p role="status" aria-live="polite"></p></section>'
     )
-    html = html.replace("</body>", '<script src="/api/v1/runs/planning.js" defer></script></body>')
-    return _page(html)
+    phases = "".join(f"<li>{event.phase}</li>" for event in execution.events) if execution else ""
+    result_panel = (
+        '<section class="panel" id="results"><h2>Results &amp; evidence</h2>'
+        f'<ol class="step-list" aria-label="Recorded execution phases">{phases}</ol>'
+        f"{execution_html}</section>"
+    )
+    source_panel = source_panel.replace(
+        '<section class="panel"', '<section class="panel" id="planning"', 1
+    )
+    history_panel = history_panel.replace(
+        '<section class="panel"', '<section class="panel" id="history"', 1
+    )
+    return _page(
+        document(
+            plan.inventory.repository,
+            run_header(plan, execution)
+            + details
+            + inventory_panel(plan)
+            + render_dashboard(summaries, fragment=True)
+            + test_manifest(plan)
+            + source_panel
+            + setup_panel
+            + controls
+            + result_panel
+            + history_panel,
+        )
+    )
 
 
 @router.post("/api/v1/runs/{run_id}/preflight", response_model=PreflightAttempt, status_code=202)
