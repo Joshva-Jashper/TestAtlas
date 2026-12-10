@@ -28,7 +28,8 @@ rejects compilation if the reviewed analysis or proposals changed before saving.
 
 - Explicit documented GET contracts already eligible for automatic proposals: no unresolved auth
   (a single declared HTTP bearer scheme is supported with an execution-only token),
-  required request parameters, bodies or dynamic path data. Routes must be concrete ASCII paths with
+  unsupported required request parameters, bodies or dynamic path data.
+  [Bounded typed query parameters](query-contracts.md) are supported after explicit review. Routes must be concrete ASCII paths with
   no encoded characters, dot segments or URL-authority tricks. Server prefixes remain a review item.
 - One explicit success status, including statuses other than 200. Redirects are disabled.
 - An absent content declaration produces a clearly labeled **status-only** check.

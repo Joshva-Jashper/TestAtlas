@@ -220,7 +220,10 @@ def test_smoke(case):
                     if case.get("api_workflow"):
                         run_api_workflow(context, base, case["api_workflow"], observed)
                         return
-                    response = context.get(target, max_redirects=0)
+                    params = {name: ("true" if value is True else "false" if value is False
+                                     else str(value))
+                              for name, value in case.get("query_params", {}).items()}
+                    response = context.get(target, max_redirects=0, params=params or None)
                     observed["actual_http_status"] = response.status
                     expected_status = case.get("expected_http_status", 200)
                     assert response.status == expected_status, (

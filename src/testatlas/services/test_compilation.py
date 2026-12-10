@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testatlas.domain.api_workflow import ApiWorkflow, api_workflow_expectation
 from testatlas.domain.modules import DiscoveredModule
+from testatlas.domain.query_parameters import query_expectation, query_parameters
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.run_plan import (
     CompilationOrigin,
@@ -97,11 +98,20 @@ def compile_case(analysis, proposal):
     try:
         fragment = json.loads(item.excerpt)
         code = fragment["response_status"]
+        parameter_evidence = fragment.get("query_parameters", {"path": [], "operation": []})
+        if not isinstance(parameter_evidence, dict) or set(parameter_evidence) != {
+            "path",
+            "operation",
+        }:
+            raise CompilationBlocked("Query evidence is malformed.")
+        query = query_parameters(parameter_evidence["path"], parameter_evidence["operation"])
+        if json.dumps(query, sort_keys=True) != json.dumps(fact.query_params, sort_keys=True):
+            raise CompilationBlocked("Query values do not match their pinned contract fact.")
         if (
             fragment["method"] != fact.method
             or fragment["path"] != fact.route
             or not re.fullmatch(r"2\d\d", code)
-            or fact.expected_behavior != f"A successful GET {fact.route} response uses HTTP {code}."
+            or fact.expected_behavior != query_expectation("GET", fact.route, code, query)
         ):
             raise ValueError("Contract mismatch")
         if fragment.get("auth") != (
@@ -135,7 +145,8 @@ def compile_case(analysis, proposal):
                 str(analysis.analysis_id)
                 + proposal.case_id
                 + proposal_digest_data(
-                    fact.model_dump(mode="json"), shape.model_dump() if shape else None
+                    fact.model_dump(mode="json"),
+                    {"shape": shape.model_dump() if shape else None, "query": query},
                 )
             ).encode()
         ).hexdigest()[:24],
@@ -148,6 +159,7 @@ def compile_case(analysis, proposal):
         expectation_basis="documented",
         expected_http_status=int(code),
         response_shape=shape,
+        query_params=query,
         requires_bearer=fact.requires_bearer,
         provenance=ContractProvenance(
             case_id=proposal.case_id,

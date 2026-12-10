@@ -95,6 +95,11 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
           });
           app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
           app.listen(Number(process.env.PORT),'127.0.0.1');"""
+    files["server.cjs"] = files["server.cjs"].replace(
+        "const app=express();",
+        "const app=express();app.use((q,r,n)=>{"
+        "if(q.path==='/api/items'&&q.query.limit!=='2')return r.sendStatus(400);n()});",
+    )
     plan = infer_repository_setup(
         SetupSnapshot(
             commit_sha=original.commit_sha,
@@ -145,7 +150,21 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
         "openapi.json": json.dumps(
             {
                 "openapi": "3.1.0",
-                "paths": {"/api/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+                "paths": {
+                    "/api/items": {
+                        "get": {
+                            "parameters": [
+                                {
+                                    "name": "limit",
+                                    "in": "query",
+                                    "required": True,
+                                    "schema": {"type": "integer", "minimum": 2, "maximum": 2},
+                                }
+                            ],
+                            "responses": {"200": {"description": "OK"}},
+                        }
+                    }
+                },
             }
         ),
         "testatlas.ui.json": json.dumps(

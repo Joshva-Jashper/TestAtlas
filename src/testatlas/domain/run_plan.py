@@ -4,10 +4,11 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testatlas.domain.api_workflow import ApiWorkflow
 from testatlas.domain.modules import RepositoryModuleMap
+from testatlas.domain.query_parameters import validate_query
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.setup import RepositorySetupPlan
 from testatlas.domain.ui_flow import UiFlow
@@ -45,12 +46,22 @@ class SmokeTest(BaseModel):
     expectation_basis: Literal["assumption", "documented"] = "assumption"
     expected_http_status: int = Field(default=200, ge=200, le=299)
     requires_bearer: bool = False
+    query_params: dict[str, str | int | float | bool] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    _query = field_validator("query_params", mode="before")(validate_query)
     response_shape: ResponseShape | None = None
     api_workflow: ApiWorkflow | None = Field(default=None, exclude_if=lambda value: value is None)
     ui_flow: UiFlow | None = None
     discover_dom: bool = False
     provenance: ContractProvenance | None = None
     status: Literal["not_run", "blocked"] = "not_run"
+
+    @model_validator(mode="after")
+    def query_scope(self):
+        if self.query_params and (self.kind != "api" or self.api_workflow is not None):
+            raise ValueError("Query parameters require a standalone API GET check.")
+        return self
 
 
 class SavedRunPlan(BaseModel):
@@ -146,6 +157,7 @@ class SavedRunPlan(BaseModel):
             self.compilation is not None
             or any(
                 test.provenance is not None
+                or test.query_params
                 or test.expectation_basis != "assumption"
                 or test.response_shape is not None
                 or test.ui_flow is not None

@@ -67,6 +67,8 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 ## Current progress
 
+- [x] Reviewed OpenAPI scalar GET query parameters with bounded synthesis, inherited overrides, evidence binding, safe runner encoding and changed-definition comparison handling.
+
 - [x] Responsive frontend workspace for built features: repository intake, saved runs/filters, full module inventory and UI/API graphs, reviewed planning/BYOK, setup/execution/queue controls, evidence/screenshots, paginated history/baseline picker, worker diagnostics and read-only recovery audit.
 
 - [x] Offline operator reconciliation for newly daemon-bound attempts: reviewed digest, stopped/expired exact-owned container cleanup, atomic audit/status/lease release; no automatic replay or live-container removal.

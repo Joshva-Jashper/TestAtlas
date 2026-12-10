@@ -2,7 +2,7 @@ name: Offline preflight fixture
 
 on:
   push:
-    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution, codex/ui-interaction-tests, codex/static-ui-discovery, codex/live-dom-discovery, codex/evidence-failure-explanations, codex/ordered-ui-journeys, codex/request-only-test-credentials, codex/reviewed-api-workflows, codex/express-setup-profile, codex/express-redis-dependency, codex/durable-execution-queue, codex/queue-worker-health, codex/operator-reconciliation, codex/frontend-workspace]
+    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution, codex/ui-interaction-tests, codex/static-ui-discovery, codex/live-dom-discovery, codex/evidence-failure-explanations, codex/ordered-ui-journeys, codex/request-only-test-credentials, codex/reviewed-api-workflows, codex/express-setup-profile, codex/express-redis-dependency, codex/durable-execution-queue, codex/queue-worker-health, codex/operator-reconciliation, codex/frontend-workspace, codex/openapi-query-contracts]
   workflow_dispatch:
 
 permissions:
