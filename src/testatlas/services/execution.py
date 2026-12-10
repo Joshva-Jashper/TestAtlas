@@ -29,8 +29,10 @@ class ExecutionService:
         store.initialize_executions()
 
     async def start(
-        self, plan: SavedRunPlan, credentials: TestCredentials | None = None
+        self, plan: SavedRunPlan, credentials: TestCredentials | None = None, *, job_id=None
     ) -> ExecutionAttempt:
+        if job_id is not None and credentials is not None:
+            raise ValueError("Queue jobs cannot carry credentials.")
         if credentials is not None:
             credentials.bind(plan)
             if self.backend is not None and not getattr(
@@ -54,14 +56,20 @@ class ExecutionService:
                 events=(ExecutionEvent(phase="queued"),),
             )
             try:
-                await asyncio.to_thread(self.store.claim_worker, attempt.attempt_id)
+                if job_id is not None:
+                    from testatlas.services.execution_jobs import ExecutionJobStore
+
+                    await durable_write(ExecutionJobStore(self.store).claim, job_id, plan, attempt)
+                else:
+                    await asyncio.to_thread(self.store.claim_worker, attempt.attempt_id)
             except sqlite3.IntegrityError as exc:
                 raise PreflightBusy("Another setup or execution owns this worker.") from exc
-            try:
-                await durable_write(self.store.save_execution, attempt)
-            except Exception:
-                await durable_write(self.store.release_worker, attempt.attempt_id)
-                raise
+            if job_id is None:
+                try:
+                    await durable_write(self.store.save_execution, attempt)
+                except Exception:
+                    await durable_write(self.store.release_worker, attempt.attempt_id)
+                    raise
             self.tasks[plan.run_id] = asyncio.create_task(self._run(plan, attempt, credentials))
             await asyncio.sleep(0)
             return attempt

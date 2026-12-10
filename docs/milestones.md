@@ -31,7 +31,7 @@ a controlled package proxy and external orphan reconciliation are not yet implem
 Implemented a separate offline pytest/Playwright runner, per-test outcomes, bounded private SQLite
 evidence, authenticated downloads, real-result dashboard graphs, cancellation, and shared worker
 exclusion. See [the execution worker guide](execution-worker.md). Hosted smoke suites are limited
-to 25 tests. Distributed queueing, orphan reconciliation, retention/quotas, and full production
+to 25 tests. Distributed queueing, automatic orphan reconciliation, retention/quotas, and full production
 security validation remain outstanding. No process fallback runs tests on the API host.
 
 ## 4. Behavior analysis and product completion — in progress
@@ -75,6 +75,11 @@ additional runtimes, mixed roots, databases and dependent services require futur
 Express setups can additionally declare one exact-version ephemeral Redis instance within their
 existing application container. Dependency readiness precedes repository scripts; container limits,
 watchdog and teardown cover both app and Redis. Persistent or arbitrary multi-service setups remain absent.
+
+A [durable SQLite execution queue](execution-queue.md) now saves credential-free requests, atomically links
+claims to execution attempts and the shared worker slot, and supports persisted cancellation through a
+dedicated polling consumer. Pending work survives restarts; interrupted attempts retain their cleanup
+hold and are never automatically replayed. Distributed scheduling and automatic recovery remain absent.
 
 Remaining: inferred UI workflows, general OpenAPI mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,

@@ -108,6 +108,29 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
     });
     if (controls.dataset.active === "true") setTimeout(() => location.reload(), 3000);
   }
+  const queue = document.querySelector("[data-queue-run]");
+  if (queue) {
+    const jobsRoot = "/api/v1/runs/" + queue.dataset.queueRun + "/jobs";
+    queue.querySelectorAll("[data-queue-action]").forEach(button => {
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const suffix = button.dataset.queueAction === "cancel" ?
+            "/" + button.dataset.jobId + "/cancel" : "";
+          const response = await fetch(jobsRoot + suffix,
+            {method: "POST", credentials: "same-origin"});
+          if (!response.ok) throw new Error("Queue request failed. Refresh to check state.");
+          location.reload();
+        } catch (error) {
+          queue.querySelector("[role=status]").textContent = error.message;
+          button.disabled = false;
+        }
+      });
+    });
+    if (queue.dataset.pending === "true") setTimeout(() => {
+      if (document.activeElement?.type !== "password") location.reload();
+    }, 3000);
+  }
   const panel = document.querySelector("[data-source-run]");
   if (!panel) return;
   const root = "/api/v1/runs/" + panel.dataset.sourceRun;

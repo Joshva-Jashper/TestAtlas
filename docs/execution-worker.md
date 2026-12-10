@@ -104,3 +104,7 @@ Use the dashboard's execution fields, the optional execution POST body, or stand
 no reusable credentials are stored. These runs set `restricted_evidence: true`, omit raw captures
 and detailed pytest/JUnit output, and store normalized structured results plus minimal host-generated
 JUnit. Existing anonymous executions retain their prior evidence behavior.
+
+## Durable background requests
+
+Use [the durable execution queue](execution-queue.md) to save credential-free requests from the dashboard and consume them with this worker's `--queue` mode. In-flight crash recovery retains the cleanup lock; pending requests survive restarts.
