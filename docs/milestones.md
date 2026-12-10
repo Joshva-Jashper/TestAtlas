@@ -79,7 +79,9 @@ watchdog and teardown cover both app and Redis. Persistent or arbitrary multi-se
 A [durable SQLite execution queue](execution-queue.md) now saves credential-free requests, atomically links
 claims to execution attempts and the shared worker slot, and supports persisted cancellation through a
 dedicated polling consumer. Pending work survives restarts; interrupted attempts retain their cleanup
-hold and are never automatically replayed. Distributed scheduling and automatic recovery remain absent.
+hold and are never automatically replayed. Bounded [queue-consumer contact diagnostics](queue-worker-health.md) now distinguish recent/stale owner
+contact, unavailable consumers and cleanup holds without releasing locks or replaying jobs.
+Distributed scheduling and automatic recovery remain absent.
 
 Remaining: inferred UI workflows, general OpenAPI mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,

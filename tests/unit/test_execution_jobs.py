@@ -293,12 +293,15 @@ from uuid import uuid4
 from testatlas.domain.execution import ExecutionAttempt,ExecutionEvent
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.execution_jobs import ExecutionJobStore
+from testatlas.services.queue_health import QueueHealthStore
 from pathlib import Path
 store=RunPlanStore(Path(sys.argv[1]))
 plan=store.get(sys.argv[2])
-ExecutionJobStore(store).claim(sys.argv[3],plan,ExecutionAttempt(
+attempt=ExecutionAttempt(
     attempt_id=uuid4(),run_id=plan.run_id,commit_sha=plan.inventory.commit_sha,
-    events=(ExecutionEvent(phase="queued"),)))
+    events=(ExecutionEvent(phase="queued"),))
+ExecutionJobStore(store).claim(sys.argv[3],plan,attempt)
+QueueHealthStore(store).record(uuid4(),attempt.attempt_id)
 os._exit(23)
 """
     result = subprocess.run(
@@ -310,6 +313,16 @@ os._exit(23)
     reopened = ExecutionJobStore(RunPlanStore(service.store.path))
     recovered = reopened.get(plan.run_id, job.job_id)
     assert recovered.status == "running" and recovered.attempt_id
+    from datetime import timedelta
+
+    from testatlas.services.queue_health import QueueHealthStore
+
+    before = QueueHealthStore(service.store).snapshot()
+    assert before.owner_contact == "recent"
+    after = QueueHealthStore(
+        service.store, clock=lambda: before.observed_at + timedelta(seconds=16)
+    ).snapshot()
+    assert after.owner_contact == "stale" and after.dispatch_state == "owner_unobserved"
     with service.store._connect() as db:
         assert db.execute("SELECT owner FROM worker_lease").fetchone()[0] == str(
             recovered.attempt_id

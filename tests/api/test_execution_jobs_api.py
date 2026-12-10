@@ -84,3 +84,34 @@ def test_queue_rejects_runs_requiring_credentials_and_full_queue(tmp_path, monke
 
         monkeypatch.setattr(ExecutionJobStore, "enqueue", full)
         assert client.post(f"/api/v1/runs/{other}/jobs", auth=AUTH).status_code == 429
+
+
+def test_queue_health_is_authenticated_private_and_read_only(tmp_path):
+    from testatlas.services.queue_health import QueueHealthStore
+
+    app = make_app(tmp_path)
+    with TestClient(app) as client:
+        endpoint = "/api/v1/runs/queue/status"
+        assert client.get(endpoint).status_code == 401
+        assert client.post(endpoint, auth=AUTH).status_code == 405
+        initial = client.get(endpoint, auth=AUTH)
+        assert initial.status_code == 200 and initial.headers["cache-control"] == "no-store"
+        assert initial.json()["dispatch_state"] == "no_consumer"
+        run_id = client.post("/api/v1/runs", json=BODY, auth=AUTH).json()["run_id"]
+        client.post(f"/api/v1/runs/{run_id}/jobs", auth=AUTH)
+        assert client.get(endpoint, auth=AUTH).json()["queued_jobs"] == 1
+        page = client.get(f"/dashboard/runs/{run_id}", auth=AUTH).text
+        assert "No queue consumer has reported recently" in page
+        health = QueueHealthStore(app.state.run_plan_store)
+        worker = uuid4()
+        health.record(worker)
+        assert client.get(endpoint, auth=AUTH).json()["dispatch_state"] == "available"
+        owner = uuid4()
+        app.state.run_plan_store.claim_worker(owner)
+        # A live idle consumer must not hide an untracked preflight/direct-execution owner.
+        snapshot = client.get(endpoint, auth=AUTH).json()
+        assert snapshot["dispatch_state"] == "owner_unobserved"
+        assert snapshot["owner_contact"] == "untracked"
+        assert str(owner) not in str(snapshot) and str(worker) not in str(snapshot)
+        assert snapshot["worker_slot"] == "reserved" and snapshot["consumers_reporting"] == 1
+        assert "owner_unobserved" in client.get(f"/dashboard/runs/{run_id}", auth=AUTH).text

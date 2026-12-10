@@ -226,6 +226,8 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
             for _ in range(2 if with_redis else 1):
                 job = jobs.enqueue(plan)
                 await consumer.tick()
+                assert consumer.health.snapshot().owner_contact == "recent"
+                assert consumer.health.snapshot().worker_slot == "reserved"
                 await service.tasks[plan.run_id]
                 result = jobs.get(plan.run_id, job.job_id)
                 assert result.status == "succeeded" and result.cleanup_confirmed
@@ -240,6 +242,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                     setup, request.model_copy(update={"run_id": attempt.attempt_id})
                 )
                 await consumer.tick()
+                assert consumer.health.snapshot().worker_slot == "free"
         finally:
             await service.close()
         return

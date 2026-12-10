@@ -103,6 +103,10 @@ class RunPlanStore:
         self.initialize_preflights()
         with self._connect() as db:
             db.execute(
+                "CREATE TABLE IF NOT EXISTS queue_worker_contacts (worker_id TEXT PRIMARY KEY, "
+                "last_seen TEXT NOT NULL, attempt_id TEXT, stopped INTEGER NOT NULL)"
+            )
+            db.execute(
                 "CREATE TABLE IF NOT EXISTS execution_jobs (id TEXT PRIMARY KEY, "
                 "run_id TEXT NOT NULL, commit_sha TEXT NOT NULL, plan_sha256 TEXT NOT NULL, "
                 "created_at TEXT NOT NULL, status TEXT NOT NULL, attempt_id TEXT UNIQUE, "

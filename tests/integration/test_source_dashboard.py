@@ -132,6 +132,9 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                 playwright.expect(
                     page.get_by_text("Suite: interaction.", exact=True)
                 ).to_be_visible()
+                playwright.expect(
+                    page.get_by_text("No queue consumer has reported recently.", exact=False)
+                ).to_be_visible()
                 page.get_by_role("button", name="Queue saved tests without credentials").click()
                 queue = page.locator("[data-queue-run]")
                 playwright.expect(
