@@ -591,7 +591,7 @@ def inventory_panel(plan):
         "<p>Selected tests are a subset of the discovered inventory.</p></div>"
         '<div class="toolbar"><label>Find a module<input type="search" data-module-search '
         'placeholder="Search source paths or routes"></label>'
-        "<label>Module type<select data-module-kind>"
+        '<label>Module type<select data-module-kind aria-label="Module type">'
         '<option value="all">All module types</option><option value="page">Pages</option>'
         '<option value="api_endpoint">API endpoints</option>'
         '<option value="component">Components</option>'
@@ -652,7 +652,8 @@ def home_page(plans, executions):
         body += (
             '<div class="toolbar"><label>Find a run<input type="search" data-run-search '
             'placeholder="Search repository, commit or suite"></label><label>Latest execution'
-            '<select data-run-status><option value="all">All statuses</option>'
+            '<select data-run-status aria-label="Latest execution">'
+            '<option value="all">All statuses</option>'
             + "".join(
                 f'<option value="{status}">{status.replace("_", " ").title()}</option>'
                 for status in (

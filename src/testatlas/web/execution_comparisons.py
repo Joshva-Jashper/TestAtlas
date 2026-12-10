@@ -97,9 +97,11 @@ def _comparison_body(
         f'<section class="panel"><h2>Choose baseline</h2><form method="get" action="{root}" '
         f'data-baseline-picker data-repository="{escape(plan.inventory.repository)}" '
         f'data-current-run="{plan.run_id}" data-current-attempt="{attempt.attempt_id}">'
-        '<label>Saved baseline run<select data-baseline-run><option value="">'
+        '<label>Saved baseline run<select data-baseline-run aria-label="Saved baseline run">'
+        '<option value="">'
         "Choose a saved run</option></select></label>"
-        '<label>Saved baseline execution<select data-baseline-attempt><option value="">'
+        "<label>Saved baseline execution<select data-baseline-attempt "
+        'aria-label="Saved baseline execution"><option value="">'
         "Choose a run first</option></select></label>"
         '<p class="help">Choose a saved execution above, or paste exact IDs below. '
         "The picker lists the latest 50 plans and 20 executions per selected plan.</p>"
