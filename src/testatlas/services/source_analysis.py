@@ -8,6 +8,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from testatlas.domain.api_workflow import ApiWorkflowDocument, api_workflow_expectation
+from testatlas.domain.query_parameters import query_expectation, query_parameters
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import (
     AnalysisModule,
@@ -283,6 +284,19 @@ def analyze_sources(
                         locator = f"/paths/{pointer}/{method}/responses/{code}"
                         security = operation.get("security", document.get("security", []))
                         bearer = supported_bearer(document, security)
+                        path_parameters = path_item.get("parameters", [])
+                        op_parameters = operation.get("parameters", [])
+                        try:
+                            query = query_parameters(path_parameters, op_parameters)
+                            if _SECRET.search(json.dumps(query)):
+                                raise ValueError("Credential-like query value.")
+                            supported_parameters = True
+                        except ValueError:
+                            query = {}
+                            supported_parameters = False
+                            warnings.append(
+                                f"{path}: {method.upper()} {route} has unsupported parameters."
+                            )
                         fragment = json.dumps(
                             {
                                 "auth": {"type": "http", "scheme": "bearer"} if bearer else None,
@@ -290,33 +304,29 @@ def analyze_sources(
                                 "path": route,
                                 "response_status": code,
                                 "response": responses[code],
+                                **(
+                                    {
+                                        "query_parameters": {
+                                            "path": path_parameters,
+                                            "operation": op_parameters,
+                                        }
+                                    }
+                                    if path_parameters != [] or op_parameters != []
+                                    else {}
+                                ),
                             },
                             ensure_ascii=True,
                         )
                         ref = add_evidence(path, content, "contract", locator, fragment)
-                        expected = (
-                            f"A successful {method.upper()} {route} response uses HTTP {code}."
-                        )
-                        # GET proposals only; no inferred credentials, payloads, or path data.
-                        path_parameters = path_item.get("parameters", [])
-                        op_parameters = operation.get("parameters", [])
-                        valid_parameters = isinstance(path_parameters, list) and isinstance(
-                            op_parameters, list
-                        )
-                        parameters = [*path_parameters, *op_parameters] if valid_parameters else []
-                        security = operation.get("security", document.get("security", []))
+                        expected = query_expectation(method.upper(), route, code, query)
                         eligible = (
                             method == "get"
                             and "{" not in route
                             and "}" not in route
                             and isinstance(security, list)
                             and (not security or bearer)
-                            and valid_parameters
+                            and supported_parameters
                             and not operation.get("requestBody")
-                            and all(
-                                isinstance(p, dict) and not p.get("required") and "$ref" not in p
-                                for p in parameters
-                            )
                         )
                         facts.append(
                             SourceFact(
@@ -329,6 +339,7 @@ def analyze_sources(
                                 expected_behavior=expected,
                                 automatic_proposal=eligible,
                                 requires_bearer=bearer,
+                                query_params=query,
                             )
                         )
             except (json.JSONDecodeError, RecursionError, TypeError, ValueError) as exc:

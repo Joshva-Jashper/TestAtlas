@@ -269,6 +269,12 @@ def render_source_panel(plan, analysis, proposals, providers):
                     f"{escape(test['title'])} — HTTP {test['expected_http_status']} "
                     f"({test['expectation_basis']})</label></p>"
                 )
+                if test.get("query_params"):
+                    html += (
+                        "<p>Synthetic query inputs: review their business validity "
+                        "before execution.</p>"
+                        "<pre>" + escape(json.dumps(test["query_params"], indent=2)) + "</pre>"
+                    )
                 if test["ui_flow"] is not None:
                     html += "<pre>" + escape(json.dumps(test["ui_flow"], indent=2)) + "</pre>"
                     html += (

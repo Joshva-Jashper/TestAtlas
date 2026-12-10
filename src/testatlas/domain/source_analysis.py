@@ -3,9 +3,10 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testatlas.domain.api_workflow import ApiWorkflow
+from testatlas.domain.query_parameters import validate_query
 from testatlas.domain.testcases import CandidateTestCase
 from testatlas.domain.ui_flow import UiFlow
 
@@ -33,6 +34,10 @@ class SourceFact(BaseModel):
     expected_behavior: str = Field(max_length=500)
     requires_bearer: bool = False
     automatic_proposal: bool = False
+    query_params: dict[str, str | int | float | bool] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    _query = field_validator("query_params", mode="before")(validate_query)
     api_workflow: ApiWorkflow | None = None
     ui_flow: UiFlow | None = None
 

@@ -24,6 +24,7 @@ _DEFINITION_FIELDS = {
     "expected_http_status",
     "requires_bearer",
     "response_shape",
+    "query_params",
     "ui_flow",
     "api_workflow",
     "discover_dom",

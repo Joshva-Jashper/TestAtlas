@@ -14,6 +14,14 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "synthetic_query_inputs": (
+        "Synthetic query inputs",
+        "Schema-valid synthetic values may not identify valid application data or state.",
+        (
+            "Review the saved query values and target data before treating this "
+            "as an application defect.",
+        ),
+    ),
     "worker_interruption": (
         "Worker interruption",
         "The interrupted worker did not commit verified test outcomes.",
@@ -385,6 +393,9 @@ def build_failure_report(plan, attempt):
                         "without a more specific structured mismatch."
                     )
                     keys.append("runner_or_evidence")
+                if case.query_params:
+                    keys.append("synthetic_query_inputs")
+                    text += " Query inputs are synthetic; their business validity needs review."
                 if case.expectation_basis == "assumption":
                     text += " Confirm this assumption before treating the mismatch as a defect."
         artifacts = tuple(

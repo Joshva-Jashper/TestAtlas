@@ -8,6 +8,7 @@ import sys
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -31,6 +32,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
     }
     paths = (
         "/good",
+        "/query",
         "/big-integer",
         "/missing",
         "/type",
@@ -46,7 +48,29 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             "paths": {
                 path: {
                     "get": {
-                        "responses": {"201": {"content": {"application/json": {"schema": schema}}}}
+                        "parameters": [
+                            {
+                                "name": "limit",
+                                "in": "query",
+                                "required": True,
+                                "schema": {"type": "integer", "enum": [2]},
+                            },
+                            {
+                                "name": "search",
+                                "in": "query",
+                                "required": True,
+                                "schema": {"type": "string", "enum": ["a&b=#c ?"]},
+                            },
+                            {
+                                "name": "enabled",
+                                "in": "query",
+                                "required": True,
+                                "schema": {"type": "boolean"},
+                            },
+                        ]
+                        if path == "/query"
+                        else [],
+                        "responses": {"201": {"content": {"application/json": {"schema": schema}}}},
                     }
                 }
                 for path in paths
@@ -81,17 +105,25 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         "/large": b" " * 65537,
         "/nan": b'{"id":NaN}',
     }
+    responses["/query"] = b'{"id":1}'
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             calls.append((self.command, self.path))
-            self.send_response(200 if self.path == "/status" else 201)
+            parsed = urlsplit(self.path)
+            path = parsed.path
+            valid_query = path != "/query" or parse_qs(parsed.query) == {
+                "limit": ["2"],
+                "search": ["a&b=#c ?"],
+                "enabled": ["true"],
+            }
+            self.send_response(400 if not valid_query else 200 if path == "/status" else 201)
             self.send_header(
-                "Content-Type", "text/plain" if self.path == "/media" else "application/json"
+                "Content-Type", "text/plain" if path == "/media" else "application/json"
             )
             self.end_headers()
-            self.wfile.write(responses[self.path])
+            self.wfile.write(responses[path])
 
         def log_message(self, *args):
             pass
@@ -112,9 +144,11 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             timeout=60,
         )
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "7 failed, 2 passed" in result.stdout
+        assert "7 failed, 3 passed" in result.stdout
         assert "sensitive-value-never-log" not in result.stdout + result.stderr
-        assert set(calls) == {("GET", path) for path in paths}
+        assert {(method, urlsplit(path).path) for method, path in calls} == {
+            ("GET", path) for path in paths
+        }
         errors = {
             "/missing": "$/id:missing",
             "/type": "$/id:expected_integer",
@@ -127,7 +161,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             observed = json.loads(
                 (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
             )
-            if case.path in {"/good", "/big-integer"}:
+            if case.path in {"/good", "/big-integer", "/query"}:
                 assert observed["actual_http_status"] == 201 and observed["json_shape_matches"]
                 assert observed["error_code"] is None
             else:
