@@ -186,6 +186,8 @@ class GitHubMetadataClient:
             requested.append(("package_json", "package.json", MAX_FILE_BYTES))
         if ".nvmrc" in files:
             requested.append(("nvmrc", ".nvmrc", 256))
+        if "testatlas.setup.json" in files:
+            requested.append(("setup_config", "testatlas.setup.json", 4096))
         if vite_config_path is not None:
             requested.append(("vite_config", vite_config_path, MAX_FILE_BYTES))
 
@@ -212,6 +214,7 @@ class GitHubMetadataClient:
             root_files=frozenset(files),
             package_json=content_by_name.get("package.json"),
             nvmrc=content_by_name.get(".nvmrc"),
+            setup_config=content_by_name.get("testatlas.setup.json"),
             vite_config_path=vite_config_path,
             vite_config=content_by_name.get(vite_config_path) if vite_config_path else None,
             unreadable_files=unreadable_files,

@@ -104,3 +104,10 @@ The local development environment has no Docker daemon. Local mocked transport t
 kernel isolation. Even a green controlled-fixture workflow does not close the full threat-model
 gates or validate arbitrary Vite applications. Private repository checkout, package-proxy enforcement,
 external orphan reconciliation, and actual Playwright/API suite execution remain outstanding.
+
+## Additional Express setup profile
+
+The [Express/npm profile](express-setup.md) uses the same fixed npm steps and offline worker, with
+explicit readiness data from `testatlas.setup.json`. It requires matching source evidence and an
+approved preloaded image/cache, supplies a bounded `PORT` value, and probes only workload loopback.
+It does not introduce caller commands, arbitrary environment inputs or online workload installation.

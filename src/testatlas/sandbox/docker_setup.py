@@ -177,6 +177,7 @@ class DockerSetupBackend:
             "npm_config_fund=false",
             "--env",
             "npm_config_logs_max=0",
+            *(("--env", f"PORT={request.port}") if request.profile == "node-npm-express" else ()),
             "--entrypoint=node",
             request.security.image_ref,
             "-e",
@@ -235,7 +236,8 @@ class DockerSetupBackend:
             # The probe runs inside the workload network, never against host or caller URLs.
             probe = (
                 "const http=require('node:http');setTimeout(()=>process.exit(2),1500);"
-                f"http.get({{hostname:'127.0.0.1',port:{request.port},path:'/'}},"
+                f"http.get({{hostname:'127.0.0.1',port:{request.port},"
+                f"path:{json.dumps(request.health_check_path)}}},"
                 "r=>{r.resume();process.exit(r.statusCode===200?0:2)})"
                 ".on('error',()=>process.exit(2));"
             )

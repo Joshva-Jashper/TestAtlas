@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testatlas.domain.setup import RepositorySetupPlan
+from testatlas.domain.ui_flow import concrete_path
 
 _SHA256_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 _COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
@@ -46,7 +47,12 @@ class SandboxSecurityPolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    image_ref: str = Field(pattern=r"^[a-z0-9.-]+(?:/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$")
+    image_ref: str = Field(
+        pattern=(
+            r"^[a-z0-9.-]+(?::[0-9]{1,5})?(?:/[a-z0-9._-]+)+"
+            r"@sha256:[0-9a-f]{64}$"
+        )
+    )
     platform: Literal["linux/amd64", "linux/arm64"]
     seccomp_profile_digest: str = Field(pattern=_SHA256_PATTERN.pattern)
     mandatory_lsm_profile_digest: str = Field(pattern=_SHA256_PATTERN.pattern)
@@ -139,15 +145,18 @@ class SandboxRunRequest(BaseModel):
     commit_sha: str = Field(pattern=_COMMIT_PATTERN.pattern)
     runtime: Literal["node"]
     runtime_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
-    profile: Literal["node-npm-vite"]
+    profile: Literal["node-npm-vite", "node-npm-express"]
     port: int = Field(ge=1, le=65535)
-    health_check_path: Literal["/"]
+    health_check_path: str = Field(min_length=1, max_length=400)
+    _health = field_validator("health_check_path")(concrete_path)
     steps: tuple[SandboxStep, ...] = Field(min_length=2, max_length=3)
     limits: SandboxLimits
     security: SandboxSecurityPolicy
 
     @model_validator(mode="after")
     def validate_run_plan(self) -> SandboxRunRequest:
+        if self.profile == "node-npm-vite" and self.health_check_path != "/":
+            raise ValueError("Vite readiness remains scoped to its root path.")
         names = tuple(step.name for step in self.steps)
         if names not in (("install", "start"), ("install", "build", "start")):
             raise ValueError("Steps must be install, optional build, then start.")
@@ -168,7 +177,10 @@ def build_sandbox_run_request(
     security: SandboxSecurityPolicy,
 ) -> SandboxRunRequest:
     """Create a strict initial-profile request; reject anything needing a caller override."""
-    if setup_plan.status != "ready" or setup_plan.profile != "node-npm-vite":
+    if setup_plan.status != "ready" or setup_plan.profile not in {
+        "node-npm-vite",
+        "node-npm-express",
+    }:
         raise ValueError("Only a ready initial-profile setup plan may enter runner planning.")
     if setup_plan.commit_sha != setup_plan.commit_sha.lower() or not _COMMIT_PATTERN.fullmatch(
         setup_plan.commit_sha
@@ -182,7 +194,8 @@ def build_sandbox_run_request(
         or setup_plan.install_command != "npm ci"
         or setup_plan.start_command != "npm run start"
         or setup_plan.port is None
-        or setup_plan.health_check_path != "/"
+        or setup_plan.health_check_path is None
+        or (setup_plan.profile == "node-npm-vite" and setup_plan.health_check_path != "/")
     ):
         raise ValueError("The setup plan does not match the supported execution contract.")
     if setup_plan.build_command not in (None, "npm run build"):
@@ -217,22 +230,46 @@ def build_sandbox_run_request(
         for item in evidence
     ):
         raise ValueError("The setup plan lacks evidence for its start script.")
-    vite_config_sources = {
-        item.source_path
-        for item in evidence
-        if item.field == "framework"
-        and item.value == "Vite"
-        and re.fullmatch(r"vite\.config\.(?:[cm]?[jt]s)", item.source_path)
-        and item.confidence == "high"
-    }
-    if not vite_config_sources or not any(
-        item.field == "port"
-        and item.value == str(setup_plan.port)
-        and item.source_path in vite_config_sources
-        and item.confidence == "high"
-        for item in evidence
-    ):
-        raise ValueError("The setup plan lacks Vite configuration evidence for its port.")
+    if setup_plan.profile == "node-npm-express":
+        if not any(
+            item.field == "framework"
+            and item.value == "Express"
+            and item.source_path
+            in {"package.json#dependencies.express", "package.json#devDependencies.express"}
+            and item.confidence == "high"
+            for item in evidence
+        ):
+            raise ValueError("Express dependency evidence is required.")
+        for field, value in (
+            ("profile", setup_plan.profile),
+            ("port", str(setup_plan.port)),
+            ("health_check_path", setup_plan.health_check_path),
+        ):
+            if not any(
+                item.field == field
+                and item.value == value
+                and item.source_path == "testatlas.setup.json#" + field
+                and item.confidence == "high"
+                for item in evidence
+            ):
+                raise ValueError("Explicit Express readiness evidence is required.")
+    else:
+        vite_config_sources = {
+            item.source_path
+            for item in evidence
+            if item.field == "framework"
+            and item.value == "Vite"
+            and re.fullmatch(r"vite\.config\.(?:[cm]?[jt]s)", item.source_path)
+            and item.confidence == "high"
+        }
+        if not vite_config_sources or not any(
+            item.field == "port"
+            and item.value == str(setup_plan.port)
+            and item.source_path in vite_config_sources
+            and item.confidence == "high"
+            for item in evidence
+        ):
+            raise ValueError("The setup plan lacks Vite configuration evidence for its port.")
     if setup_plan.build_command is not None and not any(
         item.field == "build_command"
         and item.value == "npm run build"
@@ -271,7 +308,7 @@ def build_sandbox_run_request(
         commit_sha=setup_plan.commit_sha,
         runtime=setup_plan.runtime,
         runtime_version=setup_plan.runtime_version,
-        profile="node-npm-vite",
+        profile=setup_plan.profile,
         port=setup_plan.port,
         health_check_path=setup_plan.health_check_path,
         steps=tuple(steps),

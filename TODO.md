@@ -84,6 +84,7 @@ The milestone guide is the current acceptance summary; older entries below recor
 - [x] Supply execution-only named UI credentials and per-test API bearer tokens, with restricted evidence and no saved credential values.
 - [x] Compile explicit reviewed API CRUD workflows with one captured resource ID, bounded synthetic JSON and separate cleanup evidence.
 - [x] Add authenticated paginated execution history, exact snapshots and cross-run comparisons of unchanged reviewed checks, with private evidence links.
+- [x] Add a single-server Express/npm setup profile with pinned readiness declarations, offline cache installation and real Docker UI/API fixture coverage.
 - [ ] Infer workflows; deepen diagnosis, discovery coverage, richer authentication and multi-resource API flows.
 
 - [x] Source-backed planning: bounded commit-pinned source reads, OpenAPI JSON contract expectations,

@@ -68,6 +68,10 @@ attempts/runs/commits. Only unchanged reviewed checks with passed/failed outcome
 comparisons; changed, ambiguous, added/removed and unobserved checks remain distinct. This does not
 establish root causes, flakiness or performance trends.
 
+A root Express/npm setup profile now uses `testatlas.setup.json` for an explicit port/readiness
+path, fixed npm steps and the existing offline dependency-cache boundary. Vite remains supported;
+additional runtimes, mixed roots, databases and dependent services require future profiles.
+
 Remaining: inferred UI workflows, general OpenAPI mutation and richer API compilation, deeper browser coverage, grounded root-cause
 diagnosis, private GitHub App access, deployed-URL intake, tenant authentication, credential vaults,
 quotas and production orchestration. These milestones are not equal percentages of completion.
