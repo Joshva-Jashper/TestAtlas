@@ -79,6 +79,7 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
         if (button.dataset.executionAction === "start") {
           useCredentials = fields.some(input => input.required || input.value);
           if (useCredentials) {
+            controls.querySelector("[data-test-credentials]").open = true;
             if (fields.some(input => !input.reportValidity()) ||
                 !controls.querySelector("[data-allow-test-credentials]").reportValidity()) return;
             fields.forEach(input => {
@@ -106,7 +107,6 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
         }
       });
     });
-    if (controls.dataset.active === "true") setTimeout(() => location.reload(), 3000);
   }
   const queue = document.querySelector("[data-queue-run]");
   if (queue) {
@@ -127,9 +127,6 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
         }
       });
     });
-    if (queue.dataset.pending === "true") setTimeout(() => {
-      if (document.activeElement?.type !== "password") location.reload();
-    }, 3000);
   }
   const panel = document.querySelector("[data-source-run]");
   if (!panel) return;

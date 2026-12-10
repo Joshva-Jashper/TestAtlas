@@ -1,0 +1,72 @@
+# TestAtlas frontend workspace
+
+The existing FastAPI application serves the frontend; no separate Node install or frontend server is
+required. Open `/` or `/dashboard/runs` after starting the application. Authentication remains the
+existing single-owner HTTP Basic login: username `testatlas`, password from your private
+`TESTATLAS_RUN_ACCESS_TOKEN`. Use HTTPS if accessing it beyond local development.
+
+## Available screens
+
+| Screen | Features connected to the existing backend |
+| --- | --- |
+| Runs & repositories | Public GitHub URL intake, inline request errors, saved-run links, search/status filters, empty state and bounded summary counts |
+| Run overview | Pinned commit, setup status/blockers, scripts/runtime/evidence, source provenance and scope limitations |
+| Modules | Full discovered inventory including uncovered components/services, type/search filters, separate UI/API status graphs and expandable saved definitions |
+| Test planning | Source analysis, evidence review, deterministic proposals, request-only BYOK provider/model settings and reviewed compilation |
+| Setup and execution | Preflight checks/cancellation, immediate execution, explicit test credential consent, durable queue requests/cancellation and live phase observations |
+| Results & evidence | Structured UI/API observations, expectation basis, authenticated screenshots/traces/downloads and evidence-bound failure explanations |
+| History | Saved execution snapshots, older-history loading, previous-execution comparison and baseline selectors with exact-ID fallback |
+| Queue & workers | Contact/slot/cleanup diagnostics, active queue requests and cancellation, read-only recovery audit |
+| Getting started | Supported application/test/provider scope, run choices and dedicated-worker/recovery guidance |
+
+All saved-data pages and JavaScript assets retain the same authentication and no-store policy.
+Screenshots load only through same-origin authenticated artifact endpoints; existing integrity and
+run/attempt scope checks still apply. No external font, UI library, analytics or asset service is loaded.
+
+## First run
+
+1. Install locked dependencies with `uv sync --locked --extra dev`.
+2. Set `TESTATLAS_RUN_ACCESS_TOKEN` to a private random value of at least 32 characters.
+3. Start `uv run uvicorn testatlas.main:app --host 127.0.0.1 --port 8000`.
+4. Open `http://127.0.0.1:8000/`, authenticate, and paste a public GitHub repository URL.
+5. Choose **Analyze repository**. A saved plan opens automatically; no application is started.
+6. Inspect modules and setup blockers, then use **Test planning** to analyze source and review checks.
+7. Create a reviewed executable run, or inspect/download the saved smoke definitions.
+8. Use execution controls only with a configured isolated backend or dedicated queue worker.
+
+The default API has no execution backend. The UI states this explicitly; starting immediate execution
+records a blocker. Queuing saves work for a separately running dedicated worker. A ready inferred
+profile is not runtime success. See [execution workers](execution-worker.md) and
+[durable queue setup](execution-queue.md) before enabling execution.
+
+## Interaction and data rules
+
+- Summary counts use saved plans and latest actual outcomes, with their scope stated. They never
+  fabricate a sample pass rate. The run list displays the latest 50 plans.
+- Discovery inspections are labelled separately from functional test execution. Uncovered modules
+  remain in the inventory even when no tests target them.
+- Baseline selectors show supported saved plans for the same repository and the latest 20 executions
+  of a chosen plan. Exact IDs remain available for older or explicitly chosen comparisons.
+- History can load older execution pages from the existing bounded history endpoint.
+- Queue diagnostics and recovery audit are observations. Browser controls cannot apply recovery;
+  the existing offline operator process and stopped-worker review are still required.
+- API keys and test credentials are neither persisted in browser storage nor rendered back from saved
+  settings. Existing provider/source-sharing and test-credential consent remain mandatory. Keys are
+  cleared before requests are sent; credentialed runs omit raw captures as before.
+- Polling defers refresh while a field is focused, a password/key is entered, or a request is in flight.
+  Refresh occurs only while idle on active run/queue views or the worker-status page.
+- Keyboard focus, skip navigation, semantic labels, textual status badges, collapsible definitions and
+  responsive navigation support desktop and mobile use. Wide module/result tables scroll within their
+  own containers rather than expanding the page.
+
+Private repository connections, deployed-URL intake, user/organization accounts and saved-key vaults
+remain unsupported. The frontend does not show controls that pretend those backends exist.
+
+## Validation
+
+API tests verify authenticated screens/assets, intake and immutable saved plans, error/CSP behavior,
+recovery audit escaping, active queue views and scoped screenshot delivery. Browser CI exercises empty
+intake, request errors, repository creation, module/run filters, setup blockers, queue cancellation,
+credential preservation during polling, history pagination and 390px layouts. Existing browser checks
+continue to cover source consent/BYOK, compilation, credentialed execution, browser discovery and saved
+baseline comparisons. Dedicated Docker checks continue to validate the isolated execution pipeline.

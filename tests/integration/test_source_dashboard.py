@@ -223,8 +223,16 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
                 playwright.expect(
                     page.get_by_role("heading", name="Execution snapshot and comparison")
                 ).to_be_visible()
-                page.get_by_label("Baseline run ID").fill(str(plan.run_id))
-                page.get_by_label("Baseline attempt ID").fill(str(baseline.attempt_id))
+                page.get_by_label("Saved baseline run", exact=True).select_option(str(plan.run_id))
+                page.get_by_label("Saved baseline execution", exact=True).select_option(
+                    str(baseline.attempt_id)
+                )
+                playwright.expect(page.get_by_label("Baseline run ID", exact=True)).to_have_value(
+                    str(plan.run_id)
+                )
+                playwright.expect(
+                    page.get_by_label("Baseline attempt ID", exact=True)
+                ).to_have_value(str(baseline.attempt_id))
                 page.get_by_role("button", name="Compare executions").click()
                 playwright.expect(
                     page.get_by_role("heading", name="Observed changes")

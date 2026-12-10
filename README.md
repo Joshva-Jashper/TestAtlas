@@ -6,6 +6,10 @@ and [source-backed test proposals with bring-your-own model](docs/source-plannin
 dashboards show module graphs, verified outcomes, evidence and source review. Private GitHub access,
 broader behavioral test generation and production tenant controls remain outstanding.
 
+## Open the workspace
+
+The [frontend workspace](docs/frontend-workspace.md) is served by the existing FastAPI app. Set your private `TESTATLAS_RUN_ACCESS_TOKEN`, start `uv run uvicorn testatlas.main:app --host 127.0.0.1 --port 8000`, and open **http://127.0.0.1:8000/**. Sign in as `testatlas` with that token, paste a public GitHub URL and choose **Analyze repository**. The interface includes run/module review, BYOK planning, execution and queue controls, evidence, comparisons, worker diagnostics and a getting-started guide. A dedicated worker is still required to execute tests.
+
 ## Implementation progress
 
 [Milestone 1 of 4](docs/milestones.md) adds public-repository run creation at `POST /api/v1/runs`, authenticated saved plans and UI/API graphs at `/dashboard/runs`, and downloadable pytest/Playwright smoke bundles. These tests use explicit assumptions and start as not run; unsupported setups show blockers. Set `TESTATLAS_RUN_ACCESS_TOKEN` (at least 32 characters) to enable this single-owner workflow. Sign in as `testatlas` using that token as the password. See the milestone guide for setup, limitations, and the next three milestones.

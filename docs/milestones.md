@@ -109,3 +109,7 @@ key publicly without separate access, request, and cost controls.
 
 The local environment has no Docker daemon; local unit/API checks are separate from the real
 Docker/browser fixture workflow. See the execution guide for validation scope and deployment gates.
+
+## Frontend for implemented features
+
+The [responsive frontend workspace](frontend-workspace.md) now connects the existing public-repository intake, saved plans, full module inventory, UI/API graphs, source/AI review, setup and execution controls, private evidence, history/comparisons and worker/queue/recovery diagnostics. Browser users can create a plan without using the API reference. Accounts, private repository authorization, saved key vaults and unsupported runtime profiles remain future backend work.
