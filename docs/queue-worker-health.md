@@ -54,6 +54,6 @@ After a hard process exit, the last contact ages out while the durable attempt a
 The dashboard reports missing/stale owner contact without changing the execution status to a fabricated
 failure or pass. Test results, cleanup confirmation and contact observations remain separate.
 
-See [the queue guide](execution-queue.md) for launch and cancellation instructions. Automatic orphan
-reconciliation, reviewed recovery actions, heartbeat coverage for direct/preflight workers, alerting,
+See [the queue guide](execution-queue.md) for launch and cancellation instructions. The [offline operator command](operator-reconciliation.md) supports reviewed cleanup of newly bound
+attempts after all workers are stopped. Automatic orphan reconciliation, browser recovery actions, heartbeat coverage for direct/preflight workers, alerting,
 distributed scheduling and independent production sandbox review remain outstanding.

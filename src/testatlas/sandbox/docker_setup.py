@@ -69,6 +69,13 @@ def _canonical_image(value: str) -> str:
 
 
 class DockerSetupBackend:
+    async def daemon_identity(self):
+        result = await self.cli.call("info", "--format", "{{.ID}}")
+        identity = result.stdout.decode("ascii", errors="replace").strip()
+        if result.code or not re.fullmatch(r"[A-Za-z0-9:_-]{1,200}", identity):
+            raise SetupFailure("daemon_identity_unavailable")
+        return identity
+
     def __init__(self, profiles: DockerProfiles, cli: DockerCLI | None = None) -> None:
         self.profiles = profiles
         self.cli = cli or DockerCLI()
@@ -132,6 +139,8 @@ class DockerSetupBackend:
             request.security.platform,
             "--label",
             "testatlas.kind=setup",
+            "--label",
+            f"testatlas.attempt={request.run_id}",
             "--label",
             f"testatlas.expires={expires.isoformat()}",
             "--network=none",

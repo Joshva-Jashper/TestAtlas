@@ -110,6 +110,16 @@ class PreflightService:
                 )
                 return
             async with asyncio.timeout(self.policy.limits.wall_time_seconds):
+                if hasattr(self.backend, "daemon_identity"):
+                    from testatlas.services.reconciliation import ReconciliationStore
+
+                    identity = await self.backend.daemon_identity()
+                    await durable_write(
+                        ReconciliationStore(self.store).bind,
+                        attempt.attempt_id,
+                        identity,
+                        self.policy.limits.wall_time_seconds,
+                    )
                 await phase("checkout")
                 source = await self.source.fetch(request)
                 await save(source_sha256=source.sha256)

@@ -14,6 +14,11 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "worker_interruption": (
+        "Worker interruption",
+        "The interrupted worker did not commit verified test outcomes.",
+        ("Review the recovery audit and worker health before requesting a new execution.",),
+    ),
     "redis_dependency": (
         "Redis dependency readiness",
         "The declared Redis runtime or readiness could not be verified.",
@@ -160,6 +165,16 @@ def build_failure_report(plan, attempt):
         summary = "Execution was cancelled; unfinished checks are not verified."
     elif attempt.status == "running":
         summary = "Execution is still running; this explanation is a changing snapshot."
+    elif (
+        attempt.reason_code == "worker_interrupted"
+        and not attempt.outcomes
+        and attempt.cleanup_confirmed
+    ):
+        summary = (
+            "Worker interruption left no verified test outcomes. "
+            "Cleanup was reconciled; no application defect can be inferred."
+        )
+        root_keys.append("worker_interruption")
     elif (
         attempt.status == "failed"
         and not attempt.outcomes

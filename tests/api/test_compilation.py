@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import zipfile
@@ -39,6 +40,9 @@ def test_compilation_download_execution_blocker_and_persistence(tmp_path):
         assert "Start isolated execution" in page.text and "Content SHA-256" in page.text
         assert "1 contract tests" in client.get("/dashboard/runs", auth=AUTH).text
         assert client.post(new_root + "/executions", auth=AUTH).status_code == 202
+        client.portal.call(
+            lambda: asyncio.gather(*client.app.state.execution_service.tasks.values())
+        )
         assert (
             client.get(new_root + "/executions/latest", auth=AUTH).json()["reason_code"]
             == "execution_not_configured"
