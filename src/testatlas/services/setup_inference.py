@@ -4,7 +4,12 @@ import json
 import re
 from typing import Any
 
-from testatlas.domain.setup import RepositorySetupPlan, SetupEvidence, SetupSnapshot
+from testatlas.domain.setup import (
+    ExpressSetupDeclaration,
+    RepositorySetupPlan,
+    SetupEvidence,
+    SetupSnapshot,
+)
 
 _EXACT_NODE_VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 _NODE_MINIMUM = re.compile(r"^\s*>=\s*v?(\d+)\.(\d+)\.(\d+)\s*$")
@@ -228,6 +233,31 @@ def infer_repository_setup(snapshot: SetupSnapshot) -> RepositorySetupPlan:
     has_vite_config = bool(vite_config_path and _VITE_CONFIG.fullmatch(vite_config_path))
     has_vite_dependency = "vite" in dependencies or "vite" in dev_dependencies
     is_vite = has_vite_config and (has_vite_dependency or "vite" in str(start_script))
+    has_express = "express" in dependencies or "express" in dev_dependencies
+    if (
+        has_express
+        or snapshot.setup_config is not None
+        or "testatlas.setup.json" in snapshot.root_files
+    ):
+        source = (
+            "package.json#dependencies.express"
+            if "express" in dependencies
+            else "package.json#devDependencies.express"
+        )
+        return _infer_express(
+            snapshot,
+            has_express,
+            is_vite,
+            source,
+            evidence,
+            blockers,
+            runtime=runtime,
+            runtime_version=runtime_version,
+            package_manager=package_manager,
+            install_command=install_command,
+            start_command=start_command,
+            build_command=build_command,
+        )
     if is_vite:
         evidence.append(
             SetupEvidence(
@@ -315,4 +345,101 @@ def infer_repository_setup(snapshot: SetupSnapshot) -> RepositorySetupPlan:
         health_check_path=health_check_path,
         evidence=tuple(evidence),
         blockers=tuple(dict.fromkeys(blockers)),
+    )
+
+
+def _infer_express(snapshot, has_express, is_vite, source, evidence, blockers, **commands):
+    if has_express:
+        evidence.append(
+            SetupEvidence(field="framework", value="Express", source_path=source, confidence="high")
+        )
+    else:
+        blockers.append(
+            "The selected Express profile requires a direct Express dependency in package.json."
+        )
+    if is_vite:
+        blockers.append("Mixed Vite/Express roots are not supported by this single-server profile.")
+    declaration = None
+    if snapshot.setup_config is None:
+        blockers.append(
+            "Express requires testatlas.setup.json with an explicit port and readiness path."
+        )
+    else:
+        try:
+            if (
+                "testatlas.setup.json" not in snapshot.root_files
+                or len(snapshot.setup_config.encode()) > 4096
+            ):
+                raise ValueError("Setup declaration unavailable")
+
+            def unique_object(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("Duplicate setup declaration property")
+                    result[key] = value
+                return result
+
+            declaration = ExpressSetupDeclaration.model_validate(
+                json.loads(snapshot.setup_config, object_pairs_hook=unique_object)
+            )
+        except (ValueError, TypeError, RecursionError):
+            blockers.append(
+                "testatlas.setup.json is invalid or exceeds the supported "
+                "Express readiness profile."
+            )
+    port = declaration.port if declaration else None
+    health = declaration.health_check_path if declaration else None
+    if declaration:
+        for field, value in (
+            ("profile", declaration.profile),
+            ("port", str(port)),
+            ("health_check_path", health),
+        ):
+            evidence.append(
+                SetupEvidence(
+                    field=field,
+                    value=value,
+                    source_path="testatlas.setup.json#" + field,
+                    confidence="high",
+                    note="Explicit readiness declaration; "
+                    "application behavior is not yet verified.",
+                )
+            )
+    if declaration and declaration.services:
+        evidence.append(
+            SetupEvidence(
+                field="services",
+                value=json.dumps(
+                    [item.model_dump(mode="json") for item in declaration.services], sort_keys=True
+                ),
+                source_path="testatlas.setup.json#services",
+                confidence="high",
+                note="Exact-version ephemeral Redis dependency; "
+                "runtime availability remains unverified.",
+            )
+        )
+    supported = has_express and not is_vite and commands["package_manager"] is not None
+    ready = (
+        supported
+        and declaration is not None
+        and not blockers
+        and (
+            commands["package_manager"] == "npm"
+            and commands["install_command"] == "npm ci"
+            and commands["runtime"] == "node"
+            and commands["runtime_version"] is not None
+            and commands["start_command"] is not None
+        )
+    )
+    return RepositorySetupPlan(
+        status="ready" if ready else "needs_review" if supported else "unsupported",
+        profile="node-npm-express" if supported else None,
+        commit_sha=snapshot.commit_sha,
+        port=port,
+        health_check_path=health,
+        services=declaration.services if declaration else (),
+        evidence=tuple(evidence),
+        blockers=tuple(dict.fromkeys(blockers)),
+        **commands,
     )

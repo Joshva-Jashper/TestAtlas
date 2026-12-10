@@ -2,7 +2,7 @@ name: Offline preflight fixture
 
 on:
   push:
-    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution, codex/ui-interaction-tests, codex/static-ui-discovery, codex/live-dom-discovery, codex/evidence-failure-explanations, codex/ordered-ui-journeys, codex/request-only-test-credentials, codex/reviewed-api-workflows]
+    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution, codex/ui-interaction-tests, codex/static-ui-discovery, codex/live-dom-discovery, codex/evidence-failure-explanations, codex/ordered-ui-journeys, codex/request-only-test-credentials, codex/reviewed-api-workflows, codex/express-setup-profile, codex/express-redis-dependency]
   workflow_dispatch:
 
 permissions:
@@ -71,5 +71,11 @@ jobs:
           PY
           sudo apparmor_parser -r tests/fixtures/runner.apparmor
           echo "TESTATLAS_RUNNER_SECCOMP=$RUNNER_TEMP/testatlas-runner-seccomp.json" >> "$GITHUB_ENV"
+      - name: Build and pin the controlled Express dependency-cache image
+        run: |
+          docker build -f tests/fixtures/express.Dockerfile -t localhost:5000/testatlas-express:fixture tests/fixtures
+          docker push localhost:5000/testatlas-express:fixture
+          express_image=$(docker image inspect localhost:5000/testatlas-express:fixture --format '{{index .RepoDigests 0}}')
+          echo "TESTATLAS_EXPRESS_FIXTURE_IMAGE=$express_image" >> "$GITHUB_ENV"
       - name: Run offline install, build, readiness, and cancellation checks
         run: uv run --locked pytest tests/integration -q

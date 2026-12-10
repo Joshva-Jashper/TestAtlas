@@ -5,7 +5,15 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PreflightPhase = Literal[
-    "queued", "checkout", "provisioning", "runtime", "install", "build", "starting", "readiness"
+    "queued",
+    "checkout",
+    "provisioning",
+    "runtime",
+    "dependencies",
+    "install",
+    "build",
+    "starting",
+    "readiness",
 ]
 
 

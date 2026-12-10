@@ -14,6 +14,14 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "redis_dependency": (
+        "Redis dependency readiness",
+        "The declared Redis runtime or readiness could not be verified.",
+        (
+            "Check the exact Redis version in the declaration and approved worker image; "
+            "review loopback readiness and available sandbox resources.",
+        ),
+    ),
     "api_resource_cleanup": (
         "Resource cleanup response",
         "The declared DELETE cleanup response did not meet its selected expectation.",
@@ -152,6 +160,22 @@ def build_failure_report(plan, attempt):
         summary = "Execution was cancelled; unfinished checks are not verified."
     elif attempt.status == "running":
         summary = "Execution is still running; this explanation is a changing snapshot."
+    elif (
+        attempt.status == "failed"
+        and not attempt.outcomes
+        and attempt.reason_code
+        in {
+            "redis_runtime_unavailable",
+            "redis_version_mismatch",
+            "redis_start_failed",
+            "redis_readiness_failed",
+        }
+    ):
+        summary = (
+            "The worker could not verify the declared Redis dependency; "
+            "application checks did not run."
+        )
+        root_keys.append("redis_dependency")
     elif attempt.status == "failed" and not attempt.outcomes:
         summary = "No verified test outcomes were recorded for the failed execution."
         root_keys.append(

@@ -77,6 +77,10 @@ enable reviewed UI login references and API bearer checks while omitting raw cap
 Reviewed [API resource workflows](docs/api-workflows.md) now compile POST/GET/PUT/PATCH/DELETE chains
 with captured IDs, literal JSON checks and explicit resource cleanup. [Execution history and comparisons](docs/execution-comparisons.md)
 highlight observed failures/recoveries while separating changed, missing and ambiguous checks.
+[Express/npm setup](docs/express-setup.md) now supports an explicit port/readiness declaration and
+offline dependency installation alongside the existing Vite profile.
+Express tests may also declare one [ephemeral, exact-version Redis dependency](docs/redis-dependency.md)
+inside the existing application sandbox, with fresh state per execution.
 Inferred workflows, deeper diagnosis and
 richer behavior remain future work.
 

@@ -64,6 +64,7 @@ class ExecutionEvent(BaseModel):
         "checkout",
         "provisioning",
         "runtime",
+        "dependencies",
         "install",
         "build",
         "starting",

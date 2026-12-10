@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "profile": "node-npm-express",
+  "port": 3000,
+  "health_check_path": "/health"
+}
