@@ -323,7 +323,11 @@ async def test_queue_rejects_attempt_and_credential_overrides(tmp_path):
     service, plan, jobs = saved_jobs(tmp_path)
     job = jobs.enqueue(plan)
     with pytest.raises(ValueError, match="cannot carry credentials"):
-        await service.start(plan, TestCredentials(allow_test_credentials=True), job_id=job.job_id)
+        await service.start(
+            plan,
+            TestCredentials(allow_test_credentials=True, values={"test_secret": "fixture-value"}),
+            job_id=job.job_id,
+        )
     with pytest.raises(ValueError, match="does not match"):
         jobs.claim(job.job_id, plan, attempt_for(mixed_plan()))
     assert jobs.get(plan.run_id, job.job_id).status == "queued"
