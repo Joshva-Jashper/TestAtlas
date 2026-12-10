@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testatlas.domain.ui_flow import concrete_path
 
@@ -26,6 +26,12 @@ class SetupSnapshot(BaseModel):
     warnings: tuple[str, ...] = ()
 
 
+class RedisDependency(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    type: Literal["redis"]
+    version: str = Field(pattern=r"^\d+\.\d+\.\d+$", max_length=30)
+
+
 class ExpressSetupDeclaration(BaseModel):
     """Bounded readiness data; never command/environment overrides or remote probe URLs."""
 
@@ -34,6 +40,9 @@ class ExpressSetupDeclaration(BaseModel):
     profile: Literal["node-npm-express"]
     port: int = Field(strict=True, ge=1, le=65535)
     health_check_path: str = Field(min_length=1, max_length=400)
+    services: tuple[RedisDependency, ...] = Field(
+        default=(), max_length=1, exclude_if=lambda value: not value
+    )
 
     @field_validator("version", mode="before")
     @classmethod
@@ -43,6 +52,12 @@ class ExpressSetupDeclaration(BaseModel):
         return value
 
     _path = field_validator("health_check_path")(concrete_path)
+
+    @model_validator(mode="after")
+    def dependency_port(self):
+        if self.services and self.port == 6379:
+            raise ValueError("Application port must differ from the fixed Redis port.")
+        return self
 
 
 class SetupEvidence(BaseModel):
@@ -69,5 +84,8 @@ class RepositorySetupPlan(BaseModel):
     start_command: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     health_check_path: str | None = None
+    services: tuple[RedisDependency, ...] = Field(
+        default=(), max_length=1, exclude_if=lambda value: not value
+    )
     evidence: tuple[SetupEvidence, ...] = ()
     blockers: tuple[str, ...] = ()

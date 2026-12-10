@@ -406,6 +406,19 @@ def _infer_express(snapshot, has_express, is_vite, source, evidence, blockers, *
                     "application behavior is not yet verified.",
                 )
             )
+    if declaration and declaration.services:
+        evidence.append(
+            SetupEvidence(
+                field="services",
+                value=json.dumps(
+                    [item.model_dump(mode="json") for item in declaration.services], sort_keys=True
+                ),
+                source_path="testatlas.setup.json#services",
+                confidence="high",
+                note="Exact-version ephemeral Redis dependency; "
+                "runtime availability remains unverified.",
+            )
+        )
     supported = has_express and not is_vite and commands["package_manager"] is not None
     ready = (
         supported
@@ -425,6 +438,7 @@ def _infer_express(snapshot, has_express, is_vite, source, evidence, blockers, *
         commit_sha=snapshot.commit_sha,
         port=port,
         health_check_path=health,
+        services=declaration.services if declaration else (),
         evidence=tuple(evidence),
         blockers=tuple(dict.fromkeys(blockers)),
         **commands,

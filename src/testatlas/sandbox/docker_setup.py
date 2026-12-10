@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -178,6 +179,7 @@ class DockerSetupBackend:
             "--env",
             "npm_config_logs_max=0",
             *(("--env", f"PORT={request.port}") if request.profile == "node-npm-express" else ()),
+            *(("--env", "REDIS_URL=redis://127.0.0.1:6379/0") if request.services else ()),
             "--entrypoint=node",
             request.security.image_ref,
             "-e",
@@ -214,6 +216,9 @@ class DockerSetupBackend:
             )
             if version.decode().strip() != f"v{request.runtime_version}":
                 raise SetupFailure("runtime_version_mismatch")
+            if request.services:
+                await phase("dependencies")
+                await self._start_redis(request, name)
             for step in request.steps:
                 if step.name == "start":
                     await phase("starting")
@@ -270,3 +275,61 @@ class DockerSetupBackend:
     ) -> None:
         async with self.application(request, source, phase):
             pass
+
+    async def _start_redis(self, request, name):
+        """Local dependency sharing application limits, namespace and watchdog teardown."""
+        uid = request.security.run_uid
+        version = await self.cli.call(
+            "exec", "--user", f"{uid}:{uid}", name, "redis-server", "--version"
+        )
+        if version.code:
+            raise SetupFailure("redis_runtime_unavailable")
+        match = re.search(rb"\bv=(\d+\.\d+\.\d+)\b", version.stdout)
+        if match is None or match.group(1).decode() != request.services[0].version:
+            raise SetupFailure("redis_version_mismatch")
+        result = await self.cli.call(
+            "exec",
+            "--user",
+            f"{uid}:{uid}",
+            "-d",
+            name,
+            "redis-server",
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            "6379",
+            "--protected-mode",
+            "yes",
+            "--save",
+            "",
+            "--appendonly",
+            "no",
+            "--dir",
+            "/tmp",
+            "--databases",
+            "1",
+            "--maxclients",
+            "32",
+            "--maxmemory",
+            "67108864",
+            "--maxmemory-policy",
+            "noeviction",
+        )
+        if result.code:
+            raise SetupFailure("redis_start_failed")
+        probe = (
+            "const net=require('node:net');setTimeout(()=>process.exit(2),1500);"
+            "const s=net.connect({host:'127.0.0.1',port:6379});"
+            "s.on('connect',()=>s.write('*1\\r\\n$4\\r\\nPING\\r\\n'));"
+            "let body='';s.on('data',d=>{body+=d.toString();"
+            "if(body==='+PONG\\r\\n')process.exit(0);if(body.length>64)process.exit(2)});"
+            "s.on('error',()=>process.exit(2));"
+        )
+        for _ in range(10):
+            ready = await self.cli.call(
+                "exec", "--user", f"{uid}:{uid}", name, "node", "-e", probe, deadline_seconds=5
+            )
+            if ready.code == 0:
+                return
+            await asyncio.sleep(0.25)
+        raise SetupFailure("redis_readiness_failed")

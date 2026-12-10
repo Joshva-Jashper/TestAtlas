@@ -364,7 +364,12 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         f"{execution_label}</p>"
         f"<p>Setup: {plan.setup.status}. Discovered modules: {len(plan.inventory.modules)}. "
         "Only selected executable tests count toward results; other modules remain uncovered.</p>"
-        f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}{execution_html}"
+        + "".join(
+            f"<p>Dependency: Redis {escape(service.version)} "
+            "(ephemeral, within the application sandbox).</p>"
+            for service in plan.setup.services
+        )
+        + f"<ul>{blockers}</ul><ul>{limitations}</ul>{preflight_html}{execution_html}"
         f'<a href="/api/v1/runs/{plan.run_id}/bundle">'
         f"Download executable {plan.suite_kind} tests</a>"
         ' · <a href="/dashboard/runs">All runs</a></section>'
