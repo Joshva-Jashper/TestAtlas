@@ -60,6 +60,7 @@ class StoredArtifact(BaseModel):
 class ExecutionEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     phase: Literal[
+        "reconciled",
         "queued",
         "checkout",
         "provisioning",

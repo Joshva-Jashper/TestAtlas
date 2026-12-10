@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,6 +25,9 @@ class RunnerPolicy(BaseModel):
 
 
 class DockerExecutionBackend:
+    async def daemon_identity(self):
+        return await self.setup.daemon_identity()
+
     supports_credentials = True
 
     def __init__(
@@ -76,11 +80,18 @@ class DockerExecutionBackend:
         cli = self.setup.cli
         name = f"testatlas-tests-{request.run_id.hex}"
         uid, limits = self.runner.run_uid, request.limits
+        expires = datetime.now(UTC) + timedelta(seconds=limits.wall_time_seconds)
         watchdog = f"import time;time.sleep({limits.wall_time_seconds})"
         args = (
             "create",
             "--name",
             name,
+            "--label",
+            "testatlas.kind=runner",
+            "--label",
+            f"testatlas.attempt={request.run_id}",
+            "--label",
+            f"testatlas.expires={expires.isoformat()}",
             "--pull=never",
             "--platform",
             request.security.platform,

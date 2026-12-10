@@ -81,6 +81,9 @@ claims to execution attempts and the shared worker slot, and supports persisted 
 dedicated polling consumer. Pending work survives restarts; interrupted attempts retain their cleanup
 hold and are never automatically replayed. Bounded [queue-consumer contact diagnostics](queue-worker-health.md) now distinguish recent/stale owner
 contact, unavailable consumers and cleanup holds without releasing locks or replaying jobs.
+An [offline operator reconciliation command](operator-reconciliation.md) now verifies exact daemon
+bindings, reviewed container state and absence before atomically auditing cleanup and releasing a held
+lease. It requires all workers stopped and never removes live containers or replays interrupted work.
 Distributed scheduling and automatic recovery remain absent.
 
 Remaining: inferred UI workflows, general OpenAPI mutation and richer API compilation, deeper browser coverage, grounded root-cause

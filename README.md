@@ -103,3 +103,5 @@ See [Phase 1 scope and acceptance criteria](docs/phase-1-scope.md), [runner thre
 
 A run reports what TestAtlas discovered and tested, plus items blocked or left uncovered. It does not claim complete coverage of every possible behavior. Repository code is untrusted and must execute only in a constrained disposable environment .
 
+
+Interrupted newly bound attempts can use [offline operator reconciliation](docs/operator-reconciliation.md) after workers are stopped and cleanup is verified.

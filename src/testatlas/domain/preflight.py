@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PreflightPhase = Literal[
+    "reconciled",
     "queued",
     "checkout",
     "provisioning",
