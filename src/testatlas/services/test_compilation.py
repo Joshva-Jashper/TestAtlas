@@ -54,6 +54,11 @@ def _shape(raw, depth=0, budget=None):
         "items",
         "minItems",
         "maxItems",
+        "enum",
+        "minLength",
+        "maxLength",
+        "minimum",
+        "maximum",
     }
     if raw.keys() - allowed:
         raise CompilationBlocked("Response schema uses unsupported constraints or references.")
@@ -78,6 +83,18 @@ def _shape(raw, depth=0, budget=None):
                 if type(value) is not int or not 0 <= value <= 1000:
                     raise CompilationBlocked("Array bounds require integers between zero and 1000.")
                 result[target] = value
+    for source, target in (
+        ("enum", "enum"),
+        ("minLength", "min_length"),
+        ("maxLength", "max_length"),
+        ("minimum", "minimum"),
+        ("maximum", "maximum"),
+    ):
+        if source in raw:
+            value = raw[source]
+            if value is None:
+                raise CompilationBlocked("Scalar constraints cannot be null.")
+            result[target] = value
     return result
 
 

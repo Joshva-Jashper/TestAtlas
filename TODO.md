@@ -127,3 +127,6 @@ The milestone guide is the current acceptance summary; older entries below recor
 
 - [x] Reviewed API array response contracts: every item checked, nested shapes,
   explicit length bounds, indexed failure paths and shared bounded validation.
+
+- [x] Reviewed API scalar response constraints: allowed values, string lengths,
+  numeric ranges, decimal comparisons and value-free indexed failure observations.

@@ -84,6 +84,22 @@ def shape_error(value, schema, path="$", depth=0):
     }[kind]()
     if not valid:
         return path + ":expected_" + kind
+    if schema.get("enum") is not None:
+        choices = schema["enum"]
+        if kind in {"number", "integer"}:
+            choices = [Decimal(str(choice)) for choice in choices]
+        if value not in choices:
+            return path + ":enum"
+    if kind == "string":
+        if schema.get("min_length") is not None and len(value) < schema["min_length"]:
+            return path + ":min_length"
+        if schema.get("max_length") is not None and len(value) > schema["max_length"]:
+            return path + ":max_length"
+    if kind in {"number", "integer"}:
+        if schema.get("minimum") is not None and value < Decimal(str(schema["minimum"])):
+            return path + ":minimum"
+        if schema.get("maximum") is not None and value > Decimal(str(schema["maximum"])):
+            return path + ":maximum"
     if kind == "array":
         low, high = schema.get("min_items"), schema.get("max_items")
         if low is not None and len(value) < low:
@@ -343,7 +359,8 @@ def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
 
 Review plan.json before running against an authorized test application. Smoke suites use
 path-derived HTTP 200 assumptions. Reviewed suites use pinned GET status expectations
-a limited JSON type/required-property/item shape with reviewed array length bounds,
+a limited JSON type/required-property/item shape with reviewed scalar bounds and allowed values,
+array length bounds,
 declared UI flows, or explicit API resource workflows.
 Review all API mutation payloads, ID paths and cleanup expectations in api_workflow.
 Review ui_flow actions and

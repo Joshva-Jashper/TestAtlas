@@ -41,7 +41,26 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         "/list-empty",
         "/list-nested",
     )
+    scalars = (
+        "/scalar-good",
+        "/scalar-enum",
+        "/scalar-short",
+        "/scalar-long",
+        "/scalar-low",
+        "/scalar-high",
+    )
+    scalar_shape = {
+        "type": "object",
+        "required": ["state", "label", "amount", "quantity"],
+        "properties": {
+            "state": {"type": "string", "enum": ["ready", "done"]},
+            "label": {"type": "string", "minLength": 2, "maxLength": 4},
+            "amount": {"type": "number", "enum": [0.1, 0.2, 0.3]},
+            "quantity": {"type": "integer", "minimum": 1, "maximum": 3},
+        },
+    }
     paths = (
+        *scalars,
         *arrays,
         "/good",
         "/query",
@@ -97,7 +116,9 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
                                 "content": {
                                     "application/json": {
                                         "schema": (
-                                            nested_shape
+                                            scalar_shape
+                                            if path in scalars
+                                            else nested_shape
                                             if path == "/list-nested"
                                             else {"type": "array", "maxItems": 0, "items": schema}
                                             if path == "/list-empty"
@@ -143,6 +164,18 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         "/large": b" " * 65537,
         "/nan": b'{"id":NaN}',
     }
+    for path in scalars:
+        body = {"state": "ready", "label": "ab", "amount": 0.1, "quantity": 2}
+        body.update(
+            {
+                "/scalar-enum": {"state": "sensitive-value-never-log"},
+                "/scalar-short": {"label": "a"},
+                "/scalar-long": {"label": "abcde"},
+                "/scalar-low": {"quantity": 0},
+                "/scalar-high": {"quantity": 4},
+            }.get(path, {})
+        )
+        responses[path] = json.dumps(body).encode()
     responses.update(
         {
             "/list-good": b'[{"id":1.0,"private":"sensitive-value-never-log"},{"id":2}]',
@@ -194,12 +227,17 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             timeout=60,
         )
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "12 failed, 6 passed" in result.stdout
+        assert "17 failed, 7 passed" in result.stdout
         assert "sensitive-value-never-log" not in result.stdout + result.stderr
         assert {(method, urlsplit(path).path) for method, path in calls} == {
             ("GET", path.replace("{id}", "item_2")) for path in paths
         }
         errors = {
+            "/scalar-enum": "$/state:enum",
+            "/scalar-short": "$/label:min_length",
+            "/scalar-long": "$/label:max_length",
+            "/scalar-low": "$/quantity:minimum",
+            "/scalar-high": "$/quantity:maximum",
             "/list-missing": "$/1/id:missing",
             "/list-type": "$/1/id:expected_integer",
             "/list-short": "$:min_items",
@@ -223,6 +261,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
                 "/items/item_2",
                 "/list-good",
                 "/list-empty",
+                "/scalar-good",
             }:
                 assert observed["actual_http_status"] == 201 and observed["json_shape_matches"]
                 assert observed["error_code"] is None
