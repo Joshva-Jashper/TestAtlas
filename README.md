@@ -115,3 +115,6 @@ Reviewed GET contracts now support [bounded typed query parameters](docs/query-c
 Reviewed GET contracts also support bounded synthetic path identifiers, with the
 source template and selected values retained for review and comparison. See
 [reviewed path inputs](docs/path-contracts.md) for the supported schema profile.
+
+Reviewed API responses now support homogeneous array item schemas and explicit
+length bounds, with exact indexed failure evidence. See [array contracts](docs/array-contracts.md).

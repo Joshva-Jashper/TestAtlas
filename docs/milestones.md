@@ -122,3 +122,10 @@ Compile whole-segment OpenAPI string/integer path parameters into concrete API
 requests while retaining their source template and reviewed synthetic values.
 Unsupported URL forms block proposals; changed identifiers are definition changes
 and failures flag potentially missing synthetic resources. See [path-contracts.md](path-contracts.md).
+
+## Reviewed API list response contracts
+
+Compile explicit homogeneous item schemas and optional array length bounds into
+portable and hosted Playwright checks. Indexed failure paths preserve missing/type
+observations without response values. Legacy type-only array checks retain their
+meaning. See [array-contracts.md](array-contracts.md).

@@ -78,7 +78,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
         "testatlas.setup.json": declaration,
         "server.cjs": """const express=require('express');const app=express();
           app.get('/health',(q,r)=>r.json({ready:true}));
-          app.get('/api/items/:id',(q,r)=>r.json({id:1}));
+          app.get('/api/items/:id',(q,r)=>r.json({items:[{id:1}]}));
           app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
           app.listen(Number(process.env.PORT),'127.0.0.1');""",
     }
@@ -91,7 +91,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
           app.get('/health',(q,r)=>r.status(command('PING')==='PONG'?200:503).end());
           app.get('/api/items/:id',(q,r)=>{
             const count=Number(command('INCR','fixture_counter'));
-            r.status(count===1?200:409).json({id:count});
+            r.status(count===1?200:409).json({items:[{id:count}]});
           });
           app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
           app.listen(Number(process.env.PORT),'127.0.0.1');"""
@@ -168,7 +168,33 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                                     "schema": {"type": "integer", "minimum": 2, "maximum": 2},
                                 },
                             ],
-                            "responses": {"200": {"description": "OK"}},
+                            "responses": {
+                                "200": {
+                                    "description": "OK",
+                                    "content": {
+                                        "application/json": {
+                                            "schema": {
+                                                "type": "object",
+                                                "required": ["items"],
+                                                "properties": {
+                                                    "items": {
+                                                        "type": "array",
+                                                        "minItems": 1,
+                                                        "maxItems": 2,
+                                                        "items": {
+                                                            "type": "object",
+                                                            "required": ["id"],
+                                                            "properties": {
+                                                                "id": {"type": "integer"}
+                                                            },
+                                                        },
+                                                    }
+                                                },
+                                            }
+                                        }
+                                    },
+                                }
+                            },
                         }
                     }
                 },
@@ -259,6 +285,8 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                 assert result.status == "succeeded" and result.cleanup_confirmed
                 attempt = store.get_execution(plan.run_id, result.attempt_id)
                 assert len(attempt.outcomes) == 2 and attempt.artifacts
+                api_id = next(c.test_id for c in plan.tests if c.kind == "api")
+                assert next(o for o in attempt.outcomes if o.test_id == api_id).json_shape_matches
                 assert {case.kind for case in plan.tests} == {"ui", "api"}
                 if with_redis:
                     assert "dependencies" in {event.phase for event in attempt.events}
@@ -282,6 +310,8 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
         assert len(bundle.outcomes) == 2 and all(
             item.status == "passed" for item in bundle.outcomes
         )
+        api_id = next(c.test_id for c in plan.tests if c.kind == "api")
+        assert next(o for o in bundle.outcomes if o.test_id == api_id).json_shape_matches
         assert {case.kind for case in plan.tests} == {"ui", "api"}
         assert "install" in phases and "build" in phases and "readiness" in phases
         await assert_removed(setup, request)

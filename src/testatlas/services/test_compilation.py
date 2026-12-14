@@ -38,20 +38,47 @@ def proposal_digest(batch):
     return sha256(batch.model_dump_json().encode()).hexdigest()
 
 
-def _shape(raw):
-    if not isinstance(raw, dict):
-        raise CompilationBlocked("Response schema must be an explicit supported JSON shape.")
-    allowed = {"type", "properties", "required", "title", "description", "example", "examples"}
+def _shape(raw, depth=0, budget=None):
+    budget = [0] if budget is None else budget
+    budget[0] += 1
+    if depth > 4 or budget[0] > 40 or not isinstance(raw, dict):
+        raise CompilationBlocked("Response schema exceeds the supported shape budget.")
+    allowed = {
+        "type",
+        "properties",
+        "required",
+        "title",
+        "description",
+        "example",
+        "examples",
+        "items",
+        "minItems",
+        "maxItems",
+    }
     if raw.keys() - allowed:
         raise CompilationBlocked("Response schema uses unsupported constraints or references.")
     properties = raw.get("properties", {})
     if not isinstance(properties, dict):
         raise CompilationBlocked("Response properties must be an object.")
-    return {
+    result = {
         "type": raw.get("type"),
         "required": raw.get("required", []),
-        "properties": {name: _shape(value) for name, value in properties.items()},
+        "properties": {
+            name: _shape(value, depth + 1, budget) for name, value in properties.items()
+        },
     }
+    if any(key in raw for key in ("items", "minItems", "maxItems")):
+        if raw.get("type") != "array":
+            raise CompilationBlocked("Item schemas and length bounds require an array.")
+        if "items" in raw:
+            result["items"] = _shape(raw["items"], depth + 1, budget)
+        for source, target in (("minItems", "min_items"), ("maxItems", "max_items")):
+            if source in raw:
+                value = raw[source]
+                if type(value) is not int or not 0 <= value <= 1000:
+                    raise CompilationBlocked("Array bounds require integers between zero and 1000.")
+                result[target] = value
+    return result
 
 
 def compile_case(analysis, proposal):
