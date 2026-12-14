@@ -14,6 +14,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     app_name: str = "TestAtlas"
@@ -23,6 +24,9 @@ class Settings(BaseSettings):
     planning_total_timeout_seconds: float = Field(default=60.0, gt=0, le=180)
     github_user_agent: str = "TestAtlas/0.1.0"
     run_access_token: SecretStr | None = Field(default=None, repr=False, min_length=32)
+    artifact_link_secret: SecretStr | None = Field(
+        default=None, repr=False, min_length=32, max_length=256
+    )
     run_database_path: Path = Path(".testatlas/runs.sqlite3")
     ai_compatible_endpoints: dict[str, str] = Field(default_factory=dict)
     ai_provider: Literal["openai"] | None = None
@@ -61,6 +65,16 @@ class Settings(BaseSettings):
                 "AI configuration requires TESTATLAS_AI_PROVIDER, TESTATLAS_AI_MODEL, "
                 "and TESTATLAS_OPENAI_API_KEY together."
             )
+        if self.artifact_link_secret is not None:
+            key = self.artifact_link_secret.get_secret_value()
+            if (
+                len(key.strip()) < 32
+                or self.run_access_token is None
+                or key == self.run_access_token.get_secret_value()
+            ):
+                raise ValueError(
+                    "Evidence links require a separate secret and configured run access."
+                )
         return self
 
 

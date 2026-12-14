@@ -15,6 +15,7 @@ from testatlas.ai.provider_config import (
     build_configured_candidate_test_agent,
     close_configured_candidate_test_agent,
 )
+from testatlas.api.evidence_downloads import router as evidence_download_router
 from testatlas.api.execution_comparisons import router as comparison_router
 from testatlas.api.failure_explanations import router as failure_router
 from testatlas.api.repositories import router as repositories_router
@@ -22,6 +23,7 @@ from testatlas.api.runs import router as runs_router
 from testatlas.api.source_plans import router as source_plans_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
+from testatlas.services.artifact_grants import ArtifactGrants
 from testatlas.services.execution import ExecutionService
 from testatlas.services.github_metadata import GitHubMetadataClient, build_github_http_client
 from testatlas.services.preflight import PreflightService, SetupBackend, WorkerPolicy
@@ -59,6 +61,11 @@ def create_app(
         app.state.github_http_client = http_client
         app.state.github_metadata_client = GitHubMetadataClient(http_client)
         app.state.github_total_timeout_seconds = app_settings.github_total_timeout_seconds
+        app.state.artifact_grants = (
+            ArtifactGrants(app_settings.artifact_link_secret)
+            if app_settings.artifact_link_secret
+            else None
+        )
         app.state.run_access_token = app_settings.run_access_token
         if app_settings.run_access_token is not None:
             app.state.run_plan_store = RunPlanStore(app_settings.run_database_path)
@@ -140,6 +147,10 @@ def create_app(
                 status_code=422,
                 content={"detail": "Invalid execution credentials or run identifier."},
             )
+        if request.method == "POST" and request.url.path.endswith("/link"):
+            return JSONResponse(
+                status_code=422, content={"detail": "Invalid evidence link request."}
+            )
         errors = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors})
 
@@ -148,12 +159,16 @@ def create_app(
     app.include_router(comparison_router)
     app.include_router(failure_router)
     app.include_router(runs_router)
+    app.include_router(evidence_download_router)
 
     @app.middleware("http")
     async def private_run_responses(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/runs", "/dashboard")):
+        if request.url.path.startswith(
+            ("/api/v1/runs", "/dashboard", "/api/v1/evidence-downloads", "/evidence-download")
+        ):
             response.headers["Cache-Control"] = "no-store"
+            response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     app.include_router(dashboard_router)

@@ -133,3 +133,7 @@ The milestone guide is the current acceptance summary; older entries below recor
 
 - [x] Explicit exact-attempt evidence retention: recorded terminal age, reviewed digest,
   verified inventory, atomic file purge/audit, preserved outcomes and expired-download status.
+
+- [x] Optional short-lived one-artifact download grants: authenticated issuance,
+  separate signing key, exact metadata scope, fragment-to-header browser redemption,
+  expiry/purge/integrity checks and no owner-password sharing.

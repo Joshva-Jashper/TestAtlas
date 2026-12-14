@@ -125,3 +125,7 @@ and inclusive numeric ranges. See [scalar contracts](docs/scalar-contracts.md).
 Operators can preview and apply [exact-attempt evidence retention](docs/evidence-retention.md)
 with an age policy, reviewed digest and atomic purge audit. Execution outcomes and
 artifact hashes remain available; expired file downloads return HTTP 410.
+
+Optional [short-lived evidence links](docs/evidence-links.md) grant access to one
+integrity-checked artifact for 30..300 seconds, with a separate signing secret and
+fragment-to-header browser download flow.
