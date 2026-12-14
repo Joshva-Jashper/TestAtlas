@@ -50,6 +50,7 @@ def discovery_plan(parent, selection: BrowserDiscoveryRequest):
             )
         )
     return SavedRunPlan(
+        repository_access=parent.repository_access,
         run_id=uuid4(),
         inventory=parent.inventory.model_copy(update={"modules": tuple(modules.values())}),
         setup=parent.setup,

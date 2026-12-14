@@ -430,6 +430,7 @@ def compile_plan(plan, analysis, batch, selection: CompilationRequest):
         )
         modules[module.module_id] = module
     return SavedRunPlan(
+        repository_access=plan.repository_access,
         run_id=uuid4(),
         inventory=plan.inventory.model_copy(update={"modules": tuple(modules.values())}),
         setup=plan.setup,

@@ -341,6 +341,15 @@ class RunPlanStore:
             raise ValueError("Compiled plan requires an origin.")
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            parent = db.execute(
+                "SELECT payload FROM run_plans WHERE id=?", (str(origin.source_run_id),)
+            ).fetchone()
+            if (
+                parent is None
+                or SavedRunPlan.model_validate_json(parent[0]).repository_access
+                != plan.repository_access
+            ):
+                raise ValueError("Compiled plans must preserve repository access scope.")
             analysis = db.execute(
                 "SELECT payload FROM source_analysis WHERE run_id = ?", (str(origin.source_run_id),)
             ).fetchone()

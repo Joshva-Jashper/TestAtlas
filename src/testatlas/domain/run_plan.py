@@ -79,6 +79,9 @@ class SmokeTest(BaseModel):
 class SavedRunPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    repository_access: Literal["public", "private"] = Field(
+        default="public", exclude_if=lambda value: value == "public"
+    )
     run_id: UUID
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     inventory: RepositoryModuleMap

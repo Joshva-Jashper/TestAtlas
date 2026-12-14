@@ -552,6 +552,8 @@ async def enqueue_execution(
     run_id: UUID, request: Request, body: QueueExecutionRequest | None = None
 ) -> ExecutionJob:
     plan = await _get(request, run_id)
+    if plan.repository_access == "private":
+        raise HTTPException(409, "Private repository checkout is not configured.")
     try:
         return await asyncio.to_thread(ExecutionJobStore(_store(request)).enqueue, plan)
     except QueueFull as exc:

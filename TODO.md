@@ -137,3 +137,7 @@ The milestone guide is the current acceptance summary; older entries below recor
 - [x] Optional short-lived one-artifact download grants: authenticated issuance,
   separate signing key, exact metadata scope, fragment-to-header browser redemption,
   expiry/purge/integrity checks and no owner-password sharing.
+
+- [x] Private-repository intake and commit-pinned source analysis with request-only
+  GitHub credentials, explicit consent, scoped GET access, redacted errors and
+  private-marker propagation. GitHub App connections and private checkout/execution remain open.

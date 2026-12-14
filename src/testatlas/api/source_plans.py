@@ -18,6 +18,7 @@ from testatlas.services.github_metadata import (
     GitHubRateLimited,
     GitHubUpstreamUnavailable,
     RepositoryUnavailable,
+    read_in_parallel,
 )
 from testatlas.services.source_analysis import (
     AnalysisLimit,
@@ -49,8 +50,13 @@ async def list_providers(request: Request):
 @router.post("/{run_id}/analysis", response_model=SourceAnalysis, status_code=201)
 async def analyze_run(run_id: UUID, request: Request) -> SourceAnalysis:
     plan = await _get(request, run_id)
+    if plan.repository_access == "private":
+        raise HTTPException(409, "Private analysis requires request-only GitHub credentials.")
+    return await analyze_with_client(plan, request, request.app.state.github_metadata_client)
+
+
+async def analyze_with_client(plan, request, client):
     repository = GitHubRepositoryRef(*plan.inventory.repository.split("/"))
-    client = request.app.state.github_metadata_client
     try:
         async with asyncio.timeout(request.app.state.github_total_timeout_seconds):
             paths = await client.list_commit_files(repository, plan.inventory.commit_sha)
@@ -63,7 +69,7 @@ async def analyze_run(run_id: UUID, request: Request) -> SourceAnalysis:
                         repository, plan.inventory.commit_sha, path
                     )
 
-            contents = await asyncio.gather(*(read(path) for path in selected))
+            contents = await read_in_parallel(*(read(path) for path in selected))
         analysis = analyze_sources(
             plan, selected, omitted, dict(zip(selected, contents, strict=True))
         )

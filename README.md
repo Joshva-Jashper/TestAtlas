@@ -129,3 +129,7 @@ artifact hashes remain available; expired file downloads return HTTP 410.
 Optional [short-lived evidence links](docs/evidence-links.md) grant access to one
 integrity-checked artifact for 30..300 seconds, with a separate signing secret and
 fragment-to-header browser download flow.
+
+Authenticated owners can create and analyze [private repository plans](docs/private-repository-planning.md)
+using request-only GitHub credentials. Credentials stay outside saved data and exports;
+private hosted checkout/execution remains blocked pending its dedicated implementation.
