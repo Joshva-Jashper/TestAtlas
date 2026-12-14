@@ -301,6 +301,11 @@ def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_ur
                     token not in url and token not in (referer or "")
                     for url, referer in server_requests
                 )
+                # Same-document fragment navigation must initialize a fresh page action too.
+                page.goto(base + link)
+                with page.expect_download() as repeated:
+                    page.get_by_role("button", name="Download evidence").click()
+                assert Path(repeated.value.path()).read_bytes() == body
                 app.state.artifact_grants.clock = lambda: time.time() + 301
                 page.goto(base + link)
                 page.get_by_role("button", name="Download evidence").click()

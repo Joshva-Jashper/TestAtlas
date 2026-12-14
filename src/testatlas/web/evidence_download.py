@@ -4,15 +4,25 @@ import base64
 from hashlib import sha256
 
 SCRIPT = """(() => {
-  let grant = location.hash.startsWith('#grant=') ? location.hash.slice(7) : '';
-  history.replaceState(null, '', location.pathname);
+  let grant = '';
+  let generation = 0;
   const status = document.getElementById('status');
   const button = document.getElementById('download');
-  if (grant.length > 2048 || !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]{43}$/.test(grant)) {
-    grant = ''; status.textContent = 'Evidence link is invalid or expired.'; return;
+  function readGrant() {
+    const incoming = location.hash.startsWith('#grant=') ? location.hash.slice(7) : '';
+    history.replaceState(null, '', location.pathname);
+    generation += 1;
+    grant = incoming.length <= 2048 && /^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]{43}$/.test(incoming)
+      ? incoming : '';
+    button.disabled = !grant;
+    status.textContent = grant ? 'Use this short-lived link to download one evidence file.' :
+      'Evidence link is invalid or expired.';
   }
-  button.disabled = false;
+  window.addEventListener('hashchange', readGrant);
+  readGrant();
   button.addEventListener('click', async () => {
+    if (!grant) return;
+    const active = generation;
     button.disabled = true;
     const authorization = 'Bearer ' + grant;
     grant = '';
@@ -22,12 +32,14 @@ SCRIPT = """(() => {
         method: 'POST', headers: {Authorization: authorization}, credentials: 'omit',
         cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'
       });
+      if (active !== generation) return;
       if (!response.ok) {
         status.textContent = response.status === 410 ? 'Evidence expired under retention.' :
           'Evidence link is invalid, expired, or unavailable.';
         return;
       }
       const blob = await response.blob();
+      if (active !== generation) return;
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -38,7 +50,9 @@ SCRIPT = """(() => {
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
       status.textContent = 'Evidence download started.';
-    } catch (_) { status.textContent = 'Evidence download is unavailable.'; }
+    } catch (_) {
+      if (active === generation) status.textContent = 'Evidence download is unavailable.';
+    }
   });
 })();"""
 
