@@ -1,0 +1,71 @@
+# Explicit evidence retention
+
+Operators can preview and purge the stored file data for one exact execution
+attempt. This covers execution screenshots, traces, observations and report files
+in the SQLite evidence table. No scheduled deletion is enabled by default.
+
+Preview with the same private run database used by the service:
+
+```sh
+python -m testatlas.sandbox.retention \
+  --database /private/testatlas/runs.sqlite3 \
+  --attempt-id ATTEMPT_UUID --minimum-age-days 30
+```
+
+Review the attempt/run IDs, artifact count, bytes and proof digest. To apply that
+exact reviewed preview:
+
+```sh
+python -m testatlas.sandbox.retention \
+  --database /private/testatlas/runs.sqlite3 \
+  --attempt-id ATTEMPT_UUID --minimum-age-days 30 \
+  --apply --expected-digest REVIEWED_SHA256
+```
+
+There is no force option, public deletion endpoint or automatic replay. The CLI
+uses local database access as operator authorization. It returns a fixed blocked
+reason on refusal; output contains IDs, counts, timestamps and digests, never file
+contents. A missing database is rejected rather than created by this command.
+
+## Eligibility and transaction
+
+The configurable minimum age is 1..3650 whole days, default 30. Age starts at the
+most recent terminal save recorded by this version, not application-provided
+creation times. Verified operator reconciliation records a fresh terminal age too.
+Existing attempts without this timestamp are ineligible; schema
+migration does not invent their age. A fresh save invalidates an older preview.
+
+The attempt must be terminal, have confirmed cleanup, match its saved run/commit
+and have no active worker lease or queued/running job ownership. Missing, naive,
+future or otherwise uncertain clocks block deletion. Artifact metadata must match
+the exact stored file set, sizes and hashes; missing, extra or corrupted files block
+the operation. Empty inventories are not purged.
+
+Apply rechecks these conditions under a SQLite write transaction and verifies the
+reviewed digest against the current attempt, retention timestamp, policy and
+artifact metadata. It deletes only that attempt's file rows and inserts an audit
+record in the same transaction. An audit failure rolls back the deletion. Competing
+requests serialize; later requests report that the attempt was already purged.
+The live SQLite connection enables `secure_delete`; this operation does not shrink
+the database file, expire backups, or promise forensic erasure of journals, disk
+snapshots, replicas, prior downloads or requests already reading file data.
+
+## History and expired downloads
+
+Plans, execution outcomes, module counts, failure observations and artifact metadata
+(including original hashes) remain unchanged. History, comparisons and explanation
+snapshots continue to describe the recorded execution. Expired files cannot be
+restored by resaving that execution; request a new execution for fresh evidence.
+
+Authenticated download requests for known purged artifacts return **410 Gone** with
+`Cache-Control: no-store`. Unknown artifacts and wrong run/attempt scopes retain
+404 behavior; authentication is still required. The read-only endpoint
+`GET /api/v1/runs/{run_id}/executions/{attempt_id}/evidence-status` exposes the purge
+audit. `not_purged` means no retention tombstone exists, not that every file has
+passed a fresh integrity check. The latest-run dashboard labels expired evidence
+and retains outcomes; historical artifact links may lead to the explicit 410 page.
+
+Source analysis, generated plans, private source snapshots outside the evidence
+table, preflight metadata and backups are outside this retention slice. Tenant
+policies, scheduled/batch expiry and object-storage lifecycle integration remain
+future work.

@@ -255,12 +255,22 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             f"<p>Reason: {execution.reason_code or 'none'}. "
             f"Cleanup confirmed: {str(execution.cleanup_confirmed).lower()}.</p>"
         )
+        purge = await asyncio.to_thread(_store(request).artifact_purge, execution.attempt_id)
+        display_execution = execution.model_copy(update={"artifacts": ()}) if purge else execution
+        if purge:
+            execution_html += (
+                "<p>Evidence files expired under retention. Test outcomes and artifact hashes "
+                "remain available.</p>"
+            )
         definitions = {test.test_id: test for test in plan.tests}
         for outcome in execution.outcomes:
             test = definitions[outcome.test_id]
-            execution_html += outcome_card(test, outcome, execution, run_id)
+            execution_html += outcome_card(test, outcome, display_execution, run_id)
         execution_html += "<ul>"
         for artifact in execution.artifacts:
+            if purge:
+                execution_html += f"<li>{escape(artifact.relative_path)} — expired</li>"
+                continue
             execution_html += (
                 f'<li><a href="/api/v1/runs/{run_id}/executions/{execution.attempt_id}/artifacts/'
                 f'{artifact.artifact_id}">{escape(artifact.relative_path)}</a> '
@@ -578,6 +588,19 @@ async def cancel_execution(run_id: UUID, request: Request) -> dict[str, bool]:
     return {"cancelled": True}
 
 
+@router.get("/api/v1/runs/{run_id}/executions/{attempt_id}/evidence-status")
+async def evidence_status(run_id: UUID, attempt_id: UUID, request: Request):
+    attempt = await asyncio.to_thread(_store(request).get_execution, run_id, attempt_id)
+    if attempt is None:
+        raise HTTPException(404, "Execution not found.")
+    purge = await asyncio.to_thread(_store(request).artifact_purge, attempt_id)
+    return {
+        "status": "purged" if purge else "not_purged",
+        "artifact_count": len(attempt.artifacts),
+        "purge": purge,
+    }
+
+
 @router.get("/api/v1/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}")
 async def download_artifact(
     run_id: UUID, attempt_id: UUID, artifact_id: str, request: Request
@@ -590,8 +613,17 @@ async def download_artifact(
     )
     if artifact is None:
         raise HTTPException(404, "Artifact not found.")
+    purge = await asyncio.to_thread(_store(request).artifact_purge, attempt_id)
+    if purge:
+        raise HTTPException(
+            410, "Evidence file expired under retention.", headers={"Cache-Control": "no-store"}
+        )
     content = await asyncio.to_thread(_store(request).read_artifact, attempt_id, artifact_id)
     if content is None:
+        if await asyncio.to_thread(_store(request).artifact_purge, attempt_id):
+            raise HTTPException(
+                410, "Evidence file expired under retention.", headers={"Cache-Control": "no-store"}
+            )
         raise HTTPException(404, "Artifact not found.")
     from hashlib import sha256
 

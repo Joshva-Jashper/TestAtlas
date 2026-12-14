@@ -136,3 +136,11 @@ Compile bounded enum/length/range rules into the shared portable and hosted
 Playwright checker. Rules apply within object/array shapes, unsupported combinations
 block compilation, and failures retain exact rule paths without response values.
 See [scalar-contracts.md](scalar-contracts.md).
+
+## Exact-attempt evidence retention
+
+Add an operator CLI to preview and explicitly purge old verified execution evidence
+under a minimum-age policy. Terminal cleanup and ownership checks, atomic audits,
+unchanged history/comparisons, resurrection prevention and authenticated expired-file
+responses are implemented. No scheduled/batch deletion is enabled. See
+[evidence-retention.md](evidence-retention.md).

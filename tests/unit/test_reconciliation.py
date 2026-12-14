@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
@@ -102,6 +103,12 @@ async def test_preview_then_apply_verifies_absence_and_atomically_audits_and_unl
     if not preflight:
         assert not result.outcomes and not result.artifacts
         assert ExecutionJobStore(service.store).list_recent(plan.run_id)[0].status == "failed"
+        with service.store._connect() as db:
+            stamp = db.execute(
+                "SELECT saved_at FROM evidence_retention_clocks WHERE attempt_id=?",
+                (str(attempt.attempt_id),),
+            ).fetchone()[0]
+        assert datetime.fromisoformat(stamp) >= result.events[-1].occurred_at
     with service.store._connect() as db:
         assert db.execute("SELECT count(*) FROM worker_lease").fetchone()[0] == 0
         assert json.loads(db.execute("SELECT payload FROM reconciliations").fetchone()[0]) == audit

@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from uuid import UUID
@@ -151,6 +152,21 @@ class RunPlanStore:
                 "artifact_id TEXT NOT NULL, content BLOB NOT NULL, "
                 "PRIMARY KEY(attempt_id, artifact_id))"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS evidence_retention_clocks "
+                "(attempt_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS evidence_purges "
+                "(attempt_id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+            )
+
+    def artifact_purge(self, attempt_id: UUID):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM evidence_purges WHERE attempt_id = ?", (str(attempt_id),)
+            ).fetchone()
+        return json.loads(row[0]) if row else None
 
     def claim_worker(self, attempt_id: UUID) -> None:
         with self._connect() as db:
@@ -162,6 +178,11 @@ class RunPlanStore:
 
     def save_execution(self, attempt, artifacts=()) -> None:
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute(
+                "SELECT 1 FROM evidence_purges WHERE attempt_id = ?", (str(attempt.attempt_id),)
+            ).fetchone():
+                raise ValueError("Purged executions cannot be changed or restored.")
             db.execute(
                 "INSERT INTO executions VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
@@ -172,6 +193,17 @@ class RunPlanStore:
                     attempt.model_dump_json(),
                 ),
             )
+            if attempt.status != "running":
+                db.execute(
+                    "INSERT INTO evidence_retention_clocks VALUES (?, ?) "
+                    "ON CONFLICT(attempt_id) DO UPDATE SET saved_at = excluded.saved_at",
+                    (str(attempt.attempt_id), datetime.now(UTC).isoformat()),
+                )
+            else:
+                db.execute(
+                    "DELETE FROM evidence_retention_clocks WHERE attempt_id = ?",
+                    (str(attempt.attempt_id),),
+                )
             for metadata, content in artifacts:
                 db.execute(
                     "INSERT INTO evidence VALUES (?, ?, ?)",
@@ -238,8 +270,9 @@ class RunPlanStore:
     def read_artifact(self, attempt_id: UUID, artifact_id: str) -> bytes | None:
         with self._connect() as db:
             row = db.execute(
-                "SELECT content FROM evidence WHERE attempt_id = ? AND artifact_id = ?",
-                (str(attempt_id), artifact_id),
+                "SELECT content FROM evidence WHERE attempt_id = ? AND artifact_id = ? "
+                "AND NOT EXISTS (SELECT 1 FROM evidence_purges WHERE attempt_id = ?)",
+                (str(attempt_id), artifact_id, str(attempt_id)),
             ).fetchone()
         return row[0] if row else None
 
