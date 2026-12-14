@@ -84,6 +84,17 @@ def shape_error(value, schema, path="$", depth=0):
     }[kind]()
     if not valid:
         return path + ":expected_" + kind
+    if kind == "array":
+        low, high = schema.get("min_items"), schema.get("max_items")
+        if low is not None and len(value) < low:
+            return path + ":min_items"
+        if high is not None and len(value) > high:
+            return path + ":max_items"
+        if schema.get("items") is not None:
+            for index, entry in enumerate(value):
+                failure = shape_error(entry, schema["items"], path + "/" + str(index), depth + 1)
+                if failure:
+                    return failure
     if kind == "object":
         for name in schema["required"]:
             if name not in value:
@@ -332,7 +343,8 @@ def export_smoke_bundle(plan: SavedRunPlan) -> bytes:
 
 Review plan.json before running against an authorized test application. Smoke suites use
 path-derived HTTP 200 assumptions. Reviewed suites use pinned GET status expectations
-a limited JSON type/required-property shape, declared UI flows, or explicit API resource workflows.
+a limited JSON type/required-property/item shape with reviewed array length bounds,
+declared UI flows, or explicit API resource workflows.
 Review all API mutation payloads, ID paths and cleanup expectations in api_workflow.
 Review ui_flow actions and
 assertions before execution. Fill values must be synthetic public test data, never credentials.

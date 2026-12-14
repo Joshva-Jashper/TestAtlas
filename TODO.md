@@ -124,3 +124,6 @@ The milestone guide is the current acceptance summary; older entries below recor
 
 - [x] Reviewed OpenAPI GET path identifiers: bounded synthetic values, pinned evidence,
   concrete Playwright requests, comparison and failure interpretation.
+
+- [x] Reviewed API array response contracts: every item checked, nested shapes,
+  explicit length bounds, indexed failure paths and shared bounded validation.

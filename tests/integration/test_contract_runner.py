@@ -30,7 +30,19 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         "required": ["id"],
         "properties": {"id": {"type": "integer"}, "optional": {"type": "string"}},
     }
+    list_shape = {"type": "array", "items": schema, "minItems": 1, "maxItems": 2}
+    nested_shape = {"type": "object", "required": ["items"], "properties": {"items": list_shape}}
+    arrays = (
+        "/list-good",
+        "/list-missing",
+        "/list-type",
+        "/list-short",
+        "/list-long",
+        "/list-empty",
+        "/list-nested",
+    )
     paths = (
+        *arrays,
         "/good",
         "/query",
         "/items/{id}",
@@ -80,7 +92,23 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
                         ]
                         if path == "/query"
                         else [],
-                        "responses": {"201": {"content": {"application/json": {"schema": schema}}}},
+                        "responses": {
+                            "201": {
+                                "content": {
+                                    "application/json": {
+                                        "schema": (
+                                            nested_shape
+                                            if path == "/list-nested"
+                                            else {"type": "array", "maxItems": 0, "items": schema}
+                                            if path == "/list-empty"
+                                            else list_shape
+                                            if path in arrays
+                                            else schema
+                                        )
+                                    }
+                                }
+                            }
+                        },
                     }
                 }
                 for path in paths
@@ -115,6 +143,17 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         "/large": b" " * 65537,
         "/nan": b'{"id":NaN}',
     }
+    responses.update(
+        {
+            "/list-good": b'[{"id":1.0,"private":"sensitive-value-never-log"},{"id":2}]',
+            "/list-missing": b'[{"id":1},{}]',
+            "/list-type": b'[{"id":1},{"id":true}]',
+            "/list-short": b"[]",
+            "/list-long": b'[{"id":1},{"id":2},{"id":3}]',
+            "/list-empty": b"[]",
+            "/list-nested": b'{"items":[{"id":1},{}]}',
+        }
+    )
     responses["/items/item_2"] = b'{"id":1}'
     responses["/query"] = b'{"id":1}'
     calls = []
@@ -155,12 +194,17 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             timeout=60,
         )
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "7 failed, 4 passed" in result.stdout
+        assert "12 failed, 6 passed" in result.stdout
         assert "sensitive-value-never-log" not in result.stdout + result.stderr
         assert {(method, urlsplit(path).path) for method, path in calls} == {
             ("GET", path.replace("{id}", "item_2")) for path in paths
         }
         errors = {
+            "/list-missing": "$/1/id:missing",
+            "/list-type": "$/1/id:expected_integer",
+            "/list-short": "$:min_items",
+            "/list-long": "$:max_items",
+            "/list-nested": "$/items/1/id:missing",
             "/missing": "$/id:missing",
             "/type": "$/id:expected_integer",
             "/invalid": "$:invalid_json",
@@ -172,7 +216,14 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
             observed = json.loads(
                 (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
             )
-            if case.path in {"/good", "/big-integer", "/query", "/items/item_2"}:
+            if case.path in {
+                "/good",
+                "/big-integer",
+                "/query",
+                "/items/item_2",
+                "/list-good",
+                "/list-empty",
+            }:
                 assert observed["actual_http_status"] == 201 and observed["json_shape_matches"]
                 assert observed["error_code"] is None
             else:
