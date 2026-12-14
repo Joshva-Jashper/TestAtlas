@@ -2,6 +2,7 @@
 
 import asyncio
 import secrets
+from datetime import UTC, datetime
 from html import escape
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -9,7 +10,10 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel, ConfigDict, Field
 
+from testatlas.api.artifact_files import artifact_response, load_artifact
+from testatlas.api.evidence_downloads import grant_service
 from testatlas.api.schemas import RepositoryInspectRequest
 from testatlas.domain.dashboard import DashboardTestCase, ModuleTestSummary, TestStatus
 from testatlas.domain.execution import ExecutionAttempt
@@ -605,38 +609,26 @@ async def evidence_status(run_id: UUID, attempt_id: UUID, request: Request):
 async def download_artifact(
     run_id: UUID, attempt_id: UUID, artifact_id: str, request: Request
 ) -> Response:
-    attempt = await asyncio.to_thread(_store(request).get_execution, run_id, attempt_id)
-    artifact = (
-        next((item for item in attempt.artifacts if item.artifact_id == artifact_id), None)
-        if attempt
-        else None
-    )
-    if artifact is None:
-        raise HTTPException(404, "Artifact not found.")
-    purge = await asyncio.to_thread(_store(request).artifact_purge, attempt_id)
-    if purge:
-        raise HTTPException(
-            410, "Evidence file expired under retention.", headers={"Cache-Control": "no-store"}
-        )
-    content = await asyncio.to_thread(_store(request).read_artifact, attempt_id, artifact_id)
-    if content is None:
-        if await asyncio.to_thread(_store(request).artifact_purge, attempt_id):
-            raise HTTPException(
-                410, "Evidence file expired under retention.", headers={"Cache-Control": "no-store"}
-            )
-        raise HTTPException(404, "Artifact not found.")
-    from hashlib import sha256
+    artifact, content = await load_artifact(_store(request), run_id, attempt_id, artifact_id)
+    return artifact_response(artifact, content)
 
-    if len(content) != artifact.size_bytes or sha256(content).hexdigest() != artifact.sha256:
-        raise HTTPException(502, "Stored artifact failed integrity validation.")
-    filename = artifact.relative_path.replace("/", "-")
-    return Response(
-        content,
-        media_type=artifact.media_type,
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-        },
+
+class EvidenceLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lifetime_seconds: int = Field(default=120, strict=True, ge=30, le=300)
+
+
+@router.post("/api/v1/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}/link")
+async def create_evidence_link(
+    run_id: UUID, attempt_id: UUID, artifact_id: str, payload: EvidenceLinkRequest, request: Request
+):
+    service = grant_service(request)
+    artifact, _ = await load_artifact(_store(request), run_id, attempt_id, artifact_id)
+    token, claims = service.issue(
+        run_id, attempt_id, artifact, lifetime_seconds=payload.lifetime_seconds
     )
+    return {
+        "download_url": "/evidence-download#grant=" + token,
+        "expires_at": datetime.fromtimestamp(claims.expires_at, UTC).isoformat(),
+        "lifetime_seconds": payload.lifetime_seconds,
+    }

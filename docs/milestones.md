@@ -144,3 +144,12 @@ under a minimum-age policy. Terminal cleanup and ownership checks, atomic audits
 unchanged history/comparisons, resurrection prevention and authenticated expired-file
 responses are implemented. No scheduled/batch deletion is enabled. See
 [evidence-retention.md](evidence-retention.md).
+
+## Short-lived evidence download links
+
+Authenticated API issuance creates 30..300-second, one-artifact HMAC grants with a
+separate private signing key. A fixed browser page removes the URL fragment and
+redeems through a Bearer header, keeping credentials out of server request URLs.
+Scope, metadata, purge status and stored integrity are rechecked on access. Link
+creation in the dashboard and per-link revocation remain future work. See
+[evidence-links.md](evidence-links.md).

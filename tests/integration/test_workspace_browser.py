@@ -189,3 +189,135 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
         server.should_exit = True
         thread.join(10)
         listener.close()
+
+
+def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_urls(tmp_path):
+    import json
+    from hashlib import sha256
+    from pathlib import Path
+
+    from testatlas.domain.execution import StoredArtifact
+    from testatlas.domain.execution import TestOutcome as Outcome
+    from testatlas.domain.modules import discover_repository_modules
+    from testatlas.domain.repository import GitHubRepositoryRef
+    from testatlas.domain.setup import RepositorySetupPlan
+    from testatlas.services.smoke_suite import build_run_plan
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        settings=Settings(
+            run_access_token="x" * 32,
+            artifact_link_secret="s" * 48,
+            run_database_path=tmp_path / "links.sqlite3",
+        ),
+        github_transport=httpx.MockTransport(lambda request: httpx.Response(404)),
+    )
+    server_requests = []
+
+    @app.middleware("http")
+    async def record_url(request, call_next):
+        server_requests.append((str(request.url), request.headers.get("referer")))
+        return await call_next(request)
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    base = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert server.started
+        plan = build_run_plan(
+            uuid4(),
+            discover_repository_modules(
+                GitHubRepositoryRef("example", "fixture"), "a" * 40, ("app/api/users/route.ts",)
+            ),
+            RepositorySetupPlan(status="ready", commit_sha="a" * 40),
+        )
+        body = b'{"fixture":"private-evidence"}'
+        artifact = StoredArtifact(
+            artifact_id="a" * 32,
+            relative_path=plan.tests[0].test_id + "/observation.json",
+            media_type="application/json",
+            size_bytes=len(body),
+            sha256=sha256(body).hexdigest(),
+        )
+        attempt = ExecutionAttempt(
+            attempt_id=uuid4(),
+            run_id=plan.run_id,
+            commit_sha=plan.inventory.commit_sha,
+            status="failed",
+            reason_code="tests_not_passed",
+            cleanup_confirmed=True,
+            events=(ExecutionEvent(phase="collecting"),),
+            outcomes=(
+                Outcome(
+                    test_id=plan.tests[0].test_id,
+                    status="failed",
+                    actual_http_status=500,
+                    error_code="assertion_failed",
+                    duration_ms=1,
+                ),
+            ),
+            artifacts=(artifact,),
+        )
+        app.state.run_plan_store.save(plan)
+        app.state.run_plan_store.save_execution(attempt, ((artifact, body),))
+        path = (
+            f"/api/v1/runs/{plan.run_id}/executions/{attempt.attempt_id}/artifacts/"
+            f"{artifact.artifact_id}"
+        )
+        with httpx.Client(base_url=base, trust_env=False) as client:
+            issued = client.post(path + "/link", json={}, auth=("testatlas", "x" * 32))
+            assert issued.status_code == 200
+            link = issued.json()["download_url"]
+        token = link.split("#grant=", 1)[1]
+        with playwright.sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(accept_downloads=True)  # No owner credentials.
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(base + link)
+                playwright.expect(
+                    page.get_by_role("button", name="Download evidence")
+                ).to_be_enabled()
+                playwright.expect(page).to_have_url(base + "/evidence-download")
+                assert token not in json.dumps(context.storage_state())
+                assert page.evaluate("sessionStorage.length + localStorage.length") == 0
+                with page.expect_download() as event:
+                    page.get_by_role("button", name="Download evidence").click()
+                download = event.value
+                assert Path(download.path()).read_bytes() == body
+                assert download.suggested_filename.endswith("-observation.json")
+                playwright.expect(page.get_by_role("status")).to_have_text(
+                    "Evidence download started."
+                )
+                assert all(
+                    token not in url and token not in (referer or "")
+                    for url, referer in server_requests
+                )
+                app.state.artifact_grants.clock = lambda: time.time() + 301
+                page.goto(base + link)
+                page.get_by_role("button", name="Download evidence").click()
+                playwright.expect(page.get_by_role("status")).to_have_text(
+                    "Evidence link is invalid, expired, or unavailable."
+                )
+                page.goto(base + "/evidence-download#grant=invalid")
+                playwright.expect(
+                    page.get_by_role("button", name="Download evidence")
+                ).to_be_disabled()
+                playwright.expect(page.get_by_role("status")).to_have_text(
+                    "Evidence link is invalid or expired."
+                )
+                assert not errors
+            finally:
+                browser.close()
+    finally:
+        server.should_exit = True
+        thread.join(10)
+        listener.close()
