@@ -117,6 +117,11 @@ class ReconciliationStore:
                 )
             else:
                 db.execute(
+                    "INSERT INTO evidence_retention_clocks VALUES (?, ?) "
+                    "ON CONFLICT(attempt_id) DO UPDATE SET saved_at = excluded.saved_at",
+                    (str(attempt_id), datetime.now(UTC).isoformat()),
+                )
+                db.execute(
                     "UPDATE execution_jobs SET status=? WHERE attempt_id=?",
                     (updated.status, str(attempt_id)),
                 )
