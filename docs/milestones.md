@@ -129,3 +129,10 @@ Compile explicit homogeneous item schemas and optional array length bounds into
 portable and hosted Playwright checks. Indexed failure paths preserve missing/type
 observations without response values. Legacy type-only array checks retain their
 meaning. See [array-contracts.md](array-contracts.md).
+
+## Reviewed API scalar response constraints
+
+Compile bounded enum/length/range rules into the shared portable and hosted
+Playwright checker. Rules apply within object/array shapes, unsupported combinations
+block compilation, and failures retain exact rule paths without response values.
+See [scalar-contracts.md](scalar-contracts.md).

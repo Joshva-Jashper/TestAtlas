@@ -41,12 +41,14 @@ rejects compilation if the reviewed analysis or proposals changed before saving.
   `items` schema and optional integer `minItems`/`maxItems` bounds from 0 to 1000. Every item is checked;
   a type-only array remains a type-only check. Empty arrays satisfy item schemas unless a positive
   minimum is declared. Nested array/object item shapes share the same depth/node budgets.
+  Scalar schemas also support bounded `enum`, string `minLength`/`maxLength` and numeric
+  `minimum`/`maximum`; see [scalar contracts](scalar-contracts.md).
   Booleans are not numbers; integral JSON numbers
   such as `1.0` satisfy integer checks. Decimal parsing avoids float overflow for large exponents. Descriptive title/description/example metadata adds no assertions.
 
 The schema subset rejects unimplemented constraints instead of silently dropping them: references,
 formats, nullable/union schemas, tuple/boolean item schemas, uniqueness/contains constraints,
-non-array bounds, patterns, enums, composition and
+exclusive/numeric-multiple bounds, patterns, composition and
 `additionalProperties` rules need further compiler support. Limits are 25 selected tests, 40 shape
 nodes, four nested object-property/array-item levels, 100-character nonempty property names and 64 KiB of JSON for
 validation. Complex or truncated/redacted contract evidence cannot compile. Mutation operations remain
@@ -58,7 +60,7 @@ separate reviewed CRUD profile. Credentials and business rules are not inferred 
 
 The same isolated runner uses Playwright's request context for API calls and pytest assertions.
 It reports the actual HTTP status, expected status, JSON-shape match, duration and a bounded failure
-path such as `$/id:missing`, `$/items/2/id:expected_integer` or `$:min_items`. A missing field is an observed assertion
+path such as `$/id:missing`, `$/items/2/id:expected_integer` or `$:min_items`; scalar rules report checks such as `$/state:enum` or `$/quantity:minimum`. A missing field is an observed assertion
 failure, not proof of an application defect or a root-cause diagnosis.
 
 The coordinator checks results against the immutable plan, including its declared success status

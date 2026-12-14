@@ -74,7 +74,7 @@ def test_compilation_creates_immutable_plan_with_review_and_exact_provenance():
 @pytest.mark.parametrize(
     "schema",
     [
-        {"type": "string", "minLength": 1},
+        {"type": "string", "pattern": "^x$"},
         {"$ref": "https://evil.test"},
         {"type": ["string", "null"]},
         {"type": "array", "items": [{"type": "string"}]},
