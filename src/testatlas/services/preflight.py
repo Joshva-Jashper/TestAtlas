@@ -51,6 +51,8 @@ class PreflightService:
         self.store.initialize_executions()
 
     async def start(self, plan: SavedRunPlan) -> PreflightAttempt:
+        if plan.repository_access == "private":
+            raise PreflightBusy("Private repository checkout is not configured.")
         async with self.lock:
             self.tasks = {key: task for key, task in self.tasks.items() if not task.done()}
             if self.tasks:

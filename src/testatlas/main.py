@@ -18,6 +18,7 @@ from testatlas.ai.provider_config import (
 from testatlas.api.evidence_downloads import router as evidence_download_router
 from testatlas.api.execution_comparisons import router as comparison_router
 from testatlas.api.failure_explanations import router as failure_router
+from testatlas.api.private_repositories import router as private_repository_router
 from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
 from testatlas.api.source_plans import router as source_plans_router
@@ -99,6 +100,7 @@ def create_app(
         description="Repository intake and evidence-first automated testing.",
         lifespan=lifespan,
     )
+    app.state.github_transport = github_transport
     app.state.dashboard_module_source = dashboard_module_source or EmptyDashboardModuleSource()
     app.state.candidate_test_agent = candidate_test_agent
     app.state.source_test_agent = source_test_agent
@@ -147,6 +149,12 @@ def create_app(
                 status_code=422,
                 content={"detail": "Invalid execution credentials or run identifier."},
             )
+        if request.url.path.startswith("/api/v1/private-repositories") or request.url.path.endswith(
+            "/private-analysis"
+        ):
+            return JSONResponse(
+                status_code=422, content={"detail": "Invalid private repository request."}
+            )
         if request.method == "POST" and request.url.path.endswith("/link"):
             return JSONResponse(
                 status_code=422, content={"detail": "Invalid evidence link request."}
@@ -159,13 +167,20 @@ def create_app(
     app.include_router(comparison_router)
     app.include_router(failure_router)
     app.include_router(runs_router)
+    app.include_router(private_repository_router)
     app.include_router(evidence_download_router)
 
     @app.middleware("http")
     async def private_run_responses(request: Request, call_next):
         response = await call_next(request)
         if request.url.path.startswith(
-            ("/api/v1/runs", "/dashboard", "/api/v1/evidence-downloads", "/evidence-download")
+            (
+                "/api/v1/runs",
+                "/dashboard",
+                "/api/v1/evidence-downloads",
+                "/api/v1/private-repositories",
+                "/evidence-download",
+            )
         ):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Referrer-Policy"] = "no-referrer"

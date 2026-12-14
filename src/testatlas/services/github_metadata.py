@@ -27,6 +27,18 @@ _SHA_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 _VITE_CONFIG_PATTERN = re.compile(r"^vite\.config\.(?:[cm]?[jt]s)$")
 
 
+async def read_in_parallel(*reads):
+    """Join cancelled siblings before their request-scoped client can close."""
+    tasks = [asyncio.create_task(read) for read in reads]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 class RepositoryLicense(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -130,8 +142,9 @@ class GitHubUpstreamUnavailable(GitHubMetadataError):
 
 
 class GitHubMetadataClient:
-    def __init__(self, client: httpx.AsyncClient) -> None:
+    def __init__(self, client: httpx.AsyncClient, *, allow_private=False) -> None:
         self._client = client
+        self._allow_private = allow_private
 
     async def inspect(self, repository: GitHubRepositoryRef) -> GitHubRepositoryMetadata:
         owner, name = self._repository_path(repository)
@@ -140,7 +153,10 @@ class GitHubMetadataClient:
             max_bytes=MAX_METADATA_BYTES,
         )
         try:
-            return GitHubRepositoryMetadata.model_validate(payload)
+            metadata = GitHubRepositoryMetadata.model_validate(payload)
+            if metadata.private and not self._allow_private:
+                raise RepositoryUnavailable("Private repositories require credentialed access.")
+            return metadata
         except (ValueError, TypeError) as exc:
             raise GitHubUpstreamUnavailable("GitHub returned invalid repository metadata.") from exc
 
@@ -191,7 +207,7 @@ class GitHubMetadataClient:
         if vite_config_path is not None:
             requested.append(("vite_config", vite_config_path, MAX_FILE_BYTES))
 
-        contents = await asyncio.gather(
+        contents = await read_in_parallel(
             *(
                 self._read_root_file(
                     repository=repository,

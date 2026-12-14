@@ -24,6 +24,8 @@ class ExecutionJobStore:
 
     @staticmethod
     def validate_plan(plan):
+        if plan.repository_access == "private":
+            raise ValueError("Private repository checkout cannot be queued.")
         if required_secrets(plan) or any(case.requires_bearer for case in plan.tests):
             raise ValueError("Credentialed runs require immediate execution.")
         if not plan.tests or len(plan.tests) > MAX_EXECUTION_TESTS:

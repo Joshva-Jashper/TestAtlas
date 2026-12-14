@@ -31,6 +31,8 @@ class ExecutionService:
     async def start(
         self, plan: SavedRunPlan, credentials: TestCredentials | None = None, *, job_id=None
     ) -> ExecutionAttempt:
+        if plan.repository_access == "private":
+            raise PreflightBusy("Private repository checkout is not configured.")
         if job_id is not None and credentials is not None:
             raise ValueError("Queue jobs cannot carry credentials.")
         if credentials is not None:

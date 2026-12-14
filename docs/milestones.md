@@ -153,3 +153,13 @@ redeems through a Bearer header, keeping credentials out of server request URLs.
 Scope, metadata, purge status and stored integrity are rechecked on access. Link
 creation in the dashboard and per-link revocation remain future work. See
 [evidence-links.md](evidence-links.md).
+
+## Request-only private repository planning
+
+Add authenticated private intake and source analysis using an operation-scoped
+GitHub credential. Source access is consented, repository-scoped and commit-pinned;
+credentials are excluded from saved plans, source responses and bundles. Private
+markers survive compilation/discovery, and hosted/queued private execution remains
+blocked until a credential-separated checkout path is implemented. Tests use mocked
+GitHub responses, not a live private repository. See
+[private-repository-planning.md](private-repository-planning.md).
