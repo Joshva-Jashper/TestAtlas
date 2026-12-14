@@ -421,5 +421,6 @@ def build_github_http_client(
         headers={"Accept": "application/vnd.github+json", "User-Agent": user_agent},
         timeout=timeout,
         follow_redirects=False,
+        trust_env=False,
         transport=transport,
     )

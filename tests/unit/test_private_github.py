@@ -195,3 +195,25 @@ async def test_credentials_in_query_values_or_escaped_json_are_never_sent_or_ret
                 "/repos/example/vault/commits", params={"sha": quoted}, max_bytes=1024
             )
     assert requests == []
+
+
+@pytest.mark.asyncio
+async def test_public_client_never_picks_up_ambient_netrc_credentials(tmp_path, monkeypatch):
+    from testatlas.services.github_metadata import build_github_http_client
+
+    netrc = tmp_path / "github-test.netrc"
+    netrc.write_text("machine api.github.com login fixture password private-netrc-fixture\n")
+    netrc.chmod(0o600)
+    monkeypatch.setenv("NETRC", str(netrc))
+    seen = []
+
+    def handle(request):
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    async with build_github_http_client(
+        timeout_seconds=2, user_agent="fixture", transport=httpx.MockTransport(handle)
+    ) as client:
+        assert client.trust_env is False
+        await client.get("/repos/example/vault")
+    assert len(seen) == 1 and "Authorization" not in seen[0].headers

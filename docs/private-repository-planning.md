@@ -60,8 +60,9 @@ BYOK source-transmission consent.
 Each operation creates a dedicated HTTP client. The token is held in the request
 model and that client's authorization header, excluded from model serialization,
 and never placed in a URL, saved plan, SQLite record, export or execution request.
-Redirects, environment proxy/netrc credentials, other API origins and other
-repository paths are rejected. Header credentials are removed and the client is
+Both public and credentialed GitHub clients ignore environment proxy/netrc
+credentials. Credentialed clients reject redirects, other API origins and other
+repository paths. Header credentials are removed and the client is
 closed on completion/failure. Parallel readers cancel and join their siblings on
 failure or cancellation before the client exits. This is request-scoped handling,
 not a promise of cryptographic RAM erasure.
