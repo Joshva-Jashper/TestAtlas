@@ -108,15 +108,29 @@ class CredentialedGitHubClient(GitHubMetadataClient):
 @asynccontextmanager
 async def private_client(request, repository, access):
     public = request.app.state.github_http_client
+    async with credentialed_client(
+        repository,
+        access,
+        http_timeout=public.timeout,
+        user_agent=public.headers["User-Agent"],
+        transport=request.app.state.github_transport,
+    ) as client:
+        yield client
+
+
+@asynccontextmanager
+async def credentialed_client(
+    repository, access, *, http_timeout=20, user_agent="TestAtlas", transport=None
+):
     async with httpx.AsyncClient(
         base_url=GITHUB_API_BASE_URL,
-        timeout=public.timeout,
+        timeout=http_timeout,
         follow_redirects=False,
         trust_env=False,
-        transport=request.app.state.github_transport,
+        transport=transport,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": public.headers["User-Agent"],
+            "User-Agent": user_agent,
             "Authorization": "Bearer " + access.github_token.get_secret_value(),
         },
     ) as client:

@@ -50,9 +50,19 @@ class PreflightService:
         self.lock = asyncio.Lock()
         self.store.initialize_executions()
 
-    async def start(self, plan: SavedRunPlan) -> PreflightAttempt:
-        if plan.repository_access == "private":
-            raise PreflightBusy("Private repository checkout is not configured.")
+    async def start(self, plan: SavedRunPlan, *, private_source=None) -> PreflightAttempt:
+        try:
+            return await self._start(plan, private_source=private_source)
+        except BaseException:
+            if private_source is not None:
+                private_source.discard()
+            raise
+
+    async def _start(self, plan, *, private_source=None):
+        if plan.repository_access == "private" and private_source is None:
+            raise PreflightBusy("Private repository checkout requires request-only credentials.")
+        if private_source is not None and not private_source.matches(plan):
+            raise PreflightBusy("Private checkout does not match this run.")
         async with self.lock:
             self.tasks = {key: task for key, task in self.tasks.items() if not task.done()}
             if self.tasks:
@@ -77,13 +87,15 @@ class PreflightService:
                     raise
             except sqlite3.IntegrityError as exc:
                 raise PreflightBusy("Another worker owns an active preflight.") from exc
-            task = asyncio.create_task(self._run(plan, attempt))
+            task = asyncio.create_task(self._run(plan, attempt, private_source))
             self.tasks[plan.run_id] = task
             # Ensure the task has entered its cancellation handler before returning its ID.
             await asyncio.sleep(0)
             return attempt
 
-    async def _run(self, plan: SavedRunPlan, attempt: PreflightAttempt) -> None:
+    async def _run(
+        self, plan: SavedRunPlan, attempt: PreflightAttempt, private_source=None
+    ) -> None:
         async def save(**updates):
             nonlocal attempt
             attempt = PreflightAttempt.model_validate({**attempt.model_dump(), **updates})
@@ -123,7 +135,7 @@ class PreflightService:
                         self.policy.limits.wall_time_seconds,
                     )
                 await phase("checkout")
-                source = await self.source.fetch(request)
+                source = await (private_source or self.source).fetch(request)
                 await save(source_sha256=source.sha256)
                 await self.backend.prepare(request, source, phase)
             await save(status="ready", cleanup_confirmed=True)
@@ -142,6 +154,8 @@ class PreflightService:
             await save(status="failed", reason_code="worker_error", cleanup_confirmed=False)
 
         finally:
+            if private_source is not None:
+                private_source.discard()
             if attempt.cleanup_confirmed:
                 await durable_write(self.store.release_worker, attempt.attempt_id)
 

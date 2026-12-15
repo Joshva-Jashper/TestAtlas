@@ -112,7 +112,7 @@ Docker/browser fixture workflow. See the execution guide for validation scope an
 
 ## Frontend for implemented features
 
-The [responsive frontend workspace](frontend-workspace.md) now connects the existing public-repository intake, saved plans, full module inventory, UI/API graphs, source/AI review, setup and execution controls, private evidence, history/comparisons and worker/queue/recovery diagnostics. Browser users can create a plan without using the API reference. Accounts, private repository authorization, saved key vaults and unsupported runtime profiles remain future backend work.
+The [responsive frontend workspace](frontend-workspace.md) now connects the existing public-repository intake, saved plans, full module inventory, UI/API graphs, source/AI review, setup and execution controls, private evidence, history/comparisons and worker/queue/recovery diagnostics. Browser users can create a plan without using the API reference. Accounts, remembered GitHub connections, saved key vaults and unsupported runtime profiles remain future backend work.
 
 Reviewed OpenAPI GET contracts now compile [bounded scalar query inputs](query-contracts.md) from pinned schemas, with explicit synthetic-input review, inherited overrides and the same portable/isolated runner. General query serialization, path inputs and broader mutation inference remain outstanding.
 
@@ -159,7 +159,18 @@ creation in the dashboard and per-link revocation remain future work. See
 Add authenticated private intake and source analysis using an operation-scoped
 GitHub credential. Source access is consented, repository-scoped and commit-pinned;
 credentials are excluded from saved plans, source responses and bundles. Private
-markers survive compilation/discovery, and hosted/queued private execution remains
-blocked until a credential-separated checkout path is implemented. Tests use mocked
+markers survive compilation/discovery. Immediate private execution is available
+with a fresh request-only credential; durable private queue jobs remain blocked. Tests use mocked
 GitHub responses, not a live private repository. See
 [private-repository-planning.md](private-repository-planning.md).
+
+
+## Request-only private execution
+
+Private plans can now use credentialed immediate preflight and test execution through
+dedicated authenticated endpoints. The bounded Git Data checkout verifies complete tree
+and blob hashes, creates normalized in-memory source, and consumes GitHub access before
+provisioning application containers. Existing execution history, evidence, cancellation
+and reconciliation apply. Private queue jobs remain disabled; GitHub App/OAuth and the
+frontend credential-entry flow are deferred. See the
+[private runtime guide](private-repository-planning.md#immediate-private-preflight-and-execution).

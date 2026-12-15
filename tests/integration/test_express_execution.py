@@ -1,6 +1,7 @@
 """Real Express dependency installation and UI/API execution using the offline worker."""
 
 import asyncio
+import base64
 import io
 import json
 import os
@@ -10,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 import pytest
 from test_docker_setup import assert_removed, fixture
 
@@ -20,10 +22,12 @@ from testatlas.sandbox.contracts import build_sandbox_run_request
 from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPolicy
 from testatlas.sandbox.docker_setup import SetupFailure
 from testatlas.sandbox.evidence import revalidate_bundle
+from testatlas.sandbox.private_source import PrivateGitHubSource, object_sha
 from testatlas.sandbox.source import SourceSnapshot
 from testatlas.services.execution import ExecutionService
 from testatlas.services.execution_jobs import ExecutionJobStore, ExecutionQueueWorker
 from testatlas.services.preflight import WorkerPolicy
+from testatlas.services.private_github import PrivateGitHubAccess
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan
@@ -135,9 +139,9 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("with_redis", [False, True])
-@pytest.mark.parametrize("queued", [False, True])
+@pytest.mark.parametrize("mode", ["direct", "queued", "private"])
 async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
-    tmp_path, with_redis, queued
+    tmp_path, with_redis, mode
 ):
     setup, request, source, setup_plan = await express_fixture(tmp_path, redis=with_redis)
     original = build_run_plan(
@@ -267,7 +271,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
     async def phase(name):
         phases.append(name)
 
-    if queued:
+    if mode in {"queued", "private"}:
 
         class FixtureSource:
             async def fetch(self, incoming):
@@ -275,6 +279,8 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                 assert incoming.commit_sha == source.commit_sha
                 return source
 
+        if mode == "private":
+            plan = plan.model_copy(update={"repository_access": "private"})
         store = RunPlanStore(tmp_path / "queued.sqlite3")
         store.save(plan)
         service = ExecutionService(
@@ -287,14 +293,23 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
         jobs = ExecutionJobStore(store)
         try:
             for _ in range(2 if with_redis else 1):
-                job = jobs.enqueue(plan)
-                await consumer.tick()
-                assert consumer.health.snapshot().owner_contact == "recent"
-                assert consumer.health.snapshot().worker_slot == "reserved"
-                await service.tasks[plan.run_id]
-                result = jobs.get(plan.run_id, job.job_id)
-                assert result.status == "succeeded" and result.cleanup_confirmed
-                attempt = store.get_execution(plan.run_id, result.attempt_id)
+                if mode == "private":
+                    private_source = credentialed_fixture(plan, source)
+                    accepted = await service.start(plan, private_source=private_source)
+                    await service.tasks[plan.run_id]
+                    assert private_source._access is None
+                    attempt = store.get_execution(plan.run_id, accepted.attempt_id)
+                    assert attempt.status == "succeeded" and attempt.cleanup_confirmed
+                    assert PRIVATE_TOKEN.encode() not in store.path.read_bytes()
+                else:
+                    job = jobs.enqueue(plan)
+                    await consumer.tick()
+                    assert consumer.health.snapshot().owner_contact == "recent"
+                    assert consumer.health.snapshot().worker_slot == "reserved"
+                    await service.tasks[plan.run_id]
+                    result = jobs.get(plan.run_id, job.job_id)
+                    assert result.status == "succeeded" and result.cleanup_confirmed
+                    attempt = store.get_execution(plan.run_id, result.attempt_id)
                 assert len(attempt.outcomes) == 2 and attempt.artifacts
                 api_id = next(c.test_id for c in plan.tests if c.kind == "api")
                 assert next(o for o in attempt.outcomes if o.test_id == api_id).json_shape_matches
@@ -354,3 +369,50 @@ async def test_real_redis_version_mismatch_fails_without_installing_or_starting_
         await setup.prepare(request, source, phase)
     assert "dependencies" in phases and "install" not in phases and "starting" not in phases
     await assert_removed(setup, request)
+
+
+PRIVATE_TOKEN = "github_pat_" + "fixture_only_" * 5
+
+
+def credentialed_fixture(plan, source):
+    """Mock only GitHub; the resulting source executes in the real Docker worker."""
+    entries, blobs = [], {}
+    with tarfile.open(fileobj=io.BytesIO(source.tar_bytes)) as archive:
+        for entry in archive:
+            assert entry.isfile() and "/" not in entry.name
+            content = archive.extractfile(entry).read()
+            sha = object_sha("blob", content)
+            entries.append(
+                dict(path=entry.name, type="blob", mode="100644", sha=sha, size=len(content))
+            )
+            blobs[sha] = dict(
+                sha=sha,
+                encoding="base64",
+                size=len(content),
+                content=base64.b64encode(content).decode(),
+            )
+    entries.sort(key=lambda e: e["path"].encode())
+    root = object_sha(
+        "tree",
+        b"".join(
+            b"100644 " + e["path"].encode() + b"\0" + bytes.fromhex(e["sha"]) for e in entries
+        ),
+    )
+
+    def handle(request):
+        assert request.url.host == "api.github.com"
+        assert request.headers["authorization"] == "Bearer " + PRIVATE_TOKEN
+        kind, sha = request.url.path.split("/")[-2:]
+        if kind == "commits":
+            payload = {"sha": plan.inventory.commit_sha, "tree": {"sha": root}}
+        elif kind == "trees":
+            payload = {"sha": root, "truncated": False, "tree": entries}
+        else:
+            payload = blobs[sha]
+        return httpx.Response(200, json=payload)
+
+    return PrivateGitHubSource(
+        plan,
+        PrivateGitHubAccess(github_token=PRIVATE_TOKEN, allow_private_source=True),
+        transport=httpx.MockTransport(handle),
+    )
