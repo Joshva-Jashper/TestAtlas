@@ -4,10 +4,11 @@ import asyncio
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from testatlas.api.runs import _get, _store, require_run_access
 from testatlas.api.source_plans import analyze_with_client
+from testatlas.domain.dom_discovery import BrowserDiscoveryRequest
 from testatlas.domain.execution import ExecutionAttempt
 from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.preflight import PreflightAttempt
@@ -16,6 +17,7 @@ from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import SourceAnalysis
 from testatlas.domain.test_credentials import TestCredentials
 from testatlas.sandbox.private_source import PrivateGitHubSource
+from testatlas.services.browser_discovery import discovery_plan
 from testatlas.services.github_metadata import (
     GitHubRateLimited,
     GitHubUpstreamUnavailable,
@@ -29,6 +31,7 @@ from testatlas.services.private_github import (
 )
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan
+from testatlas.services.worker_tasks import durable_write
 
 router = APIRouter(tags=["private repositories"], dependencies=[Depends(require_run_access)])
 
@@ -139,3 +142,58 @@ async def private_execution(run_id: UUID, payload: PrivateExecutionRequest, requ
         raise HTTPException(
             422, "Credentials do not match this run or worker capability."
         ) from None
+
+
+class PrivateBrowserDiscoveryRequest(PrivateGitHubAccess):
+    selection: BrowserDiscoveryRequest = Field(default_factory=BrowserDiscoveryRequest)
+
+    @model_validator(mode="after")
+    def credential_free_paths(self):
+        if any(self.github_token.get_secret_value() in path for path in self.selection.paths):
+            raise ValueError("Inspection paths must not contain the checkout credential.")
+        return self
+
+
+class StartedPrivateDiscovery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan: SavedRunPlan
+    attempt: ExecutionAttempt
+
+
+@router.post(
+    "/api/v1/runs/{run_id}/private-browser-discovery",
+    response_model=StartedPrivateDiscovery,
+    status_code=202,
+)
+async def start_private_browser_discovery(
+    run_id: UUID, payload: PrivateBrowserDiscoveryRequest, request: Request
+):
+    parent = await _get(request, run_id)
+    if parent.repository_access != "private":
+        raise HTTPException(409, "Use public browser discovery for this saved run.")
+    if parent.suite_kind == "discovery":
+        raise HTTPException(409, "Start inspection from an application test plan.")
+    if parent.setup.status != "ready":
+        raise HTTPException(409, "Resolve application setup blockers before browser discovery.")
+    service = request.app.state.execution_service
+    if service.backend is None or service.policy is None:
+        raise HTTPException(503, "Configure an isolated execution worker before browser discovery.")
+    plan = discovery_plan(parent, payload.selection)
+    source = checkout_source(plan, payload, request)
+    try:
+        await durable_write(_store(request).save, plan)
+        attempt = await service.start(plan, private_source=source)
+    except PreflightBusy:
+        source.discard()
+        # Keep a credential-free draft for retry; tell the caller its identity.
+        raise HTTPException(
+            409,
+            {
+                "message": "Worker busy or awaiting reconciliation; inspection draft was saved.",
+                "run_id": str(plan.run_id),
+            },
+        ) from None
+    except BaseException:
+        source.discard()
+        raise
+    return StartedPrivateDiscovery(plan=plan, attempt=attempt)

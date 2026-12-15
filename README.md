@@ -134,3 +134,8 @@ Authenticated owners can create and analyze [private repository plans](docs/priv
 using request-only GitHub credentials. Credentials stay outside saved data and exports;
 private plans now support request-only authenticated immediate preflight and execution.
 Queued private runs and remembered GitHub connections remain deferred.
+
+Private plans also support a [combined browser-inspection operation](docs/live-browser-discovery.md#private-repository-inspection)
+that starts isolated UI discovery with request-only GitHub access, then feeds verified
+browser observations into the existing review/compile/test workflow. Checkout blockers
+now have specific source-access, rate-limit, verification and size-profile explanations.

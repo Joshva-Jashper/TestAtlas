@@ -725,7 +725,8 @@ async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(tmp_path):
+@pytest.mark.parametrize("private", [False, True])
+async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(tmp_path, private):
     from testatlas.domain.dom_discovery import BrowserDiscoveryRequest
     from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
     from testatlas.services.browser_discovery import discovery_plan, import_browser_evidence
@@ -757,7 +758,15 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         "{'Content-Type':'text/html'});r.end(" + json.dumps(html) + ");}).listen(3000,'127.0.0.1')"
     )
     backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    if private:
+        original = original.model_copy(update={"repository_access": "private"})
     plan = discovery_plan(original, BrowserDiscoveryRequest())
+    if private:
+        from test_express_execution import PRIVATE_TOKEN, credentialed_fixture
+
+        checkout = credentialed_fixture(plan, source)
+        source = await checkout.fetch(request)
+        assert checkout._access is None and PRIVATE_TOKEN.encode() not in source.tar_bytes
 
     async def phase(name):
         pass
@@ -805,6 +814,11 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         ),
     )
     followup = request.model_copy(update={"run_id": uuid4()})
+    if private:
+        assert executable.repository_access == "private"
+        checkout = credentialed_fixture(executable, source)
+        source = await checkout.fetch(followup)
+        assert checkout._access is None and PRIVATE_TOKEN.encode() not in source.tar_bytes
     tested = await backend.execute(followup, source, executable, phase)
     assert (
         revalidate_bundle(tested, executable, request.limits.total_artifact_bytes, followup.run_id)

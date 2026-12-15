@@ -182,7 +182,13 @@ class PrivateGitHubSource:
                         info.uid = info.gid = request.security.run_uid
                         archive.addfile(info, io.BytesIO(content))
                 return SourceSnapshot(self.repository, self.commit_sha, output.getvalue())
-        except (RepositoryUnavailable, GitHubRateLimited, GitHubUpstreamUnavailable, TimeoutError):
+        except RepositoryUnavailable:
+            raise SourceRejected("private_source_unauthorized") from None
+        except GitHubRateLimited:
+            raise SourceRejected("private_source_rate_limited") from None
+        except TimeoutError:
+            raise SourceRejected("private_source_deadline") from None
+        except GitHubUpstreamUnavailable:
             raise SourceRejected("private_source_unavailable") from None
         except (KeyError, TypeError, ValueError, AttributeError, binascii.Error) as exc:
             if isinstance(exc, SourceRejected):

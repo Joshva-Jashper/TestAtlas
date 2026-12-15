@@ -14,6 +14,44 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "private_source_access": (
+        "Private source access",
+        "GitHub did not authorize access to the pinned source; application checks did not run.",
+        (
+            "Retry with a fresh token restricted to this repository and Contents read access; "
+            "confirm that the pinned commit is still accessible. A missing repository or commit "
+            "can produce the same response as insufficient permissions.",
+        ),
+    ),
+    "private_source_rate_limit": (
+        "GitHub source rate limit",
+        "GitHub limited the checkout requests; application checks did not run.",
+        ("Wait for GitHub's rate limit to reset before retrying with request-only access.",),
+    ),
+    "source_checkout": (
+        "Source checkout unavailable",
+        "The worker could not finish a verified source checkout; application checks did not run.",
+        (
+            "Check GitHub availability and the pinned commit, then retry. The private checkout "
+            "deadline is 30 seconds; a retry requires fresh request-only credentials.",
+        ),
+    ),
+    "source_integrity": (
+        "Source verification failed",
+        "The source response did not pass identity, tree or file verification.",
+        (
+            "Inspect the saved reason code and retry from the pinned commit. Do not bypass "
+            "verification or treat this as an application test failure.",
+        ),
+    ),
+    "source_profile": (
+        "Unsupported source snapshot",
+        "Checkout exceeded source limits or contained unsupported paths or special files.",
+        (
+            "Review the checkout size limits and repository tree. Private checkout supports 256 "
+            "regular files, 2 MiB per file and 16 MiB total; symlinks and submodules are rejected.",
+        ),
+    ),
     "synthetic_path_inputs": (
         "Synthetic path inputs",
         "Schema-valid identifiers may not exist in the target application.",
@@ -173,7 +211,28 @@ def build_failure_report(plan, attempt):
         root_keys.append("cleanup_reconciliation")
     if attempt.status == "blocked":
         summary = "Execution was blocked; no application defect can be inferred."
-        root_keys.append("worker_configuration")
+        checkout_key = (
+            {
+                "private_source_unauthorized": "private_source_access",
+                "private_source_rate_limited": "private_source_rate_limit",
+                "private_source_deadline": "source_checkout",
+                "private_source_unavailable": "source_checkout",
+                "private_source_invalid": "source_integrity",
+                "private_source_binding_invalid": "source_integrity",
+                "private_source_commit_invalid": "source_integrity",
+                "private_source_tree_invalid": "source_integrity",
+                "private_source_blob_invalid": "source_integrity",
+                "source_entry_limit": "source_profile",
+                "source_size_limit": "source_profile",
+                "source_path_invalid": "source_profile",
+                "source_special_file": "source_profile",
+            }.get(attempt.reason_code)
+            if plan.repository_access == "private" and phase == "checkout"
+            else None
+        )
+        root_keys.append(checkout_key or "worker_configuration")
+        if checkout_key:
+            summary = "Source checkout was blocked; application checks did not run."
     elif attempt.status == "timed_out":
         summary = "The execution deadline was exceeded; unfinished checks are not verified."
         root_keys.append("deadline_or_environment")
