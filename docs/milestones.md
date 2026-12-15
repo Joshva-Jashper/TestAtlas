@@ -174,3 +174,14 @@ provisioning application containers. Existing execution history, evidence, cance
 and reconciliation apply. Private queue jobs remain disabled; GitHub App/OAuth and the
 frontend credential-entry flow are deferred. See the
 [private runtime guide](private-repository-planning.md#immediate-private-preflight-and-execution).
+
+## Private browser inspection workflow
+
+An authenticated private-browser-discovery operation now creates and starts an
+inspection using fresh request-only GitHub access. It returns plan/attempt IDs,
+keeps retryable credential-free drafts when a worker is busy, and preserves the
+existing evidence-import and mandatory review steps. Private markers and fresh
+checkout requirements survive compilation. Checkout failures have specific
+explanations for access, rate limits, verification and profile blockers. The offline
+Chromium fixture covers private inspection through reviewed test execution; GitHub
+responses are mocked. See [live-browser-discovery.md](live-browser-discovery.md#private-repository-inspection).

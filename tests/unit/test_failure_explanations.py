@@ -310,3 +310,39 @@ def test_real_provider_adapter_accepts_failure_agent_without_key_in_model_contex
     asyncio.run(run())
     assert len(seen) == 1 and key in seen[0].headers["authorization"]
     assert key.encode() not in seen[0].content
+
+
+@pytest.mark.parametrize(
+    "reason,key",
+    [
+        ("private_source_unauthorized", "private_source_access"),
+        ("private_source_rate_limited", "private_source_rate_limit"),
+        ("private_source_deadline", "source_checkout"),
+        ("private_source_unavailable", "source_checkout"),
+        ("private_source_commit_invalid", "source_integrity"),
+        ("private_source_tree_invalid", "source_integrity"),
+        ("private_source_blob_invalid", "source_integrity"),
+        ("private_source_binding_invalid", "source_integrity"),
+        ("private_source_invalid", "source_integrity"),
+        ("source_entry_limit", "source_profile"),
+        ("source_size_limit", "source_profile"),
+        ("source_path_invalid", "source_profile"),
+        ("source_special_file", "source_profile"),
+    ],
+)
+def test_private_checkout_blockers_explain_prerequisites_without_claiming_app_defects(reason, key):
+    parent, _ = failed_attempt()
+    parent = parent.model_copy(update={"repository_access": "private"})
+    plan, attempt = failed_attempt(
+        parent,
+        status="blocked",
+        reason_code=reason,
+        outcomes=(),
+        events=(ExecutionEvent(phase="checkout"),),
+    )
+    report = build_failure_report(plan, attempt)
+    assert "application checks did not run" in report.summary
+    assert [h.hypothesis_id for h in report.run_hypotheses] == [key]
+    assert all(c.status == "not_run" for c in report.cases)
+    assert all(h.evidence_ids and h.certainty == "unconfirmed" for h in report.run_hypotheses)
+    assert not report.safety_hold

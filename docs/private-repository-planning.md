@@ -131,3 +131,11 @@ Private runtime validation includes authenticated mock Git data and the real off
 Express/Docker fixture (with and without Redis). Only GitHub responses are mocked
 in that fixture; installation, startup, Playwright UI/API checks and cleanup execute
 in Docker. No live private repository credentials were available for validation.
+
+For rendered UI discovery, use the combined
+[`/private-browser-discovery` operation](live-browser-discovery.md#private-repository-inspection)
+to create and start an inspection with request-only access, then import its evidence
+and review/compile tests. Each subsequent execution requires fresh GitHub access.
+Authorization/404, rate limit and checkout deadline errors now use the fixed reason
+codes `private_source_unauthorized`, `private_source_rate_limited` and
+`private_source_deadline`; other upstream failures retain `private_source_unavailable`.

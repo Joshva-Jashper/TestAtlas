@@ -74,3 +74,59 @@ independent sandbox-review gates are unchanged.
 
 Local discovery exports keep their results local. Uploading local report files into the hosted
 proposal pipeline is not supported; hosted imports require a recorded verified execution.
+
+## Private repository inspection
+
+Private repository plans can create and start an isolated inspection with one
+owner-authenticated request:
+
+```http
+POST /api/v1/runs/{source_run}/private-browser-discovery
+Authorization: Basic ...
+Content-Type: application/json
+
+{
+  "github_token": "YOUR_REQUEST_ONLY_GITHUB_TOKEN",
+  "allow_private_source": true,
+  "selection": {"paths": ["/", "/profile"]}
+}
+```
+
+`selection` is optional and defaults to the root page. The same three concrete-path
+limit applies. Tokens in selected paths, external URLs and unknown fields are
+rejected without reflecting input. The parent must be a private application plan
+with ready setup; an approved execution backend and worker policy must be configured.
+Discovery plans cannot start nested discovery with this convenience operation.
+
+A 202 response contains `plan` (the new private discovery plan) and `attempt` (the
+accepted execution). Poll `/api/v1/runs/{plan.run_id}/executions/latest`, then use the
+existing browser-candidates and review/compile endpoints. A 202 response confirms
+acceptance, not successful checkout or inspection. The original plan is unchanged.
+
+If the worker is busy or awaiting reconciliation, the response is 409 with
+`detail.run_id` identifying a saved credential-free inspection draft. Retry that
+draft through `/private-executions` with fresh GitHub access rather than creating
+another inspection. Invalid input, public parents, unsupported setup and unconfigured
+workers do not create a child plan. Storage errors never retain checkout access.
+
+The request-only checkout owner is consumed before application provisioning. The
+GitHub token is not passed to the app, Playwright, saved plans, evidence or queue jobs.
+No application login credentials are accepted by this operation. It supports the
+same bounded [private source profile](private-repository-planning.md), not authenticated
+application pages, private dependency registries or remembered GitHub connections.
+
+Only successful, cleanup-confirmed inspection evidence may produce drafts. Review
+remains mandatory; compiled tests retain the private marker and require fresh access
+through `/private-executions`. Browser observation remains separate from functional
+verification. This API flow has no new dashboard credential-entry form.
+
+Private checkout blockers now distinguish authorization/unavailable commit responses,
+GitHub rate limits, checkout deadlines, integrity failures and unsupported source.
+Execution explanations reference those recorded codes and suggest checks without
+claiming an application defect. A 404 cannot distinguish a missing repo/commit from
+insufficient token permissions. Tokens and upstream response bodies are never included.
+
+Validation combines authenticated API tests with mocked GitHub/runner evidence and a
+real offline Docker/Chromium fixture that inspects hydrated controls, imports drafts,
+and executes the reviewed tests using a new authenticated mock checkout. No live
+private GitHub credential is used.

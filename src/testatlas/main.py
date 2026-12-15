@@ -150,7 +150,12 @@ def create_app(
                 content={"detail": "Invalid execution credentials or run identifier."},
             )
         if request.url.path.startswith("/api/v1/private-repositories") or request.url.path.endswith(
-            ("/private-analysis", "/private-preflight", "/private-executions")
+            (
+                "/private-analysis",
+                "/private-preflight",
+                "/private-executions",
+                "/private-browser-discovery",
+            )
         ):
             return JSONResponse(
                 status_code=422, content={"detail": "Invalid private repository request."}
