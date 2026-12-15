@@ -1,21 +1,27 @@
-"""Authenticated private intake and source review; no stored GitHub credentials or checkout."""
+"""Authenticated private intake and execution with request-only GitHub credentials."""
 
 import asyncio
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field
 
 from testatlas.api.runs import _get, _store, require_run_access
 from testatlas.api.source_plans import analyze_with_client
+from testatlas.domain.execution import ExecutionAttempt
 from testatlas.domain.modules import discover_repository_modules
+from testatlas.domain.preflight import PreflightAttempt
 from testatlas.domain.repository import GitHubRepositoryRef, parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import SourceAnalysis
+from testatlas.domain.test_credentials import TestCredentials
+from testatlas.sandbox.private_source import PrivateGitHubSource
 from testatlas.services.github_metadata import (
     GitHubRateLimited,
     GitHubUpstreamUnavailable,
     RepositoryUnavailable,
 )
+from testatlas.services.preflight import PreflightBusy
 from testatlas.services.private_github import (
     PrivateGitHubAccess,
     PrivateRepositoryRequest,
@@ -52,7 +58,8 @@ async def create_private_run(payload: PrivateRepositoryRequest, request: Request
                 "limitations": (
                     *plan.limitations,
                     "Private source analysis requires request-only GitHub credentials. "
-                    "Private repository checkout and execution are not enabled.",
+                    "Immediate checkout and execution require a new request-only credential; "
+                    "queued private execution is not supported.",
                 ),
             }
         )
@@ -84,3 +91,51 @@ async def analyze_private_run(run_id: UUID, payload: PrivateGitHubAccess, reques
     repository = GitHubRepositoryRef(*plan.inventory.repository.split("/"))
     async with private_client(request, repository, payload) as client:
         return await analyze_with_client(plan, request, client)
+
+
+class PrivateExecutionRequest(PrivateGitHubAccess):
+    test_credentials: TestCredentials | None = Field(default=None, exclude=True, repr=False)
+
+
+def checkout_source(plan, payload, request):
+    if plan.repository_access != "private":
+        raise HTTPException(409, "Use public execution for this saved run.")
+    return PrivateGitHubSource(plan, payload, transport=request.app.state.github_transport)
+
+
+@router.post(
+    "/api/v1/runs/{run_id}/private-preflight", response_model=PreflightAttempt, status_code=202
+)
+async def private_preflight(run_id: UUID, payload: PrivateGitHubAccess, request: Request):
+    plan = await _get(request, run_id)
+    source = checkout_source(plan, payload, request)
+    try:
+        return await request.app.state.preflight_service.start(plan, private_source=source)
+    except PreflightBusy as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post(
+    "/api/v1/runs/{run_id}/private-executions", response_model=ExecutionAttempt, status_code=202
+)
+async def private_execution(run_id: UUID, payload: PrivateExecutionRequest, request: Request):
+    plan = await _get(request, run_id)
+    source = checkout_source(plan, payload, request)
+    credentials = payload.test_credentials
+    # Never forward the checkout credential as an application test secret.
+    if credentials is not None and any(
+        payload.github_token.get_secret_value() in value.get_secret_value()
+        for value in (*credentials.values.values(), *credentials.api_bearer.values())
+    ):
+        source.discard()
+        raise HTTPException(422, "Use separate application test credentials.")
+    try:
+        return await request.app.state.execution_service.start(
+            plan, credentials, private_source=source
+        )
+    except PreflightBusy as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError:
+        raise HTTPException(
+            422, "Credentials do not match this run or worker capability."
+        ) from None

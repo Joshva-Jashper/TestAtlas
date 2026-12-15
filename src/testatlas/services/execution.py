@@ -29,10 +29,29 @@ class ExecutionService:
         store.initialize_executions()
 
     async def start(
-        self, plan: SavedRunPlan, credentials: TestCredentials | None = None, *, job_id=None
+        self,
+        plan: SavedRunPlan,
+        credentials: TestCredentials | None = None,
+        *,
+        job_id=None,
+        private_source=None,
     ) -> ExecutionAttempt:
-        if plan.repository_access == "private":
-            raise PreflightBusy("Private repository checkout is not configured.")
+        try:
+            return await self._start(
+                plan, credentials, job_id=job_id, private_source=private_source
+            )
+        except BaseException:
+            if private_source is not None:
+                private_source.discard()
+            raise
+
+    async def _start(self, plan, credentials=None, *, job_id=None, private_source=None):
+        if job_id is not None and private_source is not None:
+            raise ValueError("Queue jobs cannot carry GitHub credentials.")
+        if plan.repository_access == "private" and private_source is None:
+            raise PreflightBusy("Private repository checkout requires request-only credentials.")
+        if private_source is not None and not private_source.matches(plan):
+            raise PreflightBusy("Private checkout does not match this run.")
         if job_id is not None and credentials is not None:
             raise ValueError("Queue jobs cannot carry credentials.")
         if credentials is not None:
@@ -72,11 +91,13 @@ class ExecutionService:
                 except Exception:
                     await durable_write(self.store.release_worker, attempt.attempt_id)
                     raise
-            self.tasks[plan.run_id] = asyncio.create_task(self._run(plan, attempt, credentials))
+            self.tasks[plan.run_id] = asyncio.create_task(
+                self._run(plan, attempt, credentials, private_source)
+            )
             await asyncio.sleep(0)
             return attempt
 
-    async def _run(self, plan, attempt, credentials=None):
+    async def _run(self, plan, attempt, credentials=None, private_source=None):
         async def save(artifacts=(), **updates):
             nonlocal attempt
             attempt = ExecutionAttempt.model_validate({**attempt.model_dump(), **updates})
@@ -121,7 +142,7 @@ class ExecutionService:
                         self.policy.limits.wall_time_seconds,
                     )
                 await phase("checkout")
-                source = await self.source.fetch(request)
+                source = await (private_source or self.source).fetch(request)
                 await save(source_sha256=source.sha256)
                 if credentials is None:
                     bundle = await self.backend.execute(request, source, plan, phase)
@@ -172,6 +193,8 @@ class ExecutionService:
         except Exception:
             await save(status="failed", reason_code="worker_error", cleanup_confirmed=False)
         finally:
+            if private_source is not None:
+                private_source.discard()
             credentials = None
             if attempt.cleanup_confirmed:
                 await durable_write(self.store.release_worker, attempt.attempt_id)

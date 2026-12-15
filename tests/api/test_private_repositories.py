@@ -281,3 +281,40 @@ def test_private_entrypoint_rejects_public_metadata_and_anonymous_client_rejects
             == 404
         )
         assert not app2.state.run_plan_store.list_recent()
+
+
+@pytest.mark.parametrize("suffix", ["private-preflight", "private-executions"])
+def test_private_runtime_endpoints_authentication_consent_and_token_redaction(tmp_path, suffix):
+    app, calls, _ = app_for(tmp_path)
+    with TestClient(app) as client:
+        saved = client.post("/api/v1/private-repositories/runs", json=BODY, auth=AUTH).json()
+        path = "/api/v1/runs/" + saved["run_id"] + "/" + suffix
+        before = len(calls)
+        assert client.post(path, json=ACCESS).status_code == 401
+        for payload in (
+            {**ACCESS, "allow_private_source": False},
+            {**ACCESS, TOKEN: TOKEN},
+            {"github_token": TOKEN},
+        ):
+            response = client.post(path, json=payload, auth=AUTH)
+            assert response.status_code == 422 and TOKEN not in response.text
+        assert len(calls) == before
+        response = client.post(path, json=ACCESS, auth=AUTH)
+        assert response.status_code == 202 and TOKEN not in response.text
+        assert response.headers["cache-control"] == "no-store"
+        assert TOKEN.encode() not in app.state.run_plan_store.path.read_bytes()
+
+
+def test_checkout_token_cannot_be_forwarded_as_test_credentials(tmp_path):
+    app, _, _ = app_for(tmp_path)
+    with TestClient(app) as client:
+        saved = client.post("/api/v1/private-repositories/runs", json=BODY, auth=AUTH).json()
+        response = client.post(
+            "/api/v1/runs/" + saved["run_id"] + "/private-executions",
+            auth=AUTH,
+            json={
+                **ACCESS,
+                "test_credentials": {"allow_test_credentials": True, "values": {"password": TOKEN}},
+            },
+        )
+        assert response.status_code == 422 and TOKEN not in response.text

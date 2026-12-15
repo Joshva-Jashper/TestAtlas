@@ -132,4 +132,5 @@ fragment-to-header browser download flow.
 
 Authenticated owners can create and analyze [private repository plans](docs/private-repository-planning.md)
 using request-only GitHub credentials. Credentials stay outside saved data and exports;
-private hosted checkout/execution remains blocked pending its dedicated implementation.
+private plans now support request-only authenticated immediate preflight and execution.
+Queued private runs and remembered GitHub connections remain deferred.
