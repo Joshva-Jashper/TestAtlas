@@ -1,5 +1,7 @@
 """Unauthenticated bridge and capability-authenticated file redemption, never link issuance."""
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
@@ -42,6 +44,10 @@ async def redeem_evidence(request: Request):
         if not authorization.startswith("Bearer "):
             raise InvalidArtifactGrant("Evidence link is invalid or expired.")
         claims = service.verify(authorization[7:])
+        if claims.version == 2 and not await asyncio.to_thread(
+            request.app.state.artifact_links.active, claims
+        ):
+            raise InvalidArtifactGrant("Evidence link is invalid or expired.")
     except InvalidArtifactGrant:
         raise HTTPException(
             401, "Evidence link is invalid or expired.", headers={"WWW-Authenticate": "Bearer"}

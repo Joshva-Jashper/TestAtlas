@@ -2,12 +2,13 @@
 
 import asyncio
 import secrets
+import time
 from datetime import UTC, datetime
 from html import escape
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,6 +37,7 @@ from testatlas.services.queue_health import QueueHealthStore
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
+from testatlas.services.worker_tasks import durable_write
 from testatlas.web.dashboard import render_dashboard
 from testatlas.web.execution_comparisons import history_html
 from testatlas.web.failure_explanations import render_failure_explanation
@@ -629,8 +631,67 @@ async def create_evidence_link(
     token, claims = service.issue(
         run_id, attempt_id, artifact, lifetime_seconds=payload.lifetime_seconds
     )
+    await durable_write(request.app.state.artifact_links.register, claims)
     return {
+        "link_id": claims.nonce,
         "download_url": "/evidence-download#grant=" + token,
         "expires_at": datetime.fromtimestamp(claims.expires_at, UTC).isoformat(),
         "lifetime_seconds": payload.lifetime_seconds,
     }
+
+
+async def link_scope(request, run_id, attempt_id, artifact_id):
+    # History and revocation still work after evidence purge; neither reads artifact bytes.
+    attempt = await asyncio.to_thread(_store(request).get_execution, run_id, attempt_id)
+    if attempt is None or not any(a.artifact_id == artifact_id for a in attempt.artifacts):
+        raise HTTPException(404, "Artifact not found.")
+
+
+@router.get("/api/v1/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}/links")
+async def list_evidence_links(
+    run_id: UUID,
+    attempt_id: UUID,
+    artifact_id: str,
+    request: Request,
+    before: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+):
+    service = request.app.state.artifact_grants
+    now = int(service.clock() if service is not None else time.time())
+    await link_scope(request, run_id, attempt_id, artifact_id)
+    try:
+        return await asyncio.to_thread(
+            request.app.state.artifact_links.list,
+            run_id,
+            attempt_id,
+            artifact_id,
+            now=now,
+            before=before,
+        )
+    except KeyError:
+        raise HTTPException(404, "Evidence link not found.") from None
+
+
+@router.post(
+    "/api/v1/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}/links/{link_id}/revoke"
+)
+async def revoke_evidence_link(
+    run_id: UUID,
+    attempt_id: UUID,
+    artifact_id: str,
+    link_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
+    request: Request,
+):
+    service = request.app.state.artifact_grants
+    now = int(service.clock() if service is not None else time.time())
+    await link_scope(request, run_id, attempt_id, artifact_id)
+    try:
+        return await durable_write(
+            request.app.state.artifact_links.revoke,
+            run_id,
+            attempt_id,
+            artifact_id,
+            link_id,
+            now,
+        )
+    except KeyError:
+        raise HTTPException(404, "Evidence link not found.") from None

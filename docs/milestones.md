@@ -151,7 +151,7 @@ Authenticated API issuance creates 30..300-second, one-artifact HMAC grants with
 separate private signing key. A fixed browser page removes the URL fragment and
 redeems through a Bearer header, keeping credentials out of server request URLs.
 Scope, metadata, purge status and stored integrity are rechecked on access. Link
-creation in the dashboard and per-link revocation remain future work. See
+creation in the dashboard remains future work; individual revocation and issuance history are now available through the API. See
 [evidence-links.md](evidence-links.md).
 
 ## Request-only private repository planning
@@ -185,3 +185,13 @@ checkout requirements survive compilation. Checkout failures have specific
 explanations for access, rate limits, verification and profile blockers. The offline
 Chromium fixture covers private inspection through reviewed test execution; GitHub
 responses are mocked. See [live-browser-discovery.md](live-browser-discovery.md#private-repository-inspection).
+
+
+## Individual evidence-link revocation
+
+New artifact grants are registered before issuance and checked against durable
+revocation metadata on redemption. Owners can list paginated, artifact-scoped link
+history and revoke one grant without deleting evidence or disabling other grants.
+Audit records contain no bearer tokens or signing keys; revocation survives restarts
+and is shared through the run database. Legacy v1 grants retain their bounded expiry;
+new v2 grants cannot bypass missing records. See [evidence-links.md](evidence-links.md).
