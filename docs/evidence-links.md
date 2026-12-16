@@ -10,7 +10,7 @@ available independently of this feature.
 
 Set `TESTATLAS_ARTIFACT_LINK_SECRET` to a private random secret of 32..256 characters,
 separate from `TESTATLAS_RUN_ACCESS_TOKEN` and all provider/test credentials. Use the
-same signing secret across service instances. Leaving it unset disables issuance
+same signing secret **and run database** across service instances. Leaving it unset disables issuance
 and redemption (503). Configuration requires run access and rejects reuse of its
 password as the signing key; configuration error strings hide input values.
 
@@ -25,7 +25,7 @@ Content-Type: application/json
 ```
 
 The lifetime defaults to 120 seconds and must be an integer from 30 to 300. The
-response contains `download_url` (a relative URL) and an absolute UTC `expires_at`.
+response contains `link_id`, `download_url` (a relative URL) and an absolute UTC `expires_at`.
 The URL has the form `/evidence-download#grant=...`. It does not contain the owner's
 password or signing secret. Issuance checks run/attempt scope, purge status and
 stored size/hash integrity before signing.
@@ -63,11 +63,64 @@ integrity. Metadata changes invalidate the grant; corrupt files return 502 and
 known purged files return 410. Wrong origins are rejected. The ordinary private
 API still requires its original authentication and does not accept this grant.
 
-Capabilities are reusable during their short lifetime; they are not single-use
-and are not persisted. Rotating the signing secret revokes all prior grants.
+Capabilities are reusable during their short lifetime; they are not single-use.
+New version-2 grants require a matching, unrevoked issuance record on every redemption.
+The database stores the random link ID, run/attempt/artifact scope, a digest of signed
+claims, issuance/expiry times and a revocation timestamp. Bearer capabilities and
+signing keys are never stored. Rotating the signing secret revokes all prior grants.
 Rotating only the run-access password does not revoke existing grants. Restarting
 with the same signing key preserves valid grants until their original expiry.
 Purging evidence invalidates new reads, but cannot retract bytes already read or
-downloaded. Per-link revocation, issuance audit history, tenant-specific permissions
-and a dashboard link-creation control remain future work. The existing dashboard
+downloaded. Owner-scoped link history and individual revocation are available through
+the API below. Tenant-specific permissions and a dashboard link-creation/revocation
+control remain future work. The existing dashboard
 continues using authenticated artifact downloads.
+
+
+## List and revoke individual links
+
+Use ordinary owner authentication for both operations:
+
+- `GET /api/v1/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}/links`
+- `POST /api/v1/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}/links/{link_id}/revoke`
+
+History returns `links` with `link_id`, `issued_at`, `expires_at`, `revoked_at` and
+`status` (`active`, `expired` or `revoked`). These history timestamps are Unix seconds;
+`revoked_at` is null until revocation. Lists contain at most 50 entries, ordered by
+issuance time and link ID descending. Pass the returned `next_before` as the `before`
+query parameter for the next page; it is null at the end. Cursors are scoped to the
+same artifact. No history entry contains a download URL or token. A link ID alone
+cannot download an artifact. Lifecycle status does not promise that the signing key
+or underlying artifact is still available; key rotation and purge are checked separately.
+
+Revocation is durable and idempotent: repeating it returns the original timestamp.
+The response contains `link_id`, `revoked_at` and `status: "revoked"`. Another link
+for the same file continues working, and ordinary owner downloads are unaffected.
+Wrong run/attempt/artifact scope or unknown IDs return 404. Bearer grants cannot list
+or revoke links. Cross-origin mutations remain blocked.
+
+Revocation prevents new redemptions after its database commit. An already-authorized
+read/download may finish; previously downloaded bytes cannot be recalled. History
+and revocation remain available after evidence expiry/purge and while link signing
+is disabled. Issuance and redemption still return 503 when signing is disabled.
+The metadata audit remains stored independently of evidence-byte retention.
+
+If registration fails, issuance does not return a capability. Missing or mismatched
+registration records cause version-2 redemption to fail closed with the same 401
+message used for revoked/expired grants. Revocation is visible to other service
+instances sharing the database and survives restarts with the same key/database.
+
+## Upgrade compatibility
+
+New links use version 2 and a separate fixed HMAC signing domain. The verifier still
+accepts valid legacy version-1 links until their original expiry (at most 300 seconds).
+Legacy links have no issuance records and cannot be listed or individually revoked;
+rotating the signing secret invalidates them along with all other prior links. A
+version-2 grant cannot downgrade into the legacy path by removing its registry row
+or changing its signed version. Upgrade all service instances before using the new
+issuance path; older instances cannot redeem version-2 links.
+
+Validation covers independent-link scope, pagination, idempotence, legacy expiry,
+registration failure/mismatch, durable revocation across restarts/shared instances,
+purge behavior and owner-only access. The browser fixture verifies a revoked link
+fails while another grant continues downloading the same evidence.

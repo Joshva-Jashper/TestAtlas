@@ -19,7 +19,7 @@ class InvalidArtifactGrant(ValueError):
 
 class ArtifactGrant(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    version: int = Field(strict=True, ge=1, le=1)
+    version: int = Field(strict=True, ge=1, le=2)
     run_id: UUID
     attempt_id: UUID
     artifact_id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -50,7 +50,7 @@ class ArtifactGrants:
             raise ValueError("Artifact grant lifetime is outside the supported profile.")
         now = int(self.clock())
         claims = ArtifactGrant(
-            version=1,
+            version=2,
             run_id=run_id,
             attempt_id=attempt_id,
             artifact_id=artifact.artifact_id,
@@ -62,7 +62,7 @@ class ArtifactGrants:
         payload = encode(claims.model_dump_json().encode())
         signature = encode(
             hmac.digest(
-                self._key, b"testatlas:artifact-download:v1:" + payload.encode("ascii"), "sha256"
+                self._key, b"testatlas:artifact-download:v2:" + payload.encode("ascii"), "sha256"
             )
         )
         return payload + "." + signature, claims
@@ -76,14 +76,19 @@ class ArtifactGrants:
             ):
                 raise ValueError("Invalid token encoding")
             payload, signature = token.split(".")
-            expected = encode(
-                hmac.digest(
-                    self._key,
-                    b"testatlas:artifact-download:v1:" + payload.encode("ascii"),
-                    "sha256",
+            matched_version = None
+            for version in (1, 2):
+                expected = encode(
+                    hmac.digest(
+                        self._key,
+                        f"testatlas:artifact-download:v{version}:".encode()
+                        + payload.encode("ascii"),
+                        "sha256",
+                    )
                 )
-            )
-            if not hmac.compare_digest(signature, expected):
+                if hmac.compare_digest(signature, expected):
+                    matched_version = version
+            if matched_version is None:
                 raise ValueError("Invalid signature")
             decoded = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
             if encode(decoded) != payload:
@@ -92,7 +97,8 @@ class ArtifactGrants:
             claims = ArtifactGrant.model_validate(json.loads(decoded))
             now = int(self.clock())
             if not (
-                claims.issued_at <= now < claims.expires_at
+                claims.version == matched_version
+                and claims.issued_at <= now < claims.expires_at
                 and 30 <= claims.expires_at - claims.issued_at <= 300
             ):
                 raise ValueError("Expired or future token")

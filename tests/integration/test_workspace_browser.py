@@ -306,8 +306,25 @@ def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_ur
                 with page.expect_download() as repeated:
                     page.get_by_role("button", name="Download evidence").click()
                 assert Path(repeated.value.path()).read_bytes() == body
-                app.state.artifact_grants.clock = lambda: time.time() + 301
+                with httpx.Client(base_url=base, trust_env=False) as owner:
+                    revoke = owner.post(
+                        path + "/links/" + issued.json()["link_id"] + "/revoke",
+                        auth=("testatlas", "x" * 32),
+                    )
+                    assert revoke.status_code == 200
+                    fresh = owner.post(path + "/link", json={}, auth=("testatlas", "x" * 32))
+                    assert fresh.status_code == 200
                 page.goto(base + link)
+                page.get_by_role("button", name="Download evidence").click()
+                playwright.expect(page.get_by_role("status")).to_have_text(
+                    "Evidence link is invalid, expired, or unavailable."
+                )
+                page.goto(base + fresh.json()["download_url"])
+                with page.expect_download() as fresh_download:
+                    page.get_by_role("button", name="Download evidence").click()
+                assert Path(fresh_download.value.path()).read_bytes() == body
+                app.state.artifact_grants.clock = lambda: time.time() + 301
+                page.goto(base + fresh.json()["download_url"])
                 page.get_by_role("button", name="Download evidence").click()
                 playwright.expect(page.get_by_role("status")).to_have_text(
                     "Evidence link is invalid, expired, or unavailable."

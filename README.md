@@ -139,3 +139,8 @@ Private plans also support a [combined browser-inspection operation](docs/live-b
 that starts isolated UI discovery with request-only GitHub access, then feeds verified
 browser observations into the existing review/compile/test workflow. Checkout blockers
 now have specific source-access, rate-limit, verification and size-profile explanations.
+
+
+Owners can now [list and revoke individual evidence links](docs/evidence-links.md#list-and-revoke-individual-links)
+through the authenticated API. Revocation is durable, leaves other links/evidence
+intact, and records metadata without storing bearer tokens or signing keys.

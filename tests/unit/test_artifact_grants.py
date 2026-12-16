@@ -83,7 +83,7 @@ def test_tampered_payload_signature_and_wrong_signature_lengths_are_rejected():
 @pytest.mark.parametrize(
     "change",
     [
-        {"version": 2},
+        {"version": 3},
         {"issued_at": True},
         {"issued_at": "1000"},
         {"expires_at": 1400},
@@ -99,7 +99,7 @@ def test_even_signed_claims_must_match_the_bounded_profile(change):
     raw = {**claims.model_dump(mode="json"), **change}
     payload = encode(json.dumps(raw).encode())
     signature = encode(
-        hmac.digest(KEY.encode(), b"testatlas:artifact-download:v1:" + payload.encode(), "sha256")
+        hmac.digest(KEY.encode(), b"testatlas:artifact-download:v2:" + payload.encode(), "sha256")
     )
     with pytest.raises(InvalidArtifactGrant):
         service().verify(payload + "." + signature)
@@ -110,7 +110,7 @@ def test_signed_invalid_json_is_rejected_after_signature_verification():
         payload = encode(raw)
         signature = encode(
             hmac.digest(
-                KEY.encode(), b"testatlas:artifact-download:v1:" + payload.encode(), "sha256"
+                KEY.encode(), b"testatlas:artifact-download:v2:" + payload.encode(), "sha256"
             )
         )
         with pytest.raises(InvalidArtifactGrant):
@@ -139,3 +139,28 @@ def test_signing_algorithm_is_fixed_and_expiry_is_part_of_the_signature():
     tampered = encode(json.dumps(raw).encode()) + "." + token.split(".")[1]
     with pytest.raises(InvalidArtifactGrant):
         service().verify(tampered)
+
+
+def legacy_token(claims):
+    raw = {**claims.model_dump(mode="json"), "version": 1}
+    payload = encode(json.dumps(raw).encode())
+    signature = encode(
+        hmac.digest(KEY.encode(), b"testatlas:artifact-download:v1:" + payload.encode(), "sha256")
+    )
+    return payload + "." + signature
+
+
+def test_legacy_v1_grants_keep_their_expiry_and_versions_cannot_be_downgraded():
+    token, claims = service().issue(uuid4(), uuid4(), artifact())
+    assert claims.version == 2
+    legacy = legacy_token(claims)
+    assert service().verify(legacy).version == 1
+    with pytest.raises(InvalidArtifactGrant):
+        service(1120).verify(legacy)
+    payload, _ = token.split(".")
+    # A v2 payload signed with the legacy domain is still rejected.
+    mismatched = encode(
+        hmac.digest(KEY.encode(), b"testatlas:artifact-download:v1:" + payload.encode(), "sha256")
+    )
+    with pytest.raises(InvalidArtifactGrant):
+        service().verify(payload + "." + mismatched)

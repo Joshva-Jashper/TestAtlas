@@ -25,6 +25,7 @@ from testatlas.api.source_plans import router as source_plans_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.services.artifact_grants import ArtifactGrants
+from testatlas.services.artifact_links import ArtifactLinkStore
 from testatlas.services.execution import ExecutionService
 from testatlas.services.github_metadata import GitHubMetadataClient, build_github_http_client
 from testatlas.services.preflight import PreflightService, SetupBackend, WorkerPolicy
@@ -70,6 +71,7 @@ def create_app(
         app.state.run_access_token = app_settings.run_access_token
         if app_settings.run_access_token is not None:
             app.state.run_plan_store = RunPlanStore(app_settings.run_database_path)
+            app.state.artifact_links = ArtifactLinkStore(app.state.run_plan_store)
             app.state.run_plan_store.initialize_analysis()
             app.state.run_plan_store.initialize_failure_rankings()
             app.state.preflight_service = PreflightService(
