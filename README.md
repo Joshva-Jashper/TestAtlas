@@ -144,3 +144,8 @@ now have specific source-access, rate-limit, verification and size-profile expla
 Owners can now [list and revoke individual evidence links](docs/evidence-links.md#list-and-revoke-individual-links)
 through the authenticated API. Revocation is durable, leaves other links/evidence
 intact, and records metadata without storing bearer tokens or signing keys.
+
+A [shared evidence storage quota](docs/evidence-storage.md) now bounds stored
+screenshots, traces and reports across attempts. Owners can inspect usage and
+change the persisted limit; over-quota bundles are rejected atomically and produce
+a storage blocker after sandbox cleanup.

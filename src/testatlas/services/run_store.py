@@ -9,6 +9,11 @@ from pathlib import Path
 from uuid import UUID
 
 from testatlas.domain.run_plan import SavedRunPlan
+from testatlas.services.evidence_storage import (
+    DEFAULT_EVIDENCE_LIMIT_BYTES,
+    EvidenceStorage,
+    EvidenceStorageFull,
+)
 
 
 class RunPlanStore:
@@ -112,6 +117,16 @@ class RunPlanStore:
         self.initialize_preflights()
         with self._connect() as db:
             db.execute(
+                "CREATE TABLE IF NOT EXISTS evidence_storage_policy ("
+                "slot INTEGER PRIMARY KEY CHECK(slot=1), "
+                "limit_bytes INTEGER NOT NULL CHECK(limit_bytes>0), "
+                "revision INTEGER NOT NULL CHECK(revision>=0))"
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO evidence_storage_policy VALUES (1,?,0)",
+                (DEFAULT_EVIDENCE_LIMIT_BYTES,),
+            )
+            db.execute(
                 "CREATE TABLE IF NOT EXISTS sandbox_bindings (attempt_id TEXT PRIMARY KEY, "
                 "daemon_id TEXT NOT NULL, not_before TEXT NOT NULL)"
             )
@@ -177,12 +192,18 @@ class RunPlanStore:
             db.execute("DELETE FROM worker_lease WHERE owner = ?", (str(attempt_id),))
 
     def save_execution(self, attempt, artifacts=()) -> None:
+        artifacts = tuple(artifacts)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute(
                 "SELECT 1 FROM evidence_purges WHERE attempt_id = ?", (str(attempt.attempt_id),)
             ).fetchone():
                 raise ValueError("Purged executions cannot be changed or restored.")
+            incoming_bytes = sum(len(content) for _, content in artifacts)
+            if incoming_bytes:
+                quota = EvidenceStorage.read(db)
+                if quota["used_bytes"] + incoming_bytes > quota["limit_bytes"]:
+                    raise EvidenceStorageFull("evidence_storage_limit")
             db.execute(
                 "INSERT INTO executions VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",

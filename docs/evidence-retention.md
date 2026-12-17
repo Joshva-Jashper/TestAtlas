@@ -69,3 +69,7 @@ Source analysis, generated plans, private source snapshots outside the evidence
 table, preflight metadata and backups are outside this retention slice. Tenant
 policies, scheduled/batch expiry and object-storage lifecycle integration remain
 future work.
+
+Purging evidence also restores logical capacity under the
+[shared evidence storage quota](evidence-storage.md). Retention eligibility and the
+reviewed proof remain required; quota pressure does not enable automatic deletion.

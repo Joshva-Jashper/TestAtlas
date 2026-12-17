@@ -12,6 +12,7 @@ from testatlas.sandbox.docker_setup import CleanupFailure, SetupFailure
 from testatlas.sandbox.evidence import EvidenceRejected, revalidate_bundle
 from testatlas.sandbox.process import ProcessLimit
 from testatlas.sandbox.source import GitHubSource, SourceRejected
+from testatlas.services.evidence_storage import EvidenceStorageFull
 from testatlas.services.preflight import PreflightBusy, PreflightService
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.worker_tasks import durable_write
@@ -176,6 +177,20 @@ class ExecutionService:
                 }
             )
             await durable_write(self.store.save_execution, attempt, bundle.artifacts)
+        except EvidenceStorageFull:
+            # Cleanup finished before the atomic artifact commit. No partial result or
+            # file inventory may claim a verified pass when its evidence could not be saved.
+            attempt = ExecutionAttempt.model_validate(
+                {
+                    **attempt.model_dump(),
+                    "status": "blocked",
+                    "reason_code": "evidence_storage_limit",
+                    "cleanup_confirmed": True,
+                    "outcomes": (),
+                    "artifacts": (),
+                }
+            )
+            await durable_write(self.store.save_execution, attempt)
         except SourceRejected as exc:
             await save(status="blocked", reason_code=str(exc), cleanup_confirmed=True)
         except CleanupFailure:

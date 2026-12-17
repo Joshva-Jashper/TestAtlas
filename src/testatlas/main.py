@@ -162,6 +162,10 @@ def create_app(
             return JSONResponse(
                 status_code=422, content={"detail": "Invalid private repository request."}
             )
+        if request.url.path == "/api/v1/evidence-storage":
+            return JSONResponse(
+                status_code=422, content={"detail": "Invalid evidence storage policy request."}
+            )
         if request.method == "POST" and request.url.path.endswith("/link"):
             return JSONResponse(
                 status_code=422, content={"detail": "Invalid evidence link request."}
@@ -185,6 +189,7 @@ def create_app(
                 "/api/v1/runs",
                 "/dashboard",
                 "/api/v1/evidence-downloads",
+                "/api/v1/evidence-storage",
                 "/api/v1/private-repositories",
                 "/evidence-download",
             )

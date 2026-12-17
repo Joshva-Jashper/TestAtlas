@@ -195,3 +195,12 @@ history and revoke one grant without deleting evidence or disabling other grants
 Audit records contain no bearer tokens or signing keys; revocation survives restarts
 and is shared through the run database. Legacy v1 grants retain their bounded expiry;
 new v2 grants cannot bypass missing records. See [evidence-links.md](evidence-links.md).
+
+## Shared evidence storage quota
+
+A persisted owner-configured limit now bounds artifact payload bytes across the
+run database. Capacity checks and result/file/queue commits share one SQLite write
+transaction, including across independent worker processes. Quota rejection leaves
+no partial artifacts or verified verdict, records a cleanup-confirmed blocker and
+releases the worker. Owners can inspect usage, change limits with revision checks,
+and recover capacity through reviewed retention. See [evidence-storage.md](evidence-storage.md).
