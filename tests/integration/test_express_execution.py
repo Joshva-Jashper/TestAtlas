@@ -302,11 +302,11 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
 
                 quota = EvidenceStorage(store)
                 quota.update(1024**2, 0)
-                filler_bytes = b"x" * 1024**2
+                filler_bytes = b'"' + b"x" * (1024**2 - 2) + b'"'
                 filler = StoredArtifact(
                     artifact_id="f" * 32,
-                    relative_path="quota-fixture.bin",
-                    media_type="application/octet-stream",
+                    relative_path="quota-fixture.json",
+                    media_type="application/json",
                     size_bytes=len(filler_bytes),
                     sha256=sha256(filler_bytes).hexdigest(),
                 )
@@ -336,7 +336,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                 await assert_removed(
                     setup, request.model_copy(update={"run_id": blocked.attempt_id})
                 )
-                quota.update(2 * 1024**2, 1)
+                quota.update(1024**2 + request.limits.total_artifact_bytes, 1)
             for _ in range(2 if with_redis and mode != "quota" else 1):
                 if mode == "private":
                     private_source = credentialed_fixture(plan, source)
