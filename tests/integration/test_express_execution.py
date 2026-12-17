@@ -139,7 +139,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("with_redis", [False, True])
-@pytest.mark.parametrize("mode", ["direct", "queued", "private"])
+@pytest.mark.parametrize("mode", ["direct", "queued", "private", "quota"])
 async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
     tmp_path, with_redis, mode
 ):
@@ -271,7 +271,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
     async def phase(name):
         phases.append(name)
 
-    if mode in {"queued", "private"}:
+    if mode in {"queued", "private", "quota"}:
 
         class FixtureSource:
             async def fetch(self, incoming):
@@ -292,7 +292,52 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
         consumer = ExecutionQueueWorker(service)
         jobs = ExecutionJobStore(store)
         try:
-            for _ in range(2 if with_redis else 1):
+            if mode == "quota":
+                from testatlas.domain.execution import (
+                    ExecutionAttempt,
+                    ExecutionEvent,
+                    StoredArtifact,
+                )
+                from testatlas.services.evidence_storage import EvidenceStorage
+
+                quota = EvidenceStorage(store)
+                quota.update(1024**2, 0)
+                filler_bytes = b'"' + b"x" * (1024**2 - 2) + b'"'
+                filler = StoredArtifact(
+                    artifact_id="f" * 32,
+                    relative_path="quota-fixture.json",
+                    media_type="application/json",
+                    size_bytes=len(filler_bytes),
+                    sha256=sha256(filler_bytes).hexdigest(),
+                )
+                store.save_execution(
+                    ExecutionAttempt(
+                        attempt_id=uuid4(),
+                        run_id=plan.run_id,
+                        commit_sha=plan.inventory.commit_sha,
+                        status="blocked",
+                        reason_code="quota_fixture",
+                        cleanup_confirmed=True,
+                        events=(ExecutionEvent(phase="queued"),),
+                        artifacts=(filler,),
+                    ),
+                    ((filler, filler_bytes),),
+                )
+                blocked_job = jobs.enqueue(plan)
+                await consumer.tick()
+                await service.tasks[plan.run_id]
+                blocked = jobs.get(plan.run_id, blocked_job.job_id)
+                result = store.get_execution(plan.run_id, blocked.attempt_id)
+                assert blocked.status == "blocked" and blocked.cleanup_confirmed
+                assert result.reason_code == "evidence_storage_limit"
+                assert not result.outcomes and not result.artifacts
+                assert quota.snapshot()["used_bytes"] == 1024**2
+                assert not store.has_unconfirmed_cleanup()
+                await assert_removed(
+                    setup, request.model_copy(update={"run_id": blocked.attempt_id})
+                )
+                quota.update(1024**2 + request.limits.total_artifact_bytes, 1)
+            for _ in range(2 if with_redis and mode != "quota" else 1):
                 if mode == "private":
                     private_source = credentialed_fixture(plan, source)
                     accepted = await service.start(plan, private_source=private_source)

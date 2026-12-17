@@ -25,6 +25,12 @@ from testatlas.domain.queue_health import QueueHealth
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.test_credentials import TestCredentials, required_secrets
+from testatlas.services.evidence_storage import (
+    MAX_EVIDENCE_LIMIT_BYTES,
+    MIN_EVIDENCE_LIMIT_BYTES,
+    EvidenceStorage,
+    StoragePolicyChanged,
+)
 from testatlas.services.execution_jobs import ExecutionJobStore, QueueFull
 from testatlas.services.failure_explanations import build_failure_report, compatible_ranking
 from testatlas.services.github_metadata import (
@@ -695,3 +701,24 @@ async def revoke_evidence_link(
         )
     except KeyError:
         raise HTTPException(404, "Evidence link not found.") from None
+
+
+class EvidenceStorageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit_bytes: int = Field(strict=True, ge=MIN_EVIDENCE_LIMIT_BYTES, le=MAX_EVIDENCE_LIMIT_BYTES)
+    expected_revision: int = Field(strict=True, ge=0, le=2**63 - 2)
+
+
+@router.get("/api/v1/evidence-storage")
+async def evidence_storage_status(request: Request):
+    return await asyncio.to_thread(EvidenceStorage(_store(request)).snapshot)
+
+
+@router.post("/api/v1/evidence-storage")
+async def configure_evidence_storage(payload: EvidenceStorageRequest, request: Request):
+    try:
+        return await durable_write(
+            EvidenceStorage(_store(request)).update, payload.limit_bytes, payload.expected_revision
+        )
+    except StoragePolicyChanged:
+        raise HTTPException(409, "Evidence storage policy changed; refresh and retry.") from None

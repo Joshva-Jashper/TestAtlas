@@ -14,6 +14,15 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "evidence_storage": (
+        "Evidence storage quota",
+        "The verified result bundle could not be committed within the stored-evidence quota.",
+        (
+            "Review stored evidence usage, raise the owner-configured limit or use the reviewed "
+            "retention procedure for eligible old evidence, then request a new execution. "
+            "No partial artifact bundle or verified test verdict was saved for this attempt.",
+        ),
+    ),
     "private_source_access": (
         "Private source access",
         "GitHub did not authorize access to the pinned source; application checks did not run.",
@@ -230,7 +239,13 @@ def build_failure_report(plan, attempt):
             if plan.repository_access == "private" and phase == "checkout"
             else None
         )
-        root_keys.append(checkout_key or "worker_configuration")
+        if attempt.reason_code == "evidence_storage_limit":
+            root_keys.append("evidence_storage")
+            summary = (
+                "Evidence storage quota blocked result persistence; no verified verdict was saved."
+            )
+        else:
+            root_keys.append(checkout_key or "worker_configuration")
         if checkout_key:
             summary = "Source checkout was blocked; application checks did not run."
     elif attempt.status == "timed_out":
