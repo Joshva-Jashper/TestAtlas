@@ -273,3 +273,123 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         server.shutdown()
         thread.join(5)
         server.server_close()
+
+
+def test_exported_object_contracts_reject_unknown_keys_without_reporting_them(tmp_path):
+    pytest.importorskip("playwright.sync_api")
+    closed = {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}},
+        "required": ["id"],
+        "additionalProperties": False,
+    }
+    schemas = {
+        "/object-good": closed,
+        "/object-extra": closed,
+        "/object-short": {"type": "object", "minProperties": 2},
+        "/object-long": {"type": "object", "maxProperties": 1},
+        "/object-empty": {
+            "type": "object",
+            "additionalProperties": False,
+            "minProperties": 0,
+            "maxProperties": 0,
+        },
+        "/object-open": {"type": "object", "additionalProperties": True},
+        "/object-nested": {
+            "type": "object",
+            "properties": {"items": {"type": "array", "items": closed}},
+        },
+    }
+    bodies = {
+        "/object-good": {"id": 1},
+        "/object-extra": {"id": 1, "sensitive-extra-key": "sensitive-extra-value"},
+        "/object-short": {"id": 1},
+        "/object-long": {"id": 1, "sensitive-extra-key": "sensitive-extra-value"},
+        "/object-empty": {},
+        "/object-open": {"sensitive-extra-key": "sensitive-extra-value"},
+        "/object-nested": {
+            "items": [{"id": 1}, {"id": 2, "sensitive-extra-key": "sensitive-extra-value"}]
+        },
+    }
+    original = build_run_plan(
+        uuid4(),
+        discover_repository_modules(
+            GitHubRepositoryRef("example", "fixture"), "a" * 40, ("openapi.json",)
+        ),
+        RepositorySetupPlan(status="ready", commit_sha="a" * 40),
+    )
+    document = json.dumps(
+        {
+            "openapi": "3.1.0",
+            "paths": {
+                path: {
+                    "get": {
+                        "responses": {"200": {"content": {"application/json": {"schema": schema}}}}
+                    }
+                }
+                for path, schema in schemas.items()
+            },
+        }
+    )
+    analysis = analyze_sources(original, ("openapi.json",), 0, {"openapi.json": document})
+    batch = contract_proposals(analysis)
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(bodies[self.path]).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with zipfile.ZipFile(io.BytesIO(export_smoke_bundle(plan))) as bundle:
+            bundle.extractall(tmp_path)  # Platform-owned export only.
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"],
+            cwd=tmp_path,
+            env={**os.environ, "TESTATLAS_TARGET_URL": f"http://127.0.0.1:{server.server_port}"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "4 failed, 3 passed" in result.stdout
+        assert "sensitive-extra-" not in result.stdout + result.stderr
+        expected = {
+            "/object-extra": "$:additional_properties",
+            "/object-short": "$:min_properties",
+            "/object-long": "$:max_properties",
+            "/object-nested": "$/items/1:additional_properties",
+        }
+        for case in plan.tests:
+            observed = json.loads(
+                (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
+            )
+            assert "sensitive-extra-" not in json.dumps(observed)
+            if case.path in expected:
+                assert observed["error_code"] == "assertion_failed"
+                assert observed["json_error_path"] == expected[case.path]
+                assert observed["json_shape_matches"] is False
+            else:
+                assert observed["error_code"] is None and observed["json_shape_matches"]
+    finally:
+        server.shutdown()
+        thread.join(5)
+        server.server_close()

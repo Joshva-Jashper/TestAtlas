@@ -112,6 +112,16 @@ def shape_error(value, schema, path="$", depth=0):
                 if failure:
                     return failure
     if kind == "object":
+        low, high = schema.get("min_properties"), schema.get("max_properties")
+        if low is not None and len(value) < low:
+            return path + ":min_properties"
+        if high is not None and len(value) > high:
+            return path + ":max_properties"
+        if schema.get("additional_properties") is False and any(
+            name not in schema["properties"] for name in value
+        ):
+            # Unexpected response keys can contain secrets. Report only the reviewed object path.
+            return path + ":additional_properties"
         for name in schema["required"]:
             if name not in value:
                 return path + "/" + name.replace("~", "~0").replace("/", "~1") + ":missing"

@@ -46,6 +46,9 @@ def _shape(raw, depth=0, budget=None):
     allowed = {
         "type",
         "properties",
+        "additionalProperties",
+        "minProperties",
+        "maxProperties",
         "required",
         "title",
         "description",
@@ -72,6 +75,21 @@ def _shape(raw, depth=0, budget=None):
             name: _shape(value, depth + 1, budget) for name, value in properties.items()
         },
     }
+    for source, target in (
+        ("additionalProperties", "additional_properties"),
+        ("minProperties", "min_properties"),
+        ("maxProperties", "max_properties"),
+    ):
+        if source in raw:
+            value = raw[source]
+            valid = (
+                type(value) is bool
+                if source == "additionalProperties"
+                else type(value) is int and 0 <= value <= 1000
+            )
+            if raw.get("type") != "object" or not valid:
+                raise CompilationBlocked("Object constraints exceed the supported profile.")
+            result[target] = value
     if any(key in raw for key in ("items", "minItems", "maxItems")):
         if raw.get("type") != "array":
             raise CompilationBlocked("Item schemas and length bounds require an array.")

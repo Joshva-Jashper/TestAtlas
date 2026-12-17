@@ -103,9 +103,15 @@ def test_revision_changes_during_save_fail_without_partial_run(tmp_path, monkeyp
 def test_schema_review_and_unsupported_blocker_render_safely(tmp_path, monkeypatch, unsupported):
     import test_source_plans
 
-    schema = {"type": "object", "properties": {"<script>": {"type": "string"}}}
+    schema = {
+        "type": "object",
+        "properties": {"<script>": {"type": "string"}},
+        "additionalProperties": False,
+        "minProperties": 0,
+        "maxProperties": 1,
+    }
     if unsupported:
-        schema["additionalProperties"] = False
+        schema["patternProperties"] = {"^x": {"type": "string"}}
     monkeypatch.setattr(
         test_source_plans,
         "CONTRACT",
