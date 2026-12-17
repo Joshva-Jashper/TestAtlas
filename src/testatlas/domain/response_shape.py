@@ -13,6 +13,16 @@ class ResponseShape(BaseModel):
     properties: dict[str, "ResponseShape"] = Field(default_factory=dict)
     required: tuple[str, ...] = ()
 
+    additional_properties: bool | None = Field(
+        default=None, strict=True, exclude_if=lambda v: v is None
+    )
+    min_properties: int | None = Field(
+        default=None, ge=0, le=1000, strict=True, exclude_if=lambda v: v is None
+    )
+    max_properties: int | None = Field(
+        default=None, ge=0, le=1000, strict=True, exclude_if=lambda v: v is None
+    )
+
     items: "ResponseShape | None" = Field(default=None, exclude_if=lambda v: v is None)
     min_items: int | None = Field(
         default=None, ge=0, le=1000, strict=True, exclude_if=lambda v: v is None
@@ -62,6 +72,26 @@ class ResponseShape(BaseModel):
 
     @model_validator(mode="after")
     def supported_shape(self):
+        if any(
+            v is not None
+            for v in (self.additional_properties, self.min_properties, self.max_properties)
+        ):
+            if self.type != "object":
+                raise ValueError("Object constraints require an object shape.")
+            if (
+                self.min_properties is not None
+                and self.max_properties is not None
+                and self.min_properties > self.max_properties
+            ):
+                raise ValueError("Object property bounds must be ordered.")
+            if self.max_properties is not None and self.max_properties < len(self.required):
+                raise ValueError("Object limit excludes required properties.")
+            if (
+                self.additional_properties is False
+                and self.min_properties is not None
+                and self.min_properties > len(self.properties)
+            ):
+                raise ValueError("Closed object cannot satisfy its minimum property count.")
         if self.type != "object" and (self.properties or self.required):
             raise ValueError("Only object shapes can declare properties or required names.")
         if (

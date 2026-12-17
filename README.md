@@ -149,3 +149,7 @@ A [shared evidence storage quota](docs/evidence-storage.md) now bounds stored
 screenshots, traces and reports across attempts. Owners can inspect usage and
 change the persisted limit; over-quota bundles are rejected atomically and produce
 a storage blocker after sandbox cleanup.
+
+Reviewed API tests now support [closed objects and property counts](docs/object-contracts.md)
+from OpenAPI responses, including nested objects and array items. Failures report
+the reviewed object path and rule without echoing unexpected response keys or values.

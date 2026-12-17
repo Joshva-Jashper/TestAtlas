@@ -204,3 +204,13 @@ transaction, including across independent worker processes. Quota rejection leav
 no partial artifacts or verified verdict, records a cleanup-confirmed blocker and
 releases the worker. Owners can inspect usage, change limits with revision checks,
 and recover capacity through reviewed retention. See [evidence-storage.md](evidence-storage.md).
+
+## Reviewed object response contracts
+
+The response compiler and shared Playwright checker now support boolean
+`additionalProperties` and bounded `minProperties`/`maxProperties` rules, including
+nested objects and array items. Unexpected-key failures identify only the reviewed
+object path, avoiding response-provided names or values in assertion evidence.
+Legacy serialization remains stable; rule changes affect test comparisons. The
+exported API fixture and isolated Express fixture cover execution. See
+[object-contracts.md](object-contracts.md).

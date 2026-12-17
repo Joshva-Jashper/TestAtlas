@@ -179,6 +179,9 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                                         "application/json": {
                                             "schema": {
                                                 "type": "object",
+                                                "additionalProperties": False,
+                                                "minProperties": 1,
+                                                "maxProperties": 1,
                                                 "required": ["items"],
                                                 "properties": {
                                                     "items": {
@@ -187,6 +190,9 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                                                         "maxItems": 2,
                                                         "items": {
                                                             "type": "object",
+                                                            "additionalProperties": False,
+                                                            "minProperties": 2,
+                                                            "maxProperties": 2,
                                                             "required": ["id", "state"],
                                                             "properties": {
                                                                 "id": {
