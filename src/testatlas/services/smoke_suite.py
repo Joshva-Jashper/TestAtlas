@@ -250,7 +250,9 @@ def test_smoke(case):
                 assert token or not case.get("requires_bearer"), (
                     "Required API credential is unavailable"
                 )
-                headers = {"Authorization": "Bearer " + token} if token else {}
+                headers = dict(case.get("header_params", {}))
+                if token:
+                    headers["Authorization"] = "Bearer " + token
                 context = pw.request.new_context(timeout=15000, ignore_https_errors=False,
                                                  extra_http_headers=headers)
                 try:

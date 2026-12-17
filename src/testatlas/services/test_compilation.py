@@ -161,9 +161,14 @@ def compile_case(analysis, proposal):
             "operation",
         }:
             raise CompilationBlocked("Query evidence is malformed.")
-        query, path_values, concrete = request_parameters(
-            fact.route, parameter_evidence["path"], parameter_evidence["operation"]
+        query, path_values, headers, concrete = request_parameters(
+            fact.route,
+            parameter_evidence["path"],
+            parameter_evidence["operation"],
+            include_headers=True,
         )
+        if headers != fact.header_params:
+            raise CompilationBlocked("Header values do not match their pinned contract fact.")
         if json.dumps(path_values, sort_keys=True) != json.dumps(fact.path_params, sort_keys=True):
             raise CompilationBlocked("Path values do not match their pinned contract fact.")
         if json.dumps(query, sort_keys=True) != json.dumps(fact.query_params, sort_keys=True):
@@ -173,7 +178,7 @@ def compile_case(analysis, proposal):
             or fragment["path"] != fact.route
             or not re.fullmatch(r"2\d\d", code)
             or fact.expected_behavior
-            != request_expectation("GET", fact.route, code, query, path_values)
+            != request_expectation("GET", fact.route, code, query, path_values, headers)
         ):
             raise ValueError("Contract mismatch")
         if fragment.get("auth") != (
@@ -222,6 +227,7 @@ def compile_case(analysis, proposal):
         expected_http_status=int(code),
         response_shape=shape,
         query_params=query,
+        header_params=headers,
         path_params=path_values,
         path_template=fact.route if path_values else None,
         requires_bearer=fact.requires_bearer,

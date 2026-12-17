@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testatlas.domain.api_workflow import ApiWorkflow
+from testatlas.domain.header_parameters import validate_headers
 from testatlas.domain.query_parameters import validate_path, validate_query
 from testatlas.domain.testcases import CandidateTestCase
 from testatlas.domain.ui_flow import UiFlow
@@ -34,6 +35,8 @@ class SourceFact(BaseModel):
     expected_behavior: str = Field(max_length=500)
     requires_bearer: bool = False
     automatic_proposal: bool = False
+    header_params: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    _headers = field_validator("header_params", mode="before")(validate_headers)
     query_params: dict[str, str | int | float | bool] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )

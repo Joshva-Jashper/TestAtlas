@@ -43,8 +43,9 @@ not proof that generated input values are meaningful to the application.
 
 String formats/patterns, exclusive bounds, arrays/objects, references, alternate serialization,
 request bodies remain unsupported. Bounded identifier path parameters are described in
-[path-contracts.md](path-contracts.md). Required headers/cookies are also
-unsupported; existing declared HTTP bearer authentication still uses execution-only headers.
+[path-contracts.md](path-contracts.md). A bounded non-credential header allowlist is supported through
+[header-contracts.md](header-contracts.md); other headers and required cookies remain
+unsupported. Declared HTTP bearer authentication uses separate execution-only headers.
 Credential-like parameter names are rejected, and recognized credential values in enum choices
 are not copied into source facts or model context. This is not a general secret detector.
 

@@ -447,6 +447,7 @@ async def test_real_authenticated_ui_and_api_keep_credentials_out_of_evidence(tm
         });return;
       }
       if(q.url.startsWith('/api/')) {
+        if(q.headers['x-api-version']!=='2') {r.writeHead(400);r.end();return;}
         if(q.url==='/api/public') {
           r.writeHead(q.headers.authorization ? 400 : 200);r.end('public');return;
         }
@@ -489,6 +490,14 @@ async def test_real_authenticated_ui_and_api_keep_credentials_out_of_evidence(tm
             "/api/" + route: {
                 "get": {
                     "responses": {"200": {"description": "OK"}},
+                    "parameters": [
+                        {
+                            "name": "X-API-Version",
+                            "in": "header",
+                            "required": True,
+                            "schema": {"type": "integer", "enum": [2]},
+                        }
+                    ],
                     **({"security": []} if route == "public" else {}),
                 }
             }

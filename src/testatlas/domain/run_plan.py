@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testatlas.domain.api_workflow import ApiWorkflow
+from testatlas.domain.header_parameters import validate_headers
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.domain.query_parameters import concrete_path, validate_path, validate_query
 from testatlas.domain.response_shape import ResponseShape
@@ -46,6 +47,8 @@ class SmokeTest(BaseModel):
     expectation_basis: Literal["assumption", "documented"] = "assumption"
     expected_http_status: int = Field(default=200, ge=200, le=299)
     requires_bearer: bool = False
+    header_params: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    _headers = field_validator("header_params", mode="before")(validate_headers)
     query_params: dict[str, str | int | float | bool] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
@@ -64,10 +67,10 @@ class SmokeTest(BaseModel):
 
     @model_validator(mode="after")
     def query_scope(self):
-        if (self.query_params or self.path_params) and (
+        if (self.query_params or self.path_params or self.header_params) and (
             self.kind != "api" or self.api_workflow is not None
         ):
-            raise ValueError("Query parameters require a standalone API GET check.")
+            raise ValueError("Request parameters require a standalone API GET check.")
         if self.path_params:
             if concrete_path(self.path_template or "", self.path_params) != self.path:
                 raise ValueError("Path inputs must match the template and concrete request path.")

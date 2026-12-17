@@ -153,3 +153,7 @@ a storage blocker after sandbox cleanup.
 Reviewed API tests now support [closed objects and property counts](docs/object-contracts.md)
 from OpenAPI responses, including nested objects and array items. Failures report
 the reviewed object path and rule without echoing unexpected response keys or values.
+
+Reviewed API GET tests also support [bounded non-credential header inputs](docs/header-contracts.md)
+for API versions, language preferences and request/correlation IDs, alongside path
+and query values. Authentication continues using execution-only credentials.

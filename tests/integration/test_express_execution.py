@@ -103,7 +103,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
         "const app=express();",
         "const app=express();app.use((q,r,n)=>{"
         "if(q.path.startsWith('/api/items')&&(q.path!=='/api/items/2'||"
-        "q.query.limit!=='2'))return r.sendStatus(400);n()});",
+        "q.query.limit!=='2'||q.headers['x-api-version']!=='2'))return r.sendStatus(400);n()});",
     )
     plan = infer_repository_setup(
         SetupSnapshot(
@@ -159,6 +159,12 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                     "/api/items/{id}": {
                         "get": {
                             "parameters": [
+                                {
+                                    "name": "X-API-Version",
+                                    "in": "header",
+                                    "required": True,
+                                    "schema": {"type": "integer", "enum": [2]},
+                                },
                                 {
                                     "name": "id",
                                     "in": "path",

@@ -393,3 +393,123 @@ def test_exported_object_contracts_reject_unknown_keys_without_reporting_them(tm
         server.shutdown()
         thread.join(5)
         server.server_close()
+
+
+def test_exported_header_inputs_use_real_request_headers_with_path_and_query_inputs(tmp_path):
+    pytest.importorskip("playwright.sync_api")
+
+    def parameter(name, location, value, required=True):
+        return {
+            "name": name,
+            "in": location,
+            "required": required,
+            "schema": {"type": "integer" if type(value) is int else "string", "enum": [value]},
+        }
+
+    document = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/items/{id}": {
+                "parameters": [
+                    parameter("x-api-version", "header", 1),
+                    parameter("Accept-Language", "header", "en-GB,en;q=0.8"),
+                ],
+                "get": {
+                    "parameters": [
+                        parameter("X-API-Version", "header", 2),
+                        parameter("id", "path", "item_2"),
+                        parameter("limit", "query", 2),
+                        parameter("X-Request-ID", "header", "qa_2"),
+                        parameter("X-Correlation-ID", "header", "a&b=#c"),
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                },
+            },
+            "/optional": {
+                "get": {
+                    "parameters": [parameter("X-API-Version", "header", 2, False)],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        },
+    }
+    original = build_run_plan(
+        uuid4(),
+        discover_repository_modules(
+            GitHubRepositoryRef("example", "fixture"), "a" * 40, ("openapi.json",)
+        ),
+        RepositorySetupPlan(status="ready", commit_sha="a" * 40),
+    )
+    analysis = analyze_sources(
+        original, ("openapi.json",), 0, {"openapi.json": json.dumps(document)}
+    )
+    batch = contract_proposals(analysis)
+    assert len(batch.proposals) == 2
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            headers = {
+                name: self.headers.get(name)
+                for name in ("x-api-version", "accept-language", "x-request-id", "x-correlation-id")
+            }
+            calls.append((self.path, headers, self.headers.get("Authorization")))
+            parsed = urlsplit(self.path)
+            valid = headers["x-api-version"] == "2" and not self.headers.get("Authorization")
+            if parsed.path != "/optional":
+                valid = (
+                    valid
+                    and parsed.path == "/items/item_2"
+                    and parse_qs(parsed.query) == {"limit": ["2"]}
+                    and headers
+                    == {
+                        "x-api-version": "2",
+                        "accept-language": "en-GB,en;q=0.8",
+                        "x-request-id": "qa_2",
+                        "x-correlation-id": "a&b=#c",
+                    }
+                )
+            self.send_response(200 if valid else 400)
+            self.end_headers()
+            self.wfile.write(b"OK")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with zipfile.ZipFile(io.BytesIO(export_smoke_bundle(plan))) as bundle:
+            bundle.extractall(tmp_path)  # Platform-owned export only.
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"],
+            cwd=tmp_path,
+            env={**os.environ, "TESTATLAS_TARGET_URL": f"http://127.0.0.1:{server.server_port}"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "2 passed" in result.stdout and len(calls) == 2
+        assert {urlsplit(call[0]).path for call in calls} == {"/items/item_2", "/optional"}
+        for case in plan.tests:
+            observed = json.loads(
+                (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
+            )
+            assert observed["actual_http_status"] == 200 and observed["error_code"] is None
+    finally:
+        server.shutdown()
+        thread.join(5)
+        server.server_close()

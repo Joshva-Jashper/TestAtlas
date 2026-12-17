@@ -4,6 +4,8 @@ import json
 import math
 import re
 
+from testatlas.domain.header_parameters import validate_headers
+
 SECRET_NAME = re.compile(
     r"password|passwd|secret|token|api[_.-]?key|authorization|credential|session|cookie", re.I
 )
@@ -33,7 +35,9 @@ def validate_query(values):
     return values
 
 
-def query_parameters(path_parameters, operation_parameters, *, include_path=False):
+def query_parameters(
+    path_parameters, operation_parameters, *, include_path=False, include_headers=False
+):
     merged = {}
     for layer in (path_parameters, operation_parameters):
         if not isinstance(layer, list) or len(layer) > 12:
@@ -45,17 +49,41 @@ def query_parameters(path_parameters, operation_parameters, *, include_path=Fals
             name, location = item.get("name"), item.get("in")
             if not isinstance(name, str) or location not in {"query", "header", "cookie", "path"}:
                 raise ValueError("Unsupported parameter identity.")
-            key = (location, name)
+            key = (location, name.lower() if location == "header" else name)
             if key in seen:
                 raise ValueError("Duplicate parameter identity.")
             seen.add(key)
             merged[key] = item
     values = {}
     paths = {}
+    headers = {}
     for (location, name), item in merged.items():
         required = item.get("required", False)
         if type(required) is not bool:
             raise ValueError("Required must be a boolean.")
+        if location == "header" and include_headers:
+            allowed = {
+                "name",
+                "in",
+                "required",
+                "schema",
+                "style",
+                "explode",
+                "description",
+                "deprecated",
+                "example",
+                "examples",
+            }
+            if (
+                item.keys() - allowed
+                or item.get("style", "simple") != "simple"
+                or item.get("explode", False) is not False
+                or item.get("deprecated", False) is not False
+            ):
+                raise ValueError("Unsupported header serialization.")
+            value = synthetic_scalar(item.get("schema"))
+            headers[name] = "true" if value is True else "false" if value is False else str(value)
+            continue
         if location == "path" and include_path:
             allowed = {
                 "name",
@@ -111,6 +139,8 @@ def query_parameters(path_parameters, operation_parameters, *, include_path=Fals
             raise ValueError("Unsupported query serialization.")
         values[name] = synthetic_scalar(item.get("schema"))
     query = validate_query(values)
+    if include_headers:
+        return query, validate_path(paths), validate_headers(headers)
     return (query, validate_path(paths)) if include_path else query
 
 
@@ -202,7 +232,12 @@ def validate_path(values):
     return values
 
 
-def request_parameters(route, path_parameters, operation_parameters):
+def request_parameters(route, path_parameters, operation_parameters, *, include_headers=False):
+    if include_headers:
+        query, paths, headers = query_parameters(
+            path_parameters, operation_parameters, include_path=True, include_headers=True
+        )
+        return query, paths, headers, concrete_path(route, paths)
     query, paths = query_parameters(path_parameters, operation_parameters, include_path=True)
     return query, paths, concrete_path(route, paths)
 
@@ -230,7 +265,9 @@ def concrete_path(route, paths):
     return concrete
 
 
-def request_expectation(method, route, code, query, paths):
-    return query_expectation(method, route, code, query) + (
-        " Uses reviewed synthetic path inputs." if paths else ""
+def request_expectation(method, route, code, query, paths, headers=None):
+    return (
+        query_expectation(method, route, code, query)
+        + (" Uses reviewed synthetic path inputs." if paths else "")
+        + (" Uses reviewed synthetic header inputs." if headers else "")
     )
