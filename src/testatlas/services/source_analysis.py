@@ -18,6 +18,7 @@ from testatlas.domain.source_analysis import (
     SourceProposal,
     bind_source_proposals,
 )
+from testatlas.domain.source_secrets import SECRET_VALUE as _SECRET
 from testatlas.domain.ui_flow import UiContractDocument, ui_expectation
 from testatlas.services.html_discovery import discover_html_inputs, html_route, observed_expectation
 
@@ -27,12 +28,6 @@ MAX_FACTS = 64
 MAX_CONTRACT_OPERATIONS = 32
 _CONTRACT_NAMES = {"openapi.json", "swagger.json", "testatlas.ui.json", "testatlas.api.json"}
 _METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
-_SECRET = re.compile(
-    r"(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|"
-    r"gsk_[A-Za-z0-9_]{12,}|AIza[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{12,}|"
-    r"AKIA[A-Z0-9]{16}|-----BEGIN[^\n]*PRIVATE KEY-----[\s\S]*?"
-    r"-----END[^\n]*PRIVATE KEY-----)"
-)
 
 
 class AnalysisLimit(ValueError):
@@ -287,15 +282,16 @@ def analyze_sources(
                         path_parameters = path_item.get("parameters", [])
                         op_parameters = operation.get("parameters", [])
                         try:
-                            query, path_values, _ = request_parameters(
-                                route, path_parameters, op_parameters
+                            query, path_values, headers, _ = request_parameters(
+                                route, path_parameters, op_parameters, include_headers=True
                             )
-                            if _SECRET.search(json.dumps([query, path_values])):
+                            if _SECRET.search(json.dumps([query, path_values, headers])):
                                 raise ValueError("Credential-like query value.")
                             supported_parameters = True
                         except ValueError:
                             query = {}
                             path_values = {}
+                            headers = {}
                             supported_parameters = False
                             warnings.append(
                                 f"{path}: {method.upper()} {route} has unsupported parameters."
@@ -322,7 +318,7 @@ def analyze_sources(
                         )
                         ref = add_evidence(path, content, "contract", locator, fragment)
                         expected = request_expectation(
-                            method.upper(), route, code, query, path_values
+                            method.upper(), route, code, query, path_values, headers
                         )
                         eligible = (
                             method == "get"
@@ -344,6 +340,7 @@ def analyze_sources(
                                 requires_bearer=bearer,
                                 query_params=query,
                                 path_params=path_values,
+                                header_params=headers,
                             )
                         )
             except (json.JSONDecodeError, RecursionError, TypeError, ValueError) as exc:

@@ -214,3 +214,13 @@ object path, avoiding response-provided names or values in assertion evidence.
 Legacy serialization remains stable; rule changes affect test comparisons. The
 exported API fixture and isolated Express fixture cover execution. See
 [object-contracts.md](object-contracts.md).
+
+## Reviewed API header inputs
+
+Standalone OpenAPI GET contracts now support an initial allowlist of non-credential
+language, API-version and request/correlation-ID headers. Values are synthesized,
+source-bound, shown for review and sent by the shared Playwright template. Header
+names merge case insensitively; values remain separate from execution-only bearer
+credentials. Comparisons and failure explanations include the new reviewed input.
+Real exported API and isolated Docker fixtures verify transmission and credential
+coexistence. See [header-contracts.md](header-contracts.md).

@@ -14,6 +14,15 @@ from testatlas.domain.failure_explanation import (
 )
 
 _OPTIONS = {
+    "synthetic_header_inputs": (
+        "Synthetic header inputs",
+        "Schema-valid header values may not identify a supported API version "
+        "or application context.",
+        (
+            "Review the saved non-credential headers and application requirements before "
+            "treating the response mismatch as an application defect.",
+        ),
+    ),
     "evidence_storage": (
         "Evidence storage quota",
         "The verified result bundle could not be committed within the stored-evidence quota.",
@@ -475,6 +484,9 @@ def build_failure_report(plan, attempt):
                         "without a more specific structured mismatch."
                     )
                     keys.append("runner_or_evidence")
+                if case.header_params:
+                    keys.append("synthetic_header_inputs")
+                    text += " Header inputs are synthetic; their business validity needs review."
                 if case.path_params:
                     keys.append("synthetic_path_inputs")
                     text += " Path inputs are synthetic; the selected resource may not exist."

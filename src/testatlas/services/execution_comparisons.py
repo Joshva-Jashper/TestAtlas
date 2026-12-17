@@ -25,6 +25,7 @@ _DEFINITION_FIELDS = {
     "requires_bearer",
     "response_shape",
     "query_params",
+    "header_params",
     "path_params",
     "path_template",
     "ui_flow",

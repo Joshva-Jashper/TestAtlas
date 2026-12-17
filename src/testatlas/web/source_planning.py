@@ -275,6 +275,12 @@ def render_source_panel(plan, analysis, proposals, providers):
                         "<pre>" + escape(json.dumps(test["path_params"], indent=2)) + "</pre>"
                         "<p>Request path: " + escape(test["path"]) + "</p>"
                     )
+                if test.get("header_params"):
+                    html += (
+                        "<p>Synthetic header inputs: review their business validity "
+                        "before execution.</p>"
+                        "<pre>" + escape(json.dumps(test["header_params"], indent=2)) + "</pre>"
+                    )
                 if test.get("query_params"):
                     html += (
                         "<p>Synthetic query inputs: review their business validity "
