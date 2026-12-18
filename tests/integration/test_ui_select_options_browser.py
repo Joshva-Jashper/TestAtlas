@@ -161,7 +161,7 @@ def test_native_selection_counts_failures_and_same_origin_journey_are_real_brows
             timeout=120,
         )
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "6 failed, 4 passed" in result.stdout
+        assert "6 failed, 4 passed" in result.stdout, result.stdout + result.stderr
         for case in plan.tests:
             observed = json.loads(
                 (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
