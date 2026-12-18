@@ -26,6 +26,10 @@ it is not an invented synthetic value. The draft proves no save or business outc
 Its title says **Choose**, its source location identifies the select, and its
 expectation remains an assumption through review, export and execution.
 
+Dropdown locators require an explicit `aria-label`, a separate label associated
+with `for`, or a unique test ID. Wrapped labels include option text in Playwright
+label matching and are not inferred; a unique test ID can still identify that select.
+
 Dropdown discovery requires an initially empty first placeholder option followed by
 at least one eligible choice. All two to twenty direct options must have explicit,
 unique values; values are at most 200 characters and cannot contain control

@@ -198,11 +198,11 @@ def test_native_selection_counts_failures_and_same_origin_journey_are_real_brows
 def test_static_dropdown_discovery_exports_executable_assumption_tests(tmp_path):
     pytest.importorskip("playwright.sync_api")
     html = """<html><body>
-      <label>Country<select><option value="">Choose</option>
-      <option value="in">India</option></select></label>
-      <select data-testid="region"><option value="">Choose</option>
+      <label for="country">Country</label><select id="country"><option value="">Choose</option>
+      <option value="in">India</option></select>
+      <label>Region<select data-testid="region"><option value="">Choose</option>
       <option value="off" disabled>Disabled</option>
-      <option value="i&amp;n">Region</option></select>
+      <option value="i&amp;n">Region</option></select></label>
       <label>Name<input></label>
       <select aria-label="Unsupported" multiple><option value="x">X</option></select>
       </body></html>"""

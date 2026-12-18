@@ -231,6 +231,8 @@ def discover_html_inputs(path, content):
         if len(explicit) != 1:
             return None
         label = explicit[0]
+        if node.tag == "select" and _inside(node, label):
+            return None  # Wrapped option text changes Playwright's exact label string.
         if any(
             _inside(child, label)
             and (child.tag == "img" or child.attrs.get("aria-label") or child.attrs.get("role"))

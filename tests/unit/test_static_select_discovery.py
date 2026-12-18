@@ -17,7 +17,12 @@ def select(options=OPTIONS, attrs='aria-label="Country"'):
     "source,by,name,value",
     [
         (select(), "label", "Country", "in"),
-        ("<label>Country" + select(attrs="") + "</label>", "label", "Country", "in"),
+        (
+            "<label>Country" + select(attrs='data-testid="country"') + "</label>",
+            "test_id",
+            "country",
+            "in",
+        ),
         ('<label for="c">Country</label>' + select(attrs='id="c"'), "label", "Country", "in"),
         (select(attrs='data-testid="country"'), "test_id", "country", "in"),
         (select(OPTIONS.replace('value="in"', 'value="i&amp;n"')), "label", "Country", "i&n"),
@@ -125,6 +130,7 @@ def test_ambiguous_dynamic_sensitive_or_unbounded_choices_are_excluded(options):
 
 def test_ambiguity_sensitive_identity_context_and_shared_budget():
     for source in (
+        "<label>Country" + select(attrs="") + "</label>",
         select() + select(),
         select(attrs='aria-label="Secret" data-testid="country"'),
         "<template>" + select() + "</template>",

@@ -17,8 +17,9 @@ HTML = b"<html><body><label>Name<input></label><button>Save</button></body></htm
     [
         (HTML, "fill"),
         (
-            b'<label>Country<select><option value="">Choose</option>'
-            b'<option value="in">India</option></select></label>',
+            b'<label for="country">Country</label><select id="country">'
+            b'<option value="">Choose</option>'
+            b'<option value="in">India</option></select>',
             "select_option",
         ),
     ],
