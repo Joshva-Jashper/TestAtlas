@@ -71,7 +71,7 @@ commit-pinned path inventory and returns natural-language candidates through Pyd
 server-wide provider is configured. It sends at most 40 modules and 48 KiB of metadata, has no
 source-code or execution tools, and cannot claim documented behavior from paths alone. The separate authenticated source planner reads bounded source evidence and supports request-scoped
 provider/model selection. Reviewed GET contracts can now be [compiled into executable Playwright
-status and JSON-shape checks](docs/contract-tests.md); [declared UI flows](docs/ui-interaction-tests.md) can also compile fill/click/check actions and
+status and JSON-shape checks](docs/contract-tests.md); [declared UI flows](docs/ui-interaction-tests.md) can also compile fill/click/check and [native dropdown selection](docs/ui-select-options.md) actions and
 visible/text/value assertions. [Static HTML discovery](docs/automatic-ui-discovery.md) also drafts reviewed field-edit tests
 without a manifest. [Isolated browser discovery](docs/live-browser-discovery.md) can also observe JavaScript-rendered
 inputs and draft reviewed tests. [Execution explanations](docs/failure-explanations.md) now cite structured observations and separate

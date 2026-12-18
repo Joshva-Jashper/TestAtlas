@@ -60,7 +60,9 @@ jobs:
         run: |
           uv pip install 'playwright==1.64.1'
           uv run --no-sync playwright install --with-deps chromium
+      - name: Permit Chromium user namespaces on this disposable runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Verify source review and BYOK dashboard
         env:
           TESTATLAS_DASHBOARD_BROWSER: "1"
-        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py -q
+        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py -q
