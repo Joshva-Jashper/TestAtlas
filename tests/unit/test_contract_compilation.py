@@ -76,7 +76,7 @@ def test_compilation_creates_immutable_plan_with_review_and_exact_provenance():
     [
         {"type": "string", "pattern": "^x$"},
         {"$ref": "https://evil.test"},
-        {"type": ["string", "null"]},
+        {"type": ["string", "integer"]},
         {"type": "array", "items": [{"type": "string"}]},
         {"type": "object", "properties": []},
         {"properties": {"x": {"type": "string"}}},

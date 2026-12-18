@@ -157,3 +157,6 @@ the reviewed object path and rule without echoing unexpected response keys or va
 Reviewed API GET tests also support [bounded non-credential header inputs](docs/header-contracts.md)
 for API versions, language preferences and request/correlation IDs, alongside path
 and query values. Authentication continues using execution-only credentials.
+
+Reviewed API response tests now support [nullable fields and bounded null unions](docs/nullable-contracts.md),
+while preserving required-field checks, enum restrictions and non-null constraints.
