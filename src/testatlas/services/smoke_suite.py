@@ -196,6 +196,11 @@ def run_ui_flow(page, flow, observed, secrets=None):
                     value = (secrets or {}).get(reference) if reference else step["value"]
                     assert value is not None, "Required test credential is unavailable"
                     locator.fill(value, timeout=5000)
+                elif operation == "select_option":
+                    assert locator.get_attribute("multiple") is None, (
+                        "Only single-select native controls are supported"
+                    )
+                    locator.select_option(value=step["value"], timeout=5000)
                 elif operation == "click":
                     locator.click(timeout=5000)
                 elif operation == "check":

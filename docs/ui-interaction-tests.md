@@ -74,8 +74,9 @@ journeys are rejected rather than silently truncated. Deterministic source propo
 order; review/compilation, BYOK planning and exports use the same pinned flow data.
 
 - Locators: exact accessible role/name, exact label, or test ID. Roles: button, textbox, checkbox,
-  link, heading, status and alert. Controls must match exactly one element; ambiguous matches fail.
-- Actions: fill, click, check, uncheck. Only fill accepts a value or named `secret_ref`, exclusively.
+  link, heading, status, alert and combobox. Controls must match exactly one element; ambiguous matches fail.
+- Actions: fill, click, check, uncheck and [select_option](ui-select-options.md). Selection requires
+  a synthetic string value. Fill accepts a value or named `secret_ref`, exclusively.
   Password fields require an execution-only named credential. Use synthetic public data for literals;
   remembered credentials and session imports are absent.
 - Assertions: visible, text and value. Text/value use Playwright string expectations, including its

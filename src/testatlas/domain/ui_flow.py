@@ -21,9 +21,10 @@ class UiLocator(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     by: Literal["role", "label", "test_id"]
     name: str = Field(min_length=1, max_length=120)
-    role: Literal["button", "textbox", "checkbox", "link", "heading", "status", "alert"] | None = (
-        None
-    )
+    role: (
+        Literal["button", "textbox", "checkbox", "combobox", "link", "heading", "status", "alert"]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def role_matches_strategy(self):
@@ -34,7 +35,7 @@ class UiLocator(BaseModel):
 
 class UiAction(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    action: Literal["fill", "click", "check", "uncheck"]
+    action: Literal["fill", "click", "check", "uncheck", "select_option"]
     locator: UiLocator
     value: str | None = Field(default=None, max_length=200)
     secret_ref: str | None = Field(
@@ -44,7 +45,12 @@ class UiAction(BaseModel):
     @model_validator(mode="after")
     def fill_value(self):
         inputs = int(self.value is not None) + int(self.secret_ref is not None)
-        if inputs != (1 if self.action == "fill" else 0):
+        if self.action == "select_option":
+            if self.value is None or self.secret_ref is not None:
+                raise ValueError(
+                    "Selection requires one synthetic value and no credential reference."
+                )
+        elif inputs != (1 if self.action == "fill" else 0):
             raise ValueError(
                 "Fill requires exactly one synthetic value or named credential reference."
             )

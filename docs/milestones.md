@@ -233,3 +233,12 @@ required keys, enums retain their membership rules, and non-null values keep all
 existing checks. Nullable shapes persist through review/compilation/comparisons;
 unsupported unions fail closed. Exported API and isolated Express fixtures verify
 execution. See [nullable-contracts.md](nullable-contracts.md).
+
+## Reviewed native dropdown selection
+
+UI contracts support `select_option` with a synthetic option value and exact
+combobox, label or test-ID locators. Existing value assertions verify the choice
+in legacy flows and ordered journeys. Native multiple-select controls fail before
+an action is counted. Completion validation and failed-step evidence apply to
+selection just as to other actions. Exported Chromium and isolated Express
+fixtures exercise execution. See [ui-select-options.md](ui-select-options.md).
