@@ -242,3 +242,12 @@ in legacy flows and ordered journeys. Native multiple-select controls fail befor
 an action is counted. Completion validation and failed-step evidence apply to
 selection just as to other actions. Exported Chromium and isolated Express
 fixtures exercise execution. See [ui-select-options.md](ui-select-options.md).
+
+## Static dropdown discovery
+
+Static HTML source can now draft native single-select choices without a UI manifest.
+The compiler preserves the source value, selection/value assertion pair, pinned
+source location and assumption basis through review and export. The conservative
+profile excludes complex/default-selected/sensitive choices and shares the existing
+ten-flow budget with text fields. API and exported Chromium fixtures cover the
+source-to-review-to-execution path. See [automatic-ui-discovery.md](automatic-ui-discovery.md).

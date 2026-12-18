@@ -5,13 +5,28 @@ import json
 import zipfile
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from test_source_plans import AUTH, app, prepare, source_handler
 
 HTML = b"<html><body><label>Name<input></label><button>Save</button></body></html>"
 
 
-def test_html_discovery_to_reviewed_executable_run_without_manifest(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "html,action",
+    [
+        (HTML, "fill"),
+        (
+            b'<label for="country">Country</label><select id="country">'
+            b'<option value="">Choose</option>'
+            b'<option value="in">India</option></select>',
+            "select_option",
+        ),
+    ],
+)
+def test_html_discovery_to_reviewed_executable_run_without_manifest(
+    tmp_path, monkeypatch, html, action
+):
     import test_source_plans
 
     def handler(request):
@@ -27,9 +42,9 @@ def test_html_discovery_to_reviewed_executable_run_without_manifest(tmp_path, mo
                     "type": "file",
                     "path": "index.html",
                     "encoding": "base64",
-                    "content": base64.b64encode(HTML).decode(),
+                    "content": base64.b64encode(html).decode(),
                     "sha": hashlib.sha1(
-                        b"blob " + str(len(HTML)).encode() + b"\0" + HTML, usedforsecurity=False
+                        b"blob " + str(len(html)).encode() + b"\0" + html, usedforsecurity=False
                     ).hexdigest(),
                 },
             )
@@ -51,7 +66,7 @@ def test_html_discovery_to_reviewed_executable_run_without_manifest(tmp_path, mo
         preview = client.get(root + "/compilation", auth=AUTH).json()
         selected = next(c for c in preview["cases"] if c["case_id"] == proposal["case_id"])
         assert (
-            selected["supported"] and selected["test"]["ui_flow"]["actions"][0]["action"] == "fill"
+            selected["supported"] and selected["test"]["ui_flow"]["actions"][0]["action"] == action
         )
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert "Inferred input tests use assumptions" in page.text

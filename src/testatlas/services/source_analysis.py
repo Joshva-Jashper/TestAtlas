@@ -20,7 +20,12 @@ from testatlas.domain.source_analysis import (
 )
 from testatlas.domain.source_secrets import SECRET_VALUE as _SECRET
 from testatlas.domain.ui_flow import UiContractDocument, ui_expectation
-from testatlas.services.html_discovery import discover_html_inputs, html_route, observed_expectation
+from testatlas.services.html_discovery import (
+    discover_html_inputs,
+    html_route,
+    observation_profile,
+    observed_expectation,
+)
 
 MAX_SOURCE_FILES = 8
 MAX_SOURCE_FILE_BYTES = 24 * 1024
@@ -362,12 +367,17 @@ def analyze_sources(
                 )
                 fragment = json.dumps(
                     {
-                        "profile": "static-html-input-v1",
+                        "profile": observation_profile(flow),
                         "line": line,
                         "flow": flow.model_dump(mode="json"),
                     }
                 )
-                ref = add_evidence(path, content, "implementation", f"line:{line}:input", fragment)
+                control = (
+                    "select" if observation_profile(flow) == "static-html-select-v1" else "input"
+                )
+                ref = add_evidence(
+                    path, content, "implementation", f"line:{line}:{control}", fragment
+                )
                 facts.append(
                     SourceFact(
                         fact_id=_digest(identifier + fragment),
