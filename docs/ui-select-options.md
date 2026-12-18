@@ -3,8 +3,8 @@
 Declare `select_option` in a repository's `testatlas.ui.json` to choose an option
 by its exact string value in a native HTML single-select control. Review and compile
 the flow through the existing source-analysis workflow. This action is available
-in both legacy action/assertion flows and ordered journeys; it does not add automatic
-dropdown discovery or inference of business expectations.
+in both legacy action/assertion flows and ordered journeys; the separate [static discovery profile](automatic-ui-discovery.md) can now draft
+simple dropdown choices without a manifest. Business expectations still require review.
 
 ```json
 {

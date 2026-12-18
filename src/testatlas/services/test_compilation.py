@@ -19,7 +19,7 @@ from testatlas.domain.run_plan import (
 )
 from testatlas.domain.source_analysis import bind_source_proposals
 from testatlas.domain.ui_flow import UiFlow, ui_expectation
-from testatlas.services.html_discovery import observed_expectation
+from testatlas.services.html_discovery import observation_profile, observed_expectation
 
 
 class CompilationRequest(BaseModel):
@@ -343,9 +343,23 @@ def compile_ui_case(analysis, proposal, fact, evidence):
     try:
         if observed:
             fragment = json.loads(evidence.excerpt)
-            if fragment.get("profile") not in {"static-html-input-v1", "live-dom-input-v1"}:
+            if fragment.get("profile") not in {
+                "static-html-input-v1",
+                "static-html-select-v1",
+                "live-dom-input-v1",
+            }:
                 raise ValueError("Unknown observation profile")
             flow = UiFlow.model_validate(fragment["flow"])
+            if fragment["profile"] == "static-html-select-v1" and (
+                observation_profile(flow) != fragment["profile"]
+                or flow.steps
+                or len(flow.actions) != 1
+                or len(flow.assertions) != 1
+                or flow.assertions[0].assertion != "value"
+                or flow.actions[0].value != flow.assertions[0].value
+                or flow.actions[0].locator != flow.assertions[0].locator
+            ):
+                raise ValueError("Selection observation requires one matching action/value check")
             if fragment["profile"] == "live-dom-input-v1" and not re.fullmatch(
                 rf"/api/v1/runs/{analysis.run_id}/executions/[0-9a-f-]{{36}}/artifacts/[0-9a-f]{{32}}",
                 evidence.source_url,

@@ -1,4 +1,4 @@
-# Automatic static HTML input discovery
+# Automatic static HTML control discovery
 
 TestAtlas can now draft small UI interaction tests without a `testatlas.ui.json` manifest. Analyze a
 saved run's source, review the inferred cases, then compile and execute them through the existing
@@ -17,6 +17,24 @@ Text/search fields and textareas use `TestAtlas sample`; email, telephone and UR
 `qa@example.invalid`, `5550100`, and `https://example.invalid`. Existing field values are never copied
 into generated steps. Each draft includes source lines, pinned file URL/content digest, inferred
 path, a low-confidence observation and an explicit **assumption** expectation.
+
+Native single-select dropdowns can also draft one `select_option` action and one
+matching value assertion, without a manifest. The new `static-html-select-v1`
+observation uses the first eligible, enabled nonempty option value from source.
+Unlike text-field samples, this value is copied from the reviewed source choices;
+it is not an invented synthetic value. The draft proves no save or business outcome.
+Its title says **Choose**, its source location identifies the select, and its
+expectation remains an assumption through review, export and execution.
+
+Dropdown discovery requires an initially empty first placeholder option followed by
+at least one eligible choice. All two to twenty direct options must have explicit,
+unique values; values are at most 200 characters and cannot contain control
+characters. Multiple/size/role overrides, optgroups, nested markup, dynamic options,
+non-placeholder selected defaults, sensitive option values/text, inline handlers
+and ambiguous controls are excluded. Disabled choices are skipped. No submission
+or navigation is inferred. Explicit contracts can describe choices outside this
+conservative discovery profile. JavaScript-rendered dropdown discovery remains
+unsupported by the separate live-input profile.
 
 Served paths are conventions requiring review: root `index.html` maps to `/`, another root `.html`
 file maps to its filename path, and `public/...html` maps to the same path without `public/`.
@@ -37,7 +55,7 @@ and other unsupported embedded contexts are not inspected as controls. Malformed
 or parser budgets produce a warning instead of partial inferred flows. Missing labels can fall back
 to a unique test ID, but there is no raw CSS/XPath fallback.
 
-There are at most ten inferred flows per file. Warnings report excluded and budget-omitted controls,
+Text and dropdown drafts share the same limit of ten inferred flows per file. Warnings report excluded and budget-omitted controls,
 and tell users when no supported static inputs were found. The existing source limits (eight files,
 24 KiB each), analysis/module/fact limits, model context cap, 25-test hosted suite cap and runner
 resource/artifact limits still apply. The HTML parser caps elements at 500 and nesting at 39 levels.

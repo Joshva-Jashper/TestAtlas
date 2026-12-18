@@ -193,3 +193,78 @@ def test_native_selection_counts_failures_and_same_origin_journey_are_real_brows
         server.shutdown()
         thread.join(5)
         server.server_close()
+
+
+def test_static_dropdown_discovery_exports_executable_assumption_tests(tmp_path):
+    pytest.importorskip("playwright.sync_api")
+    html = """<html><body>
+      <label>Country<select><option value="">Choose</option>
+      <option value="in">India</option></select></label>
+      <select data-testid="region"><option value="">Choose</option>
+      <option value="off" disabled>Disabled</option>
+      <option value="i&amp;n">Region</option></select>
+      <label>Name<input></label>
+      <select aria-label="Unsupported" multiple><option value="x">X</option></select>
+      </body></html>"""
+    original = build_run_plan(
+        uuid4(),
+        discover_repository_modules(
+            GitHubRepositoryRef("example", "fixture"), "a" * 40, ("index.html",)
+        ),
+        RepositorySetupPlan(status="ready", commit_sha="a" * 40),
+    )
+    analysis = analyze_sources(original, ("index.html",), 0, {"index.html": html})
+    batch = contract_proposals(analysis)
+    assert len(batch.proposals) == 3
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+    assert all(case.expectation_basis == "assumption" for case in plan.tests)
+    assert sum(case.ui_flow.actions[0].action == "select_option" for case in plan.tests) == 2
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(html.encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with zipfile.ZipFile(io.BytesIO(export_smoke_bundle(plan))) as bundle:
+            bundle.extractall(tmp_path)
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"],
+            cwd=tmp_path,
+            env={**os.environ, "TESTATLAS_TARGET_URL": f"http://127.0.0.1:{server.server_port}"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "3 passed" in result.stdout
+        for case in plan.tests:
+            observed = json.loads(
+                (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
+            )
+            assert observed["ui_actions_completed"] == observed["ui_assertions_passed"] == 1
+            assert observed["ui_failed_step"] is None and observed["error_code"] is None
+            assert (tmp_path / "evidence" / case.test_id / "page.png").exists()
+            assert (tmp_path / "evidence" / case.test_id / "trace.zip").exists()
+    finally:
+        server.shutdown()
+        thread.join(5)
+        server.server_close()

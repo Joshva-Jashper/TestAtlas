@@ -160,3 +160,7 @@ and query values. Authentication continues using execution-only credentials.
 
 Reviewed API response tests now support [nullable fields and bounded null unions](docs/nullable-contracts.md),
 while preserving required-field checks, enum restrictions and non-null constraints.
+
+Static HTML discovery also drafts [reviewed native dropdown choices](docs/automatic-ui-discovery.md)
+without a UI manifest, using bounded source option values and assumption-labelled
+selection/value checks. It excludes dynamic, ambiguous and unsupported controls.

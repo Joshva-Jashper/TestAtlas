@@ -35,8 +35,6 @@ _IGNORED = {
     "iframe",
     "head",
     "title",
-    "select",
-    "option",
     "math",
     "object",
     "canvas",
@@ -66,7 +64,7 @@ class _Node:
     children: list = field(default_factory=list)
 
     def text(self):
-        if self.blocked:
+        if self.blocked or self.tag == "select":
             return ""
         return "".join(child if isinstance(child, str) else child.text() for child in self.children)
 
@@ -82,7 +80,7 @@ class _Html(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if len(self.nodes) >= 500 or len(self.stack) >= 40:
             raise ValueError("Static HTML node/depth limit exceeded.")
-        if self.stack[-1].tag == "textarea":
+        if self.stack[-1].tag in {"textarea", "option"}:
             self.stack[-1].blocked = True
         attributes = {key: value or "" for key, value in attrs}
         style = re.sub(r"\s+", "", attributes.get("style", "").lower())
@@ -148,6 +146,46 @@ def _plain(value):
     return value if value and len(value) <= 120 and not any(c in value for c in "{}<>") else None
 
 
+def _select_value(node):
+    """Only explicit, bounded choices in a simple, initially empty native select."""
+    if any(key in node.attrs for key in ("multiple", "size", "role")):
+        return None
+    options = [child for child in node.children if isinstance(child, _Node)]
+    if (
+        not 2 <= len(options) <= 20
+        or any(child.tag != "option" or child.blocked for child in options)
+        or any("value" not in child.attrs for child in options)
+        or options[0].attrs["value"] != ""
+        or "disabled" in options[0].attrs
+        and "selected" not in options[0].attrs
+        or any("selected" in child.attrs for child in options[1:])
+    ):
+        return None
+    values = [child.attrs["value"] for child in options]
+    if len(values) != len(set(values)):
+        return None
+    for option in options:
+        value = option.attrs["value"]
+        if (
+            len(value) > 200
+            or any(ord(c) < 32 or ord(c) == 127 for c in value)
+            or _SENSITIVE.search(value + " " + option.text())
+            or any(key.startswith("on") for key in option.attrs)
+        ):
+            return None
+    return next(
+        (
+            option.attrs["value"]
+            for option in options[1:]
+            if option.attrs["value"].strip()
+            and "disabled" not in option.attrs
+            and option.attrs.get("aria-disabled", "").lower() != "true"
+            and _plain(option.text())
+        ),
+        None,
+    )
+
+
 def discover_html_inputs(path, content):
     route = html_route(path)
     if route is None:
@@ -205,12 +243,15 @@ def discover_html_inputs(path, content):
     name_counts = Counter(name for name in names.values() if name)
     found, skipped = [], 0
     for node in tree.nodes:
-        if node.tag not in {"input", "textarea"}:
+        if node.tag not in {"input", "textarea", "select"}:
             continue
         attrs = node.attrs
         kind = attrs.get("type", "text").lower() if node.tag == "input" else "text"
+        value = _select_value(node) if node.tag == "select" else _VALUES.get(kind)
         if (
             node.blocked
+            or value is None
+            or any(parent.tag in {"select", "option"} for parent in _parents(node))
             or kind not in _VALUES
             or any(
                 key in attrs
@@ -253,13 +294,20 @@ def discover_html_inputs(path, content):
         identifier = sha256(
             (path + str(node.line) + json.dumps(locator, sort_keys=True)).encode()
         ).hexdigest()[:24]
+        verb = "Choose" if node.tag == "select" else "Edit"
         flow = UiFlow.model_validate(
             {
                 "id": "auto-" + identifier,
-                "title": f"Edit {locator['name'][:90]} (inferred)",
+                "title": f"{verb} {locator['name'][:90]} (inferred)",
                 "path": route,
-                "actions": [{"action": "fill", "locator": locator, "value": _VALUES[kind]}],
-                "assertions": [{"assertion": "value", "locator": locator, "value": _VALUES[kind]}],
+                "actions": [
+                    {
+                        "action": "select_option" if node.tag == "select" else "fill",
+                        "locator": locator,
+                        "value": value,
+                    }
+                ],
+                "assertions": [{"assertion": "value", "locator": locator, "value": value}],
             }
         )
         found.append((flow, node.line))
@@ -284,5 +332,22 @@ def _inside(node, parent):
     return False
 
 
+def _parents(node):
+    current = node.parent
+    while current:
+        yield current
+        current = current.parent
+
+
+def observation_profile(flow):
+    return (
+        "static-html-select-v1"
+        if flow.actions and flow.actions[0].action == "select_option"
+        else "static-html-input-v1"
+    )
+
+
 def observed_expectation(flow):
+    if observation_profile(flow) == "static-html-select-v1":
+        return f"Assumption: UI choice {flow.id} accepts and retains a reviewed option value."
     return f"Assumption: UI input {flow.id} accepts and retains synthetic text."
