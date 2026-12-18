@@ -72,6 +72,10 @@ def shape_error(value, schema, path="$", depth=0):
     if depth > 4:
         return path + ":shape_depth"
     kind = schema["type"]
+    if value is None and schema.get("nullable") is True:
+        if schema.get("enum") is not None and None not in schema["enum"]:
+            return path + ":enum"
+        return None
     valid = {
         "object": lambda: isinstance(value, dict),
         "array": lambda: isinstance(value, list),
@@ -87,7 +91,7 @@ def shape_error(value, schema, path="$", depth=0):
     if schema.get("enum") is not None:
         choices = schema["enum"]
         if kind in {"number", "integer"}:
-            choices = [Decimal(str(choice)) for choice in choices]
+            choices = [Decimal(str(choice)) for choice in choices if choice is not None]
         if value not in choices:
             return path + ":enum"
     if kind == "string":

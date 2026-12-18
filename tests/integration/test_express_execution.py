@@ -82,7 +82,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
         "testatlas.setup.json": declaration,
         "server.cjs": """const express=require('express');const app=express();
           app.get('/health',(q,r)=>r.json({ready:true}));
-          app.get('/api/items/:id',(q,r)=>r.json({items:[{id:1,state:"ready"}]}));
+          app.get('/api/items/:id',(q,r)=>r.json({items:[{id:1,state:"ready",note:null}]}));
           app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
           app.listen(Number(process.env.PORT),'127.0.0.1');""",
     }
@@ -95,7 +95,7 @@ async def express_fixture(tmp_path, *, health="/health", redis=False, redis_vers
           app.get('/health',(q,r)=>r.status(command('PING')==='PONG'?200:503).end());
           app.get('/api/items/:id',(q,r)=>{
             const count=Number(command('INCR','fixture_counter'));
-            r.status(count===1?200:409).json({items:[{id:count,state:"ready"}]});
+            r.status(count===1?200:409).json({items:[{id:count,state:"ready",note:null}]});
           });
           app.get('/page',(q,r)=>r.send('<html><body><label>Name<input></label></body></html>'));
           app.listen(Number(process.env.PORT),'127.0.0.1');"""
@@ -197,10 +197,15 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                                                         "items": {
                                                             "type": "object",
                                                             "additionalProperties": False,
-                                                            "minProperties": 2,
-                                                            "maxProperties": 2,
-                                                            "required": ["id", "state"],
+                                                            "minProperties": 3,
+                                                            "maxProperties": 3,
+                                                            "required": ["id", "state", "note"],
                                                             "properties": {
+                                                                "note": {
+                                                                    "type": ["string", "null"],
+                                                                    "enum": ["available", None],
+                                                                    "maxLength": 32,
+                                                                },
                                                                 "id": {
                                                                     "type": "integer",
                                                                     "minimum": 1,

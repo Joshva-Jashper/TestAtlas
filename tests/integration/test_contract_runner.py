@@ -513,3 +513,119 @@ def test_exported_header_inputs_use_real_request_headers_with_path_and_query_inp
         server.shutdown()
         thread.join(5)
         server.server_close()
+
+
+def test_exported_nullable_contracts_distinguish_null_missing_and_invalid_values(tmp_path):
+    pytest.importorskip("playwright.sync_api")
+    nullable = {"type": "string", "nullable": True, "minLength": 2}
+    required_note = {"type": "object", "required": ["note"], "properties": {"note": nullable}}
+    nested = {
+        "type": "object",
+        "properties": {
+            "items": {"type": "array", "items": {"type": ["string", "null"], "enum": [None, "ok"]}}
+        },
+    }
+    cases = {
+        "/nullable-flag": (nullable, None, None),
+        "/numeric-value": ({"type": ["number", "null"], "enum": [0.1, None]}, 0.1, None),
+        "/numeric-enum": ({"type": ["number", "null"], "enum": [0.1, None]}, 0.2, "$:enum"),
+        "/nullable-union": ({"type": ["integer", "null"], "minimum": 1}, None, None),
+        "/missing": (required_note, {}, "$/note:missing"),
+        "/not-nullable": ({"type": "string", "nullable": False}, None, "$:expected_string"),
+        "/enum-null": ({"type": "string", "nullable": True, "enum": ["ready"]}, None, "$:enum"),
+        "/enum-present": (
+            {"type": "string", "nullable": True, "enum": ["ready", None]},
+            None,
+            None,
+        ),
+        "/wrong-type": (
+            nullable,
+            {"sensitive-null-key": "sensitive-null-value"},
+            "$:expected_string",
+        ),
+        "/wrong-length": (
+            {"type": "string", "nullable": True, "minLength": 3},
+            "xx",
+            "$:min_length",
+        ),
+        "/nested": (nested, {"items": [None, "ok"]}, None),
+        "/nested-failure": (nested, {"items": [None, 123]}, "$/items/1:expected_string"),
+        "/required-present": (required_note, {"note": None}, None),
+        "/empty-json": (nullable, None, "$:invalid_json"),
+        "/literal-null": ({"type": "null"}, None, None),
+    }
+    original = build_run_plan(
+        uuid4(),
+        discover_repository_modules(
+            GitHubRepositoryRef("example", "fixture"), "a" * 40, ("openapi.json",)
+        ),
+        RepositorySetupPlan(status="ready", commit_sha="a" * 40),
+    )
+    document = {
+        "openapi": "3.1.0",
+        "paths": {
+            path: {
+                "get": {
+                    "responses": {"200": {"content": {"application/json": {"schema": values[0]}}}}
+                }
+            }
+            for path, values in cases.items()
+        },
+    }
+    analysis = analyze_sources(
+        original, ("openapi.json",), 0, {"openapi.json": json.dumps(document)}
+    )
+    batch = contract_proposals(analysis)
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=tuple(p.case_id for p in batch.proposals),
+            reviewed=True,
+        ),
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            if self.path != "/empty-json":
+                self.wfile.write(json.dumps(cases[self.path][1]).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with zipfile.ZipFile(io.BytesIO(export_smoke_bundle(plan))) as bundle:
+            bundle.extractall(tmp_path)  # Platform-owned export only.
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q"],
+            cwd=tmp_path,
+            env={**os.environ, "TESTATLAS_TARGET_URL": f"http://127.0.0.1:{server.server_port}"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "8 failed, 7 passed" in result.stdout
+        assert "sensitive-null-" not in result.stdout + result.stderr
+        for case in plan.tests:
+            observed = json.loads(
+                (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
+            )
+            expected = cases[case.path][2]
+            assert observed["actual_http_status"] == 200
+            assert observed["json_error_path"] == expected
+            assert observed["json_shape_matches"] is (expected is None)
+            assert "sensitive-null-" not in json.dumps(observed)
+    finally:
+        server.shutdown()
+        thread.join(5)
+        server.server_close()

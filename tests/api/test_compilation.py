@@ -144,3 +144,47 @@ def test_schema_review_and_unsupported_blocker_render_safely(tmp_path, monkeypat
                 client.post(root + "/compile", auth=AUTH, json=review(client, root)).status_code
                 == 201
             )
+
+
+@pytest.mark.parametrize(
+    "schema", [{"type": "string", "nullable": True}, {"type": ["string", "null"]}]
+)
+def test_nullable_field_is_shown_in_review_and_preserved_in_compiled_plan(
+    tmp_path, monkeypatch, schema
+):
+    import test_source_plans
+
+    document = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/users": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["note"],
+                                        "properties": {"note": schema},
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    }
+    monkeypatch.setattr(test_source_plans, "CONTRACT", json.dumps(document))
+    with TestClient(app(tmp_path)) as client:
+        root, _ = prepare(client)
+        preview = client.get(root + "/compilation", auth=AUTH).json()
+        assert (
+            preview["cases"][0]["test"]["response_shape"]["properties"]["note"]["nullable"] is True
+        )
+        response = client.post(root + "/compile", auth=AUTH, json=review(client, root))
+        assert response.status_code == 201, response.text
+        saved = response.json()
+        assert saved["tests"][0]["response_shape"]["required"] == ["note"]
+        assert saved["tests"][0]["response_shape"]["properties"]["note"]["nullable"] is True

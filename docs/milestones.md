@@ -224,3 +224,12 @@ names merge case insensitively; values remain separate from execution-only beare
 credentials. Comparisons and failure explanations include the new reviewed input.
 Real exported API and isolated Docker fixtures verify transmission and credential
 coexistence. See [header-contracts.md](header-contracts.md).
+
+## Nullable API response contracts
+
+The response compiler and shared Playwright checker now normalize nullable flags
+and one-concrete-type-plus-null unions. Explicit nulls remain distinct from missing
+required keys, enums retain their membership rules, and non-null values keep all
+existing checks. Nullable shapes persist through review/compilation/comparisons;
+unsupported unions fail closed. Exported API and isolated Express fixtures verify
+execution. See [nullable-contracts.md](nullable-contracts.md).

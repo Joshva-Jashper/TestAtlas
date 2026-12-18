@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class ResponseShape(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     type: Literal["object", "array", "string", "number", "integer", "boolean", "null"]
+    nullable: bool | None = Field(default=None, strict=True, exclude_if=lambda v: v is None)
     properties: dict[str, "ResponseShape"] = Field(default_factory=dict)
     required: tuple[str, ...] = ()
 
@@ -72,6 +73,8 @@ class ResponseShape(BaseModel):
 
     @model_validator(mode="after")
     def supported_shape(self):
+        if self.type == "null" and self.nullable is not None:
+            raise ValueError("A null-only shape cannot also declare nullable.")
         if any(
             v is not None
             for v in (self.additional_properties, self.min_properties, self.max_properties)
@@ -145,9 +148,12 @@ class ResponseShape(BaseModel):
                 raise ValueError("Enum is supported only on scalar schemas.")
             seen = []
             for value in self.enum:
-                if not kinds[self.type](value) or value in seen:
+                permitted = kinds[self.type](value) or self.nullable is True and value is None
+                if not permitted or value in seen:
                     raise ValueError("Enum choices must be unique and match the scalar type.")
                 seen.append(value)
+                if value is None:
+                    continue
                 if self.type == "string" and (
                     self.min_length is not None
                     and len(value) < self.min_length

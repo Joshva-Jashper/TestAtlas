@@ -45,6 +45,7 @@ def _shape(raw, depth=0, budget=None):
         raise CompilationBlocked("Response schema exceeds the supported shape budget.")
     allowed = {
         "type",
+        "nullable",
         "properties",
         "additionalProperties",
         "minProperties",
@@ -65,16 +66,35 @@ def _shape(raw, depth=0, budget=None):
     }
     if raw.keys() - allowed:
         raise CompilationBlocked("Response schema uses unsupported constraints or references.")
+    kind = raw.get("type")
+    nullable = raw.get("nullable")
+    if "nullable" in raw and type(nullable) is not bool:
+        raise CompilationBlocked("Nullable must be a boolean.")
+    if isinstance(kind, list):
+        if (
+            len(kind) != 2
+            or not all(isinstance(value, str) for value in kind)
+            or len(set(kind)) != 2
+            or "null" not in kind
+            or nullable is False
+        ):
+            raise CompilationBlocked("Only one concrete type plus null is supported.")
+        kind = next(value for value in kind if value != "null")
+        if kind not in {"object", "array", "string", "number", "integer", "boolean"}:
+            raise CompilationBlocked("Nullable union has an unsupported concrete type.")
+        nullable = True
     properties = raw.get("properties", {})
     if not isinstance(properties, dict):
         raise CompilationBlocked("Response properties must be an object.")
     result = {
-        "type": raw.get("type"),
+        "type": kind,
         "required": raw.get("required", []),
         "properties": {
             name: _shape(value, depth + 1, budget) for name, value in properties.items()
         },
     }
+    if nullable is not None:
+        result["nullable"] = nullable
     for source, target in (
         ("additionalProperties", "additional_properties"),
         ("minProperties", "min_properties"),
@@ -87,11 +107,11 @@ def _shape(raw, depth=0, budget=None):
                 if source == "additionalProperties"
                 else type(value) is int and 0 <= value <= 1000
             )
-            if raw.get("type") != "object" or not valid:
+            if kind != "object" or not valid:
                 raise CompilationBlocked("Object constraints exceed the supported profile.")
             result[target] = value
     if any(key in raw for key in ("items", "minItems", "maxItems")):
-        if raw.get("type") != "array":
+        if kind != "array":
             raise CompilationBlocked("Item schemas and length bounds require an array.")
         if "items" in raw:
             result["items"] = _shape(raw["items"], depth + 1, budget)
