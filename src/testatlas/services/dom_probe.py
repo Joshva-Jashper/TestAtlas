@@ -9,8 +9,9 @@ from playwright.sync_api import Error
 
 # This fixed DOM reader runs only in the isolated browser, never on the API host.
 _DESCRIPTOR = r"""node => {
-  const type = node.tagName === 'TEXTAREA' ? 'textarea' : (node.type || 'text');
-  if (!['text','search','email','tel','url','textarea'].includes(type)) return null;
+  const type = node.tagName === 'SELECT' ? 'select' :
+    node.tagName === 'TEXTAREA' ? 'textarea' : (node.type || 'text');
+  if (!['text','search','email','tel','url','textarea','select'].includes(type)) return null;
   if (node.disabled || node.readOnly || node.value !== '' ||
       node.closest('[inert],[aria-hidden="true" i]')) return null;
   const constrained = ['pattern','min','max','step','maxlength','minlength','aria-labelledby'];
@@ -26,11 +27,31 @@ _DESCRIPTOR = r"""node => {
   if (sensitive.test(identity)) return null;
   const plain = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 120
     ? value.replace(/\s+/g,' ').trim() : null;
+  const label = node.labels && node.labels.length === 1 ? node.labels[0] : null;
   const name = plain(node.getAttribute('aria-label')) ||
-    (node.labels && node.labels.length === 1 ? plain(node.labels[0].textContent) : null);
+    (label && !(type === 'select' && label.contains(node)) ? plain(label.textContent) : null);
   const test_id = plain(node.getAttribute('data-testid'));
   if ((name && sensitive.test(name)) || (test_id && sensitive.test(test_id))) return null;
-  return {input_type:type, name:name, test_id:test_id};
+  const result = {input_type:type, name:name, test_id:test_id};
+  if (type === 'select') {
+    if (['multiple','size','role'].some(a => node.hasAttribute(a)) ||
+        node.selectedIndex !== 0) return null;
+    const options = [...node.options];
+    if (options.length < 2 || options.length > 20 ||
+        [...node.children].some(c => c.tagName !== 'OPTION') ||
+        options[0].value !== '' ||
+        new Set(options.map(o => o.value)).size !== options.length) return null;
+    if (options.some(o => !o.hasAttribute('value') || o.children.length ||
+        o.value.length > 200 || /[\x00-\x1f\x7f]/.test(o.value) ||
+        sensitive.test(o.value + ' ' + o.textContent) ||
+        o.hasAttribute('hidden') || o.getAttribute('aria-hidden') === 'true' ||
+        [...o.attributes].some(a => a.name.startsWith('on')))) return null;
+    const choice = options.slice(1).find(o => o.value.trim() && !o.disabled &&
+      o.getAttribute('aria-disabled') !== 'true' && plain(o.textContent));
+    if (!choice) return null;
+    result.option_value = choice.value;
+  }
+  return result;
 }"""
 
 
@@ -41,17 +62,19 @@ def inspect_page(page, case, manifest, evidence):
     assert final.path == case['path'] and not final.query and not final.fragment, (
         'Redirected or stateful discovery URLs need explicit path review'
     )
-    fields = page.locator('input,textarea')
+    fields = page.locator('input,textarea,select')
     total = fields.count()
     assert total <= 500, 'DOM input count exceeds the discovery profile'
     scanned, eligible, seen = min(total, 100), [], set()
     for index in range(scanned):
         element = fields.nth(index)
         try:
-            if not element.is_visible() or not element.is_enabled() or not element.is_editable():
+            if not element.is_visible() or not element.is_enabled():
                 continue
             description = element.evaluate(_DESCRIPTOR, timeout=1000)
             if description is None:
+                continue
+            if description['input_type'] != 'select' and not element.is_editable():
                 continue
             for by, key in (('label', 'name'), ('test_id', 'test_id')):
                 name = description.get(key)
@@ -72,12 +95,15 @@ def inspect_page(page, case, manifest, evidence):
                 if key in seen:
                     break
                 seen.add(key)
-                eligible.append({'input_type': description['input_type'],
-                                 'locator': {'by': by, 'name': name}})
+                control = {'input_type': description['input_type'],
+                           'locator': {'by': by, 'name': name}}
+                if description['input_type'] == 'select':
+                    control['option_value'] = description['option_value']
+                eligible.append(control)
                 break
         except Error:
             continue  # A moving/detached control is excluded from this snapshot.
-    report = {'profile':'live-dom-input-v1', 'run_id':manifest['run_id'],
+    report = {'profile':'live-dom-control-v2', 'run_id':manifest['run_id'],
               'attempt_id':manifest.get('execution_attempt_id', manifest['run_id']),
               'commit_sha':manifest['inventory']['commit_sha'], 'test_id':case['test_id'],
               'path':case['path'], 'total_controls':total, 'scanned_controls':scanned,

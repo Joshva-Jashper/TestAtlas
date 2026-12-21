@@ -689,7 +689,7 @@ async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path
     paths = ("public/good.html", "public/blocked.html")
     analysis = analyze_sources(original, paths, 0, dict.fromkeys(paths, html))
     batch = contract_proposals(analysis)
-    assert len(batch.proposals) == 2 and all(
+    assert len(batch.proposals) == 3 and all(
         p.expectation_basis == "assumption" for p in batch.proposals
     )
     plan = compile_plan(
@@ -756,7 +756,11 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         '<label>API key<input data-testid="ordinary"></label>' +
         '<label>Duplicate<input></label>' +
         '<label>Duplicate<input data-testid="unique-field"></label>' +
-        '<input>';
+        '<input>' +
+        '<select aria-label="Country"><option value="">Choose</option>' +
+        '<option value="in">India</option></select>' +
+        '<select aria-label="Multiple" multiple><option value="">Choose</option>' +
+        '<option value="in">India</option></select>';
       },200);
     </script></body></html>"""
     assert not discover_html_inputs("index.html", html)[0]
@@ -785,7 +789,7 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
         == bundle
     )
-    assert bundle.outcomes[0].status == "passed" and bundle.outcomes[0].dom_controls_found == 2
+    assert bundle.outcomes[0].status == "passed" and bundle.outcomes[0].dom_controls_found == 3
     report_raw = next(
         raw for metadata, raw in bundle.artifacts if metadata.relative_path.endswith("/dom.json")
     )
@@ -793,9 +797,14 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
     assert {control["locator"]["name"] for control in report["controls"]} == {
         "Hydrated name",
         "unique-field",
+        "Country",
     }
+    assert report["profile"] == "live-dom-control-v2"
+    assert (
+        next(c for c in report["controls"] if c["input_type"] == "select")["option_value"] == "in"
+    )
     assert b"private-value-do-not-report" not in report_raw
-    assert report["total_controls"] == 9 and report["excluded_controls"] == 7
+    assert report["total_controls"] == 11 and report["excluded_controls"] == 8
     attempt = ExecutionAttempt(
         attempt_id=request.run_id,
         run_id=plan.run_id,
@@ -808,7 +817,7 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
     )
     artifacts = {metadata.artifact_id: raw for metadata, raw in bundle.artifacts}
     analysis, batch = import_browser_evidence(plan, attempt, lambda aid, key: artifacts[key])
-    assert len(batch.proposals) == 2 and all(
+    assert len(batch.proposals) == 3 and all(
         p.expectation_basis == "assumption" for p in batch.proposals
     )
     executable = compile_plan(
