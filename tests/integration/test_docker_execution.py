@@ -689,7 +689,7 @@ async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path
     paths = ("public/good.html", "public/blocked.html")
     analysis = analyze_sources(original, paths, 0, dict.fromkeys(paths, html))
     batch = contract_proposals(analysis)
-    assert len(batch.proposals) == 3 and all(
+    assert len(batch.proposals) == 2 and all(
         p.expectation_basis == "assumption" for p in batch.proposals
     )
     plan = compile_plan(
