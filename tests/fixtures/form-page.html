@@ -1,0 +1,20 @@
+<!doctype html>
+<html><body>
+<form action="/submitted" method="post">
+  <label for="name">Name</label><input id="name">
+  <label for="email">Email</label><input id="email" type="email">
+  <label for="updates">Updates</label><input id="updates" type="checkbox" value="not-copied">
+  <button type="submit">Save</button>
+</form>
+<script>
+if (location.pathname === '/reset.html') {
+  document.getElementById('email').addEventListener('input', () => {
+    document.getElementById('name').value = '';
+  });
+}
+document.querySelector('form').addEventListener('submit', event => {
+  event.preventDefault();
+  fetch('/submitted');
+});
+</script>
+</body></html>

@@ -16,6 +16,11 @@ HTML = b"<html><body><label>Name<input></label><button>Save</button></body></htm
     "html,action",
     [
         (HTML, "fill"),
+        (
+            b'<form><label>Name<input></label><label>Email<input type="email"></label>'
+            b"<button>Save</button></form>",
+            "form",
+        ),
         (b'<label>Updates<input type="checkbox" value="not-copied"></label>', "check"),
         (
             b'<label for="country">Country</label><select id="country">'
@@ -68,7 +73,12 @@ def test_html_discovery_to_reviewed_executable_run_without_manifest(
         selected = next(c for c in preview["cases"] if c["case_id"] == proposal["case_id"])
         assert selected["supported"]
         flow = selected["test"]["ui_flow"]
-        assert (flow["steps"][1] if action == "check" else flow["actions"][0])["action"] == action
+        if action == "form":
+            assert len(flow["steps"]) == 6 and flow["steps"][0]["action"] == "fill"
+        else:
+            assert (flow["steps"][1] if action == "check" else flow["actions"][0])[
+                "action"
+            ] == action
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert "Inferred input tests use assumptions" in page.text
         assert "(assumption)" in page.text
@@ -92,6 +102,9 @@ def test_html_discovery_to_reviewed_executable_run_without_manifest(
             assert compiled_flow["steps"][0]["checked"] is False
             assert compiled_flow["steps"][-1]["checked"] is False
             assert "not-copied" not in json.dumps(compiled_flow)
+        elif action == "form":
+            assert len(compiled_flow["steps"]) == 6
+            assert all(step.get("action") != "click" for step in compiled_flow["steps"])
         else:
             assert len(compiled_flow["actions"]) == 1  # No inferred submit click.
         bundle = client.get(f"/api/v1/runs/{run['run_id']}/bundle", auth=AUTH)

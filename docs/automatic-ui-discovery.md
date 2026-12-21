@@ -54,6 +54,11 @@ Optional initially unchecked native checkboxes also draft a reviewed five-step
 [state/toggle journey](automatic-checkbox-discovery.md). They share the text/select
 budget, exclude required/prechecked/custom controls, and do not copy checkbox values.
 
+Forms with two or three fully eligible controls can also produce a
+[grouped edit-and-retention journey](static-form-journeys.md), prioritized within
+the same ten-draft budget. Each field is verified after editing and rechecked at
+the end. These drafts do not submit the form.
+
 ## Conservative exclusions and limits
 
 The parser skips unsupported/sensitive types, password/token/card-like fields, hidden or inert
