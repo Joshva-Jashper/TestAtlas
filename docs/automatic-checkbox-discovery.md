@@ -42,6 +42,10 @@ line as `line:N:checkbox`. Live observations use `live-dom-checkbox-v1` with the
 existing owner-authenticated artifact URL. Both compile to the same reviewed
 ordered program. False values survive saving, API responses and portable exports.
 
+Oversized static journeys are excluded with an explicit normalized-flow budget
+warning; other eligible fields can still be drafted. Browser imports keep the
+existing fail-closed flow budget and do not save partial drafts.
+
 Checkboxes share the existing ten-flow static budget and ten-control browser
 budget with text fields and selects. The browser still scans at most 100 controls
 on a page with at most 500; existing path, suite and execution limits remain.

@@ -243,7 +243,7 @@ def discover_html_inputs(path, content):
 
     names = {id(node): label_name(node) for node in tree.nodes}
     name_counts = Counter(name for name in names.values() if name)
-    found, skipped = [], 0
+    found, skipped, review_excluded = [], 0, 0
     for node in tree.nodes:
         if node.tag not in {"input", "textarea", "select"}:
             continue
@@ -306,33 +306,45 @@ def discover_html_inputs(path, content):
             (path + str(node.line) + json.dumps(locator, sort_keys=True)).encode()
         ).hexdigest()[:24]
         verb = "Choose" if node.tag == "select" else "Edit"
-        flow = (
-            checkbox_flow(
-                "auto-" + identifier, f"Toggle {locator['name'][:90]} (inferred)", route, locator
+        try:
+            flow = (
+                checkbox_flow(
+                    "auto-" + identifier,
+                    f"Toggle {locator['name'][:90]} (inferred)",
+                    route,
+                    locator,
+                )
+                if checking
+                else UiFlow.model_validate(
+                    {
+                        "id": "auto-" + identifier,
+                        "title": f"{verb} {locator['name'][:90]} (inferred)",
+                        "path": route,
+                        "actions": [
+                            {
+                                "action": "select_option" if node.tag == "select" else "fill",
+                                "locator": locator,
+                                "value": value,
+                            }
+                        ],
+                        "assertions": [{"assertion": "value", "locator": locator, "value": value}],
+                    }
+                )
             )
-            if checking
-            else UiFlow.model_validate(
-                {
-                    "id": "auto-" + identifier,
-                    "title": f"{verb} {locator['name'][:90]} (inferred)",
-                    "path": route,
-                    "actions": [
-                        {
-                            "action": "select_option" if node.tag == "select" else "fill",
-                            "locator": locator,
-                            "value": value,
-                        }
-                    ],
-                    "assertions": [{"assertion": "value", "locator": locator, "value": value}],
-                }
-            )
-        )
+        except ValueError:
+            skipped += 1
+            review_excluded += 1
+            continue
         found.append((flow, node.line))
     omitted = max(0, len(found) - 10)
     warnings = [
         "Static HTML input behavior and served paths are assumptions; review before execution.",
         f"{skipped} controls excluded; {omitted} eligible controls omitted by the ten-flow budget.",
     ]
+    if review_excluded:
+        warnings.append(
+            f"{review_excluded} controls excluded by the normalized-flow budget/profile."
+        )
     if not found:
         warnings.append(
             "No supported static inputs found; JavaScript-rendered controls are not analyzed."

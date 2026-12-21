@@ -229,3 +229,14 @@ def test_checkbox_compiler_rejects_noncanonical_or_unbound_programs_even_with_ma
     )
     with pytest.raises(CompilationBlocked):
         compile_case(altered, batch.proposals[0])
+
+
+def test_oversized_checkbox_journeys_are_excluded_with_a_budget_warning():
+    name = "😀" * 120
+    path = "public/" + "a" * 394 + ".html"
+    source = '<input type="checkbox" aria-label="' + name + '">'
+    flows, warnings = discover_html_inputs(path, source)
+    assert not flows and any("normalized-flow budget" in note for note in warnings)
+    flows, warnings = discover_html_inputs(path, source + '<input aria-label="Name">')
+    assert len(flows) == 1 and flows[0][0].actions[0].action == "fill"
+    assert any("1 controls excluded" in note for note in warnings)
