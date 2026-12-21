@@ -171,3 +171,8 @@ Playwright selection/value checks. Old text-only reports remain supported.
 
 Reviewed UI tests also support [checked/unchecked state assertions](docs/checked-state-assertions.md),
 including intermediate checks in ordered journeys and exact failed-step evidence.
+
+[Automatic checkbox discovery](docs/automatic-checkbox-discovery.md) now drafts
+reviewed toggle journeys from static HTML or isolated browser observations, including
+an unchecked-state guard before mutation. The [December release checklist](docs/release-checklist.md)
+tracks the frozen supported-profile release scope and remaining acceptance gates.

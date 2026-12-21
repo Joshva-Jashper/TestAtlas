@@ -50,6 +50,10 @@ contract checks can be selected with inferred cases; each test keeps its own exp
 Inferred behavior cannot be relabeled as a documented contract or changed to arbitrary actions during
 compilation. The proposal must exactly match its included observation and evidence.
 
+Optional initially unchecked native checkboxes also draft a reviewed five-step
+[state/toggle journey](automatic-checkbox-discovery.md). They share the text/select
+budget, exclude required/prechecked/custom controls, and do not copy checkbox values.
+
 ## Conservative exclusions and limits
 
 The parser skips unsupported/sensitive types, password/token/card-like fields, hidden or inert

@@ -21,11 +21,15 @@ def create_discovery(client):
     return "/api/v1/runs/" + str(plan.run_id), plan
 
 
-def save_browser_observation(client, plan, selecting=False):
+def save_browser_observation(client, plan, selecting=False, checking=False):
     attempt_id = uuid4()
     case = plan.tests[0]
     report = DomPageReport(
-        profile="live-dom-control-v2" if selecting else "live-dom-input-v1",
+        profile="live-dom-control-v3"
+        if checking
+        else "live-dom-control-v2"
+        if selecting
+        else "live-dom-input-v1",
         run_id=plan.run_id,
         attempt_id=attempt_id,
         commit_sha=plan.inventory.commit_sha,
@@ -37,9 +41,15 @@ def save_browser_observation(client, plan, selecting=False):
         omitted_controls=0,
         controls=(
             DomControl(
-                input_type="select" if selecting else "text",
+                input_type="checkbox" if checking else "select" if selecting else "text",
                 locator=UiLocator(by="label", name="Browser-only field"),
-                **({"option_value": "in"} if selecting else {}),
+                **(
+                    {"initial_checked": False}
+                    if checking
+                    else {"option_value": "in"}
+                    if selecting
+                    else {}
+                ),
             ),
         ),
     )
@@ -75,8 +85,10 @@ def save_browser_observation(client, plan, selecting=False):
     return attempt
 
 
-@pytest.mark.parametrize("selecting", [False, True])
-def test_inspection_creation_import_compilation_and_private_observations(tmp_path, selecting):
+@pytest.mark.parametrize("selecting,checking", [(False, False), (True, False), (False, True)])
+def test_inspection_creation_import_compilation_and_private_observations(
+    tmp_path, selecting, checking
+):
     with TestClient(make_app(tmp_path)) as client:
         root, plan = create_discovery(client)
         assert plan.suite_kind == "discovery" and plan.discovery_origin is not None
@@ -88,7 +100,7 @@ def test_inspection_creation_import_compilation_and_private_observations(tmp_pat
         )
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert "Inspection pages are not functional tests" in page.text
-        attempt = save_browser_observation(client, plan, selecting)
+        attempt = save_browser_observation(client, plan, selecting, checking)
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert (
             "Browser inspection: succeeded" in page.text
@@ -100,9 +112,11 @@ def test_inspection_creation_import_compilation_and_private_observations(tmp_pat
         )
         assert response.status_code == 201, response.text
         analysis = response.json()
-        assert analysis["facts"][0]["ui_flow"]["actions"][0]["value"] == (
-            "in" if selecting else "TestAtlas sample"
-        )
+        flow = analysis["facts"][0]["ui_flow"]
+        if checking:
+            assert len(flow["steps"]) == 5 and flow["steps"][0]["checked"] is False
+        else:
+            assert flow["actions"][0]["value"] == ("in" if selecting else "TestAtlas sample")
         artifact = analysis["evidence"][0]["source_url"]
         assert client.get(artifact).status_code == 401
         assert client.get(artifact, auth=AUTH).status_code == 200

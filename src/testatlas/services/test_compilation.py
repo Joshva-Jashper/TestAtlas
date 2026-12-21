@@ -19,7 +19,11 @@ from testatlas.domain.run_plan import (
 )
 from testatlas.domain.source_analysis import bind_source_proposals
 from testatlas.domain.ui_flow import UiFlow, ui_expectation
-from testatlas.services.html_discovery import observation_profile, observed_expectation
+from testatlas.services.html_discovery import (
+    checkbox_flow,
+    observation_profile,
+    observed_expectation,
+)
 
 
 class CompilationRequest(BaseModel):
@@ -348,9 +352,18 @@ def compile_ui_case(analysis, proposal, fact, evidence):
                 "static-html-select-v1",
                 "live-dom-input-v1",
                 "live-dom-select-v1",
+                "static-html-checkbox-v1",
+                "live-dom-checkbox-v1",
             }:
                 raise ValueError("Unknown observation profile")
             flow = UiFlow.model_validate(fragment["flow"])
+            if fragment["profile"] in {"static-html-checkbox-v1", "live-dom-checkbox-v1"}:
+                if not flow.steps or flow != checkbox_flow(
+                    flow.id, flow.title, flow.path, flow.steps[0].locator.model_dump()
+                ):
+                    raise ValueError(
+                        "Checkbox observations require the canonical state/toggle journey"
+                    )
             if fragment["profile"] in {"static-html-select-v1", "live-dom-select-v1"} and (
                 observation_profile(flow) != "static-html-select-v1"
                 or flow.steps
@@ -364,6 +377,7 @@ def compile_ui_case(analysis, proposal, fact, evidence):
             if fragment["profile"] in {
                 "live-dom-input-v1",
                 "live-dom-select-v1",
+                "live-dom-checkbox-v1",
             } and not re.fullmatch(
                 rf"/api/v1/runs/{analysis.run_id}/executions/[0-9a-f-]{{36}}/artifacts/[0-9a-f]{{32}}",
                 evidence.source_url,

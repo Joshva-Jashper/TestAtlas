@@ -1,0 +1,53 @@
+# Supported-profile release: 31 December 2026
+
+Target a usable end-to-end release for the supported repository profiles. Freeze
+new release features after 28 December; use 29–31 December for packaging, acceptance
+checks and fixes. This is a delivery checklist, not an assertion that every
+repository or business workflow is supported.
+
+## Frozen scope
+
+- GitHub repository intake and pinned analysis, with public access and request-only
+  private operations already supported by the backend.
+- Vite and declared Express/npm setup, including the bounded optional Redis profile.
+  Unsupported setups and uncached dependencies show explicit blockers.
+- UI/API module views, source/browser evidence and reviewed bounded Playwright tests.
+- Request-scoped BYOK, isolated dedicated-worker execution, private evidence,
+  failure stages/explanations and execution history/comparisons.
+- A frontend that makes those implemented workflows usable, plus reproducible
+  setup/run/export instructions and a controlled demo.
+
+## Acceptance gates still to close
+
+- [ ] Verify a fresh installation and the documented worker/cache/security-profile
+  setup on a clean supported host.
+- [ ] Review the whole repository-to-results workflow for unsupported prerequisites,
+  empty discovery, cancelled/failed runs, evidence access and clear recovery actions.
+- [ ] Complete frontend layout, navigation and accessibility checks for implemented
+  features, including new private/discovery capabilities where exposed.
+- [ ] Verify the release candidate against controlled UI/API examples and archive
+  exact commit, configuration and execution evidence.
+- [ ] Validate deployment configuration, private storage/backups, health diagnostics
+  and an operator rollback/recovery guide for the intended demo environment.
+- [ ] Resolve release-blocking defects; publish supported/unsupported capabilities,
+  known limitations and reproducible local/export instructions.
+- [ ] Prepare release notes and a reviewed release candidate before tagging.
+
+Hosted execution remains disabled by default. An independent sandbox/security
+review is still a gate for exposing arbitrary untrusted workloads; passing the
+controlled fixtures does not satisfy that production review.
+
+## Work order
+
+| Dates | Acceptance focus |
+| --- | --- |
+| Dec 22–24 | Supported form-test generation and complete workflow gap review |
+| Dec 25–26 | End-to-end execution, evidence and recovery fixes |
+| Dec 27–28 | Frontend completion for implemented capabilities |
+| Dec 29 | Deployment/configuration documentation and reproducible demo |
+| Dec 30–31 | Release-candidate verification, blocker fixes and release preparation |
+
+Broader runtimes, arbitrary workflow inference, custom controls, deployed-URL
+intake, multi-tenant accounts and remembered credential vaults remain follow-up
+scope. Do not describe the supported-profile release as a general production
+service until its separate production gates are verified.

@@ -203,7 +203,7 @@ def test_static_dropdown_discovery_exports_executable_assumption_tests(tmp_path)
       <label>Region<select data-testid="region"><option value="">Choose</option>
       <option value="off" disabled>Disabled</option>
       <option value="i&amp;n">Region</option></select></label>
-      <label>Name<input></label>
+      <label>Name<input></label><label>Updates<input type="checkbox"></label>
       <select aria-label="Unsupported" multiple><option value="x">X</option></select>
       </body></html>"""
     original = build_run_plan(
@@ -215,7 +215,7 @@ def test_static_dropdown_discovery_exports_executable_assumption_tests(tmp_path)
     )
     analysis = analyze_sources(original, ("index.html",), 0, {"index.html": html})
     batch = contract_proposals(analysis)
-    assert len(batch.proposals) == 3
+    assert len(batch.proposals) == 4
     plan = compile_plan(
         original,
         analysis,
@@ -228,7 +228,13 @@ def test_static_dropdown_discovery_exports_executable_assumption_tests(tmp_path)
         ),
     )
     assert all(case.expectation_basis == "assumption" for case in plan.tests)
-    assert sum(case.ui_flow.actions[0].action == "select_option" for case in plan.tests) == 2
+    assert (
+        sum(
+            bool(case.ui_flow.actions) and case.ui_flow.actions[0].action == "select_option"
+            for case in plan.tests
+        )
+        == 2
+    )
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -255,12 +261,16 @@ def test_static_dropdown_discovery_exports_executable_assumption_tests(tmp_path)
             timeout=60,
         )
         assert result.returncode == 0, result.stdout + result.stderr
-        assert "3 passed" in result.stdout
+        assert "4 passed" in result.stdout
         for case in plan.tests:
             observed = json.loads(
                 (tmp_path / "evidence" / case.test_id / "observation.json").read_text()
             )
-            assert observed["ui_actions_completed"] == observed["ui_assertions_passed"] == 1
+            checkbox = bool(case.ui_flow.steps)
+            assert observed["ui_actions_completed"] == (2 if checkbox else 1)
+            assert observed["ui_assertions_passed"] == (3 if checkbox else 1)
+            if checkbox:
+                assert observed["ui_steps_completed"] == 5
             assert observed["ui_failed_step"] is None and observed["error_code"] is None
             assert (tmp_path / "evidence" / case.test_id / "page.png").exists()
             assert (tmp_path / "evidence" / case.test_id / "trace.zip").exists()
