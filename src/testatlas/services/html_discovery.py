@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from html.parser import HTMLParser
 
+from testatlas.domain.form_discovery import FormControl
 from testatlas.domain.ui_flow import UiFlow
 
 _VOID = {
@@ -187,6 +188,11 @@ def _select_value(node):
 
 
 def discover_html_inputs(path, content):
+    observations, notes = discover_html_tests(path, content)
+    return tuple((flow, line) for flow, line, _ in observations), notes
+
+
+def discover_html_tests(path, content):
     route = html_route(path)
     if route is None:
         return (), ("HTML route is unknown; no controls drafted.",)
@@ -243,7 +249,7 @@ def discover_html_inputs(path, content):
 
     names = {id(node): label_name(node) for node in tree.nodes}
     name_counts = Counter(name for name in names.values() if name)
-    found, skipped, review_excluded = [], 0, 0
+    found, eligible, skipped, review_excluded = [], {}, 0, 0
     for node in tree.nodes:
         if node.tag not in {"input", "textarea", "select"}:
             continue
@@ -335,21 +341,72 @@ def discover_html_inputs(path, content):
             skipped += 1
             review_excluded += 1
             continue
-        found.append((flow, node.line))
-    omitted = max(0, len(found) - 10)
+        found.append((flow, node.line, None))
+        eligible[id(node)] = flow
+    grouped, forms_skipped = [], 0
+    for index, form in enumerate(node for node in tree.nodes if node.tag == "form"):
+        controls = [
+            node
+            for node in tree.nodes
+            if node.tag in {"input", "textarea", "select"} and _inside(node, form)
+        ]
+        if (
+            form.blocked
+            or not 2 <= len(controls) <= 3
+            or any(parent.tag == "form" for parent in _parents(form))
+            or any(node.tag == "form" and _inside(node, form) for node in tree.nodes)
+            or any(id(node) not in eligible or "form" in node.attrs for node in controls)
+            or form.attrs.get("id")
+            and ids[form.attrs["id"]] != 1
+            or form.attrs.get("id")
+            and any(node.attrs.get("form") == form.attrs["id"] for node in tree.nodes)
+        ):
+            forms_skipped += 1
+            continue
+        members = []
+        for node in controls:
+            flow = eligible[id(node)]
+            if flow.steps:
+                members.append(FormControl(kind="checkbox", locator=flow.steps[0].locator))
+            else:
+                action = flow.actions[0]
+                members.append(
+                    FormControl(kind=action.action, locator=action.locator, value=action.value)
+                )
+        identifier = sha256(
+            (
+                path
+                + str(form.line)
+                + json.dumps([member.model_dump(mode="json") for member in members], sort_keys=True)
+            ).encode()
+        ).hexdigest()[:24]
+        try:
+            flow = form_journey(
+                "auto-form-" + identifier, f"Edit form {index + 1} (inferred)", route, members
+            )
+        except ValueError:
+            forms_skipped += 1
+            continue
+        grouped.append((flow, form.line, tuple(members)))
+    omitted = len(found) - min(len(found), max(0, 10 - len(grouped)))
     warnings = [
         "Static HTML input behavior and served paths are assumptions; review before execution.",
         f"{skipped} controls excluded; {omitted} eligible controls omitted by the ten-flow budget.",
     ]
+    if grouped or forms_skipped:
+        warnings.append(
+            f"{len(grouped)} form journeys drafted; {forms_skipped} forms excluded; "
+            f"{max(0, len(grouped) - 10)} form journeys omitted by the shared ten-flow budget."
+        )
     if review_excluded:
         warnings.append(
             f"{review_excluded} controls excluded by the normalized-flow budget/profile."
         )
-    if not found:
+    if not found and not grouped:
         warnings.append(
             "No supported static inputs found; JavaScript-rendered controls are not analyzed."
         )
-    return tuple(found[:10]), tuple(warnings)
+    return tuple((grouped + found)[:10]), tuple(warnings)
 
 
 def _inside(node, parent):
@@ -378,7 +435,11 @@ def observation_profile(flow):
     )
 
 
-def observed_expectation(flow):
+def observed_expectation(flow, profile=None):
+    if profile == "static-html-form-v1":
+        return (
+            f"Assumption: UI form {flow.id} retains reviewed values through a bounded edit journey."
+        )
     if observation_profile(flow) == "static-html-checkbox-v1":
         return (
             f"Assumption: UI checkbox {flow.id} starts unchecked "
@@ -405,3 +466,29 @@ def checkbox_flow(identifier, title, path, locator):
             ],
         }
     )
+
+
+def form_journey(identifier, title, path, controls):
+    """Edit each observed member, verify it, then recheck every final value/state."""
+    if not isinstance(controls, (tuple, list)) or not 2 <= len(controls) <= 3:
+        raise ValueError("Form journeys require two or three controls.")
+    members = [
+        item if isinstance(item, FormControl) else FormControl.model_validate(item)
+        for item in controls
+    ]
+    locators = [member.locator.model_dump_json() for member in members]
+    if len(locators) != len(set(locators)):
+        raise ValueError("Form control locators must be distinct.")
+    steps, final_checks = [], []
+    for index, member in enumerate(members):
+        locator = member.locator.model_dump()
+        if member.kind == "checkbox":
+            program = checkbox_flow(f"member-{index}", "Reviewed field", path, locator).steps
+        else:
+            program = [
+                {"action": member.kind, "locator": locator, "value": member.value},
+                {"assertion": "value", "locator": locator, "value": member.value},
+            ]
+        steps.extend(program)
+        final_checks.append(program[-1])
+    return UiFlow(id=identifier, title=title, path=path, steps=steps + final_checks)

@@ -887,3 +887,69 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
             "{{.Names}}",
         )
         assert remaining.code == 0 and not remaining.stdout.strip()
+
+
+@pytest.mark.asyncio
+async def test_real_grouped_form_journeys_detect_cross_field_reset_without_submission(tmp_path):
+    import json
+
+    from testatlas.services.source_analysis import analyze_sources, contract_proposals
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    html = (Path(__file__).parents[1] / "fixtures/form-page.html").read_text()
+    server = (
+        "require('node:http').createServer((q,r)=>{"
+        "r.writeHead(200,{'Content-Type':'text/html'});r.end("
+        + json.dumps(html)
+        + ");}).listen(3000,'127.0.0.1')"
+    )
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    paths = ("public/good.html", "public/reset.html")
+    analysis = analyze_sources(original, paths, 0, dict.fromkeys(paths, html))
+    batch = contract_proposals(analysis)
+    selected = tuple(p.case_id for p in batch.proposals if "auto-form-" in p.module_id)
+    assert len(selected) == 2
+    plan = compile_plan(
+        original,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=selected,
+            reviewed=True,
+        ),
+    )
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase)
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
+    cases = {case.test_id: case for case in plan.tests}
+    for outcome in bundle.outcomes:
+        case = cases[outcome.test_id]
+        assert case.expectation_basis == "assumption" and outcome.ui_actions_completed == 4
+        if case.path == "/good.html":
+            assert outcome.status == "passed" and outcome.ui_assertions_passed == 8
+            assert outcome.ui_steps_completed == 12 and outcome.ui_failed_step is None
+        else:
+            assert outcome.status == "failed" and outcome.ui_assertions_passed == 5
+            assert outcome.ui_steps_completed == 9 and outcome.ui_failed_step == "step:10:value"
+    await assert_removed(backend.setup, request)
+    remaining = await backend.setup.cli.call(
+        "ps",
+        "--all",
+        "--filter",
+        f"name=^/testatlas-tests-{request.run_id.hex}$",
+        "--format",
+        "{{.Names}}",
+    )
+    assert remaining.code == 0 and not remaining.stdout.strip()

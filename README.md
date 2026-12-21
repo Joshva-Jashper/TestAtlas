@@ -176,3 +176,7 @@ including intermediate checks in ordered journeys and exact failed-step evidence
 reviewed toggle journeys from static HTML or isolated browser observations, including
 an unchecked-state guard before mutation. The [December release checklist](docs/release-checklist.md)
 tracks the frozen supported-profile release scope and remaining acceptance gates.
+
+[Static form journeys](docs/static-form-journeys.md) now group two or three eligible
+fields into a reviewed edit-and-retention test. Final checks detect cross-field
+resets while keeping form submission outside the generated program.

@@ -278,3 +278,12 @@ The compiler enforces the fixed sequence, and old browser reports remain readabl
 API, Chromium and offline public/private Docker fixtures cover the complete path.
 See [automatic-checkbox-discovery.md](automatic-checkbox-discovery.md) and the
 [release acceptance checklist](release-checklist.md).
+
+## Grouped static form journeys
+
+Source analysis now groups fully supported fields in a static form, verifies each
+edit and rechecks every final value/state. Compact typed observations rebuild a
+bounded non-submitting journey at compilation. Same-line form/control references
+are unique, including minified HTML. API, exported Chromium and isolated Docker
+fixtures cover successful retention and a cross-field reset failure. See
+[static-form-journeys.md](static-form-journeys.md).

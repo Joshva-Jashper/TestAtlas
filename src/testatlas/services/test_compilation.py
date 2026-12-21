@@ -21,6 +21,8 @@ from testatlas.domain.source_analysis import bind_source_proposals
 from testatlas.domain.ui_flow import UiFlow, ui_expectation
 from testatlas.services.html_discovery import (
     checkbox_flow,
+    form_journey,
+    html_route,
     observation_profile,
     observed_expectation,
 )
@@ -349,6 +351,7 @@ def compile_ui_case(analysis, proposal, fact, evidence):
             fragment = json.loads(evidence.excerpt)
             if fragment.get("profile") not in {
                 "static-html-input-v1",
+                "static-html-form-v1",
                 "static-html-select-v1",
                 "live-dom-input-v1",
                 "live-dom-select-v1",
@@ -356,7 +359,21 @@ def compile_ui_case(analysis, proposal, fact, evidence):
                 "live-dom-checkbox-v1",
             }:
                 raise ValueError("Unknown observation profile")
-            flow = UiFlow.model_validate(fragment["flow"])
+            if fragment["profile"] == "static-html-form-v1" and (
+                set(fragment) != {"profile", "line", "id", "title", "path", "controls"}
+                or type(fragment["line"]) is not int
+                or fragment["line"] < 1
+                or evidence.locator != f"line:{fragment['line']}:form:{fragment['id']}"
+                or fragment["path"] != html_route(evidence.source_path)
+            ):
+                raise ValueError("Form observation metadata does not match its source location")
+            flow = (
+                form_journey(
+                    fragment["id"], fragment["title"], fragment["path"], fragment["controls"]
+                )
+                if fragment["profile"] == "static-html-form-v1"
+                else UiFlow.model_validate(fragment["flow"])
+            )
             if fragment["profile"] in {"static-html-checkbox-v1", "live-dom-checkbox-v1"}:
                 if not flow.steps or flow != checkbox_flow(
                     flow.id, flow.title, flow.path, flow.steps[0].locator.model_dump()
@@ -390,7 +407,11 @@ def compile_ui_case(analysis, proposal, fact, evidence):
             or fact.route != flow.path
             or fact.method != "GET"
             or fact.expected_behavior
-            != (observed_expectation(flow) if observed else ui_expectation(flow))
+            != (
+                observed_expectation(flow, fragment.get("profile"))
+                if observed
+                else ui_expectation(flow)
+            )
         ):
             raise ValueError("UI contract mismatch")
     except (ValueError, KeyError, TypeError, AttributeError) as exc:

@@ -21,7 +21,7 @@ from testatlas.domain.source_analysis import (
 from testatlas.domain.source_secrets import SECRET_VALUE as _SECRET
 from testatlas.domain.ui_flow import UiContractDocument, ui_expectation
 from testatlas.services.html_discovery import (
-    discover_html_inputs,
+    discover_html_tests,
     html_route,
     observation_profile,
     observed_expectation,
@@ -355,9 +355,10 @@ def analyze_sources(
                     f"{path}: contract could not be analyzed within the supported profile."
                 )
         elif path.endswith(".html"):
-            observations, notes = discover_html_inputs(path, content)
+            observations, notes = discover_html_tests(path, content)
             warnings.extend(f"{path}: {note}" for note in notes)
-            for flow, line in observations:
+            used_locations = set()
+            for flow, line, form_controls in observations:
                 if _SECRET.search(flow.model_dump_json()):
                     warnings.append(f"{path}: credential-like control label omitted.")
                     continue
@@ -365,23 +366,42 @@ def analyze_sources(
                 modules[identifier] = AnalysisModule(
                     module_id=identifier, source_path=path, kind="ui_observation"
                 )
-                fragment = json.dumps(
-                    {
-                        "profile": observation_profile(flow),
-                        "line": line,
-                        "flow": flow.model_dump(mode="json"),
-                    }
-                )
+                profile = "static-html-form-v1" if form_controls else observation_profile(flow)
+                if form_controls:
+                    fragment = json.dumps(
+                        {
+                            "profile": profile,
+                            "line": line,
+                            "id": flow.id,
+                            "title": flow.title,
+                            "path": flow.path,
+                            "controls": [item.model_dump(mode="json") for item in form_controls],
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                else:
+                    fragment = json.dumps(
+                        {
+                            "profile": profile,
+                            "line": line,
+                            "flow": flow.model_dump(mode="json"),
+                        }
+                    )
                 control = (
-                    "select"
-                    if observation_profile(flow) == "static-html-select-v1"
+                    "form"
+                    if form_controls
+                    else "select"
+                    if profile == "static-html-select-v1"
                     else "checkbox"
-                    if observation_profile(flow) == "static-html-checkbox-v1"
+                    if profile == "static-html-checkbox-v1"
                     else "input"
                 )
-                ref = add_evidence(
-                    path, content, "implementation", f"line:{line}:{control}", fragment
-                )
+                location = f"line:{line}:{control}"
+                if form_controls or location in used_locations:
+                    location += ":" + flow.id
+                used_locations.add(location)
+                ref = add_evidence(path, content, "implementation", location, fragment)
                 facts.append(
                     SourceFact(
                         fact_id=_digest(identifier + fragment),
@@ -390,7 +410,7 @@ def analyze_sources(
                         method="GET",
                         route=flow.path,
                         evidence_id=ref,
-                        expected_behavior=observed_expectation(flow),
+                        expected_behavior=observed_expectation(flow, profile),
                         automatic_proposal=True,
                         ui_flow=flow,
                     )
