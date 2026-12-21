@@ -11,9 +11,12 @@ from playwright.sync_api import Error
 _DESCRIPTOR = r"""node => {
   const type = node.tagName === 'SELECT' ? 'select' :
     node.tagName === 'TEXTAREA' ? 'textarea' : (node.type || 'text');
-  if (!['text','search','email','tel','url','textarea','select'].includes(type)) return null;
-  if (node.disabled || node.readOnly || node.value !== '' ||
+  if (!['text','search','email','tel','url','textarea','select','checkbox'].includes(type))
+    return null;
+  if (node.disabled || node.readOnly || (type !== 'checkbox' && node.value !== '') ||
       node.closest('[inert],[aria-hidden="true" i]')) return null;
+  if (type === 'checkbox' && (node.checked || node.indeterminate ||
+      ['required','role','aria-checked'].some(a => node.hasAttribute(a)))) return null;
   const constrained = ['pattern','min','max','step','maxlength','minlength','aria-labelledby'];
   if (constrained.some(a => node.hasAttribute(a))) return null;
   if ([...node.attributes].some(a => a.name.startsWith('on'))) return null;
@@ -33,6 +36,7 @@ _DESCRIPTOR = r"""node => {
   const test_id = plain(node.getAttribute('data-testid'));
   if ((name && sensitive.test(name)) || (test_id && sensitive.test(test_id))) return null;
   const result = {input_type:type, name:name, test_id:test_id};
+  if (type === 'checkbox') result.initial_checked = false;
   if (type === 'select') {
     if (['multiple','size','role'].some(a => node.hasAttribute(a)) ||
         node.selectedIndex !== 0) return null;
@@ -74,7 +78,8 @@ def inspect_page(page, case, manifest, evidence):
             description = element.evaluate(_DESCRIPTOR, timeout=1000)
             if description is None:
                 continue
-            if description['input_type'] != 'select' and not element.is_editable():
+            if (description['input_type'] not in {'select', 'checkbox'}
+                    and not element.is_editable()):
                 continue
             for by, key in (('label', 'name'), ('test_id', 'test_id')):
                 name = description.get(key)
@@ -99,11 +104,13 @@ def inspect_page(page, case, manifest, evidence):
                            'locator': {'by': by, 'name': name}}
                 if description['input_type'] == 'select':
                     control['option_value'] = description['option_value']
+                if description['input_type'] == 'checkbox':
+                    control['initial_checked'] = description['initial_checked']
                 eligible.append(control)
                 break
         except Error:
             continue  # A moving/detached control is excluded from this snapshot.
-    report = {'profile':'live-dom-control-v2', 'run_id':manifest['run_id'],
+    report = {'profile':'live-dom-control-v3', 'run_id':manifest['run_id'],
               'attempt_id':manifest.get('execution_attempt_id', manifest['run_id']),
               'commit_sha':manifest['inventory']['commit_sha'], 'test_id':case['test_id'],
               'path':case['path'], 'total_controls':total, 'scanned_controls':scanned,

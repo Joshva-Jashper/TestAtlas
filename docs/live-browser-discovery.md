@@ -65,6 +65,15 @@ missed or unsupported. This is framework-agnostic rendered-DOM observation, not 
 analysis. No buttons are clicked, forms submitted, or inputs filled during discovery. Loading a page
 can still cause application-side effects; use an authorized disposable test setup.
 
+## Checkbox observations
+
+New inspections emit `live-dom-control-v3`, adding optional, initially unchecked
+native checkboxes to the same control budget. Discovery records strict
+`initial_checked: false` metadata without changing the checkbox or copying its
+value. Review produces the five-step [checkbox journey](automatic-checkbox-discovery.md).
+Prechecked, indeterminate, required and role-overridden controls are excluded.
+Older v1/v2 reports remain readable; they cannot carry checkbox observations.
+
 ## Evidence and privacy
 
 The coordinator rejects reports with wrong identity/path, unexpected fields/types, inconsistent

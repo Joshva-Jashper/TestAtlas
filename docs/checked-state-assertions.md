@@ -54,8 +54,8 @@ application assertions to verify persistence after saving or navigation.
 Source analysis pins the complete declaration to the repository commit. Review,
 compilation and portable exports preserve the boolean, including false. Changing
 it changes the reviewed test definition for execution comparisons. Existing flow,
-suite, time and artifact limits still apply. Automatic checkbox workflow discovery
-and mixed/indeterminate-state assertions remain pending.
+suite, time and artifact limits still apply. [Automatic checkbox discovery](automatic-checkbox-discovery.md) now drafts a bounded
+reviewed toggle journey. Mixed/indeterminate-state assertions remain pending.
 
 The real Chromium fixture covers both states, intermediate toggling, wrong expected
 states, disabled controls, ambiguous locators and a non-checkbox target. The Docker

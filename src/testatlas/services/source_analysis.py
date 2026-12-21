@@ -373,7 +373,11 @@ def analyze_sources(
                     }
                 )
                 control = (
-                    "select" if observation_profile(flow) == "static-html-select-v1" else "input"
+                    "select"
+                    if observation_profile(flow) == "static-html-select-v1"
+                    else "checkbox"
+                    if observation_profile(flow) == "static-html-checkbox-v1"
+                    else "input"
                 )
                 ref = add_evidence(
                     path, content, "implementation", f"line:{line}:{control}", fragment

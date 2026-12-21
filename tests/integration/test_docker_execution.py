@@ -688,18 +688,23 @@ async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path
         proposal_digest,
     )
 
-    html = "<html><body><label>Name<input></label></body></html>"
+    html = (
+        "<html><body><label>Name<input></label>"
+        '<label>Updates<input type="checkbox"></label></body></html>'
+    )
     server = """require('node:http').createServer((q,r)=>{
       r.writeHead(200, {'Content-Type':'text/html'});
-      let body='<html><body><label>Name<input></label></body></html>';
-      if(q.url==='/blocked.html') body=body.replace('<input>', '<input readonly>');
+      let body='<html><body><label>Name<input></label>' +
+        '<label>Updates<input type="checkbox"></label></body></html>';
+      if(q.url==='/blocked.html') body=body.replace('<input>', '<input readonly>')
+        .replace('type="checkbox"', 'type="checkbox" checked');
       r.end(body);
     }).listen(3000,'127.0.0.1')"""
     backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
     paths = ("public/good.html", "public/blocked.html")
     analysis = analyze_sources(original, paths, 0, dict.fromkeys(paths, html))
     batch = contract_proposals(analysis)
-    assert len(batch.proposals) == 2 and all(
+    assert len(batch.proposals) == 4 and all(
         p.expectation_basis == "assumption" for p in batch.proposals
     )
     plan = compile_plan(
@@ -727,10 +732,17 @@ async def test_real_automatically_discovered_inputs_without_ui_contract(tmp_path
     for test in plan.tests:
         outcome = outcomes[test.test_id]
         assert outcome.status == ("passed" if test.path == "/good.html" else "failed")
+        checkbox = bool(test.ui_flow.steps)
         if test.path == "/good.html":
-            assert outcome.ui_actions_completed == 1 and outcome.ui_assertions_passed == 1
+            assert outcome.ui_actions_completed == (2 if checkbox else 1)
+            assert outcome.ui_assertions_passed == (3 if checkbox else 1)
+            if checkbox:
+                assert outcome.ui_steps_completed == 5
         else:
-            assert outcome.ui_failed_step == "action:1:fill" and outcome.ui_actions_completed == 0
+            assert outcome.ui_failed_step == ("step:1:checked" if checkbox else "action:1:fill")
+            assert outcome.ui_actions_completed == 0
+            if checkbox:
+                assert outcome.ui_assertions_passed == outcome.ui_steps_completed == 0
     await assert_removed(backend.setup, request)
     remaining = await backend.setup.cli.call(
         "ps",
@@ -767,6 +779,7 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         '<label>Duplicate<input></label>' +
         '<label>Duplicate<input data-testid="unique-field"></label>' +
         '<input>' +
+        '<label>Updates<input type="checkbox" value="checkbox-payload-not-report"></label>' +
         '<select aria-label="Country"><option value="">Choose</option>' +
         '<option value="in">India</option></select>' +
         '<select aria-label="Multiple" multiple><option value="">Choose</option>' +
@@ -799,7 +812,7 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
         == bundle
     )
-    assert bundle.outcomes[0].status == "passed" and bundle.outcomes[0].dom_controls_found == 3
+    assert bundle.outcomes[0].status == "passed" and bundle.outcomes[0].dom_controls_found == 4
     report_raw = next(
         raw for metadata, raw in bundle.artifacts if metadata.relative_path.endswith("/dom.json")
     )
@@ -808,13 +821,15 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         "Hydrated name",
         "unique-field",
         "Country",
+        "Updates",
     }
-    assert report["profile"] == "live-dom-control-v2"
+    assert report["profile"] == "live-dom-control-v3"
     assert (
         next(c for c in report["controls"] if c["input_type"] == "select")["option_value"] == "in"
     )
+    assert b"checkbox-payload-not-report" not in report_raw
     assert b"private-value-do-not-report" not in report_raw
-    assert report["total_controls"] == 11 and report["excluded_controls"] == 8
+    assert report["total_controls"] == 12 and report["excluded_controls"] == 8
     attempt = ExecutionAttempt(
         attempt_id=request.run_id,
         run_id=plan.run_id,
@@ -827,7 +842,7 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
     )
     artifacts = {metadata.artifact_id: raw for metadata, raw in bundle.artifacts}
     analysis, batch = import_browser_evidence(plan, attempt, lambda aid, key: artifacts[key])
-    assert len(batch.proposals) == 3 and all(
+    assert len(batch.proposals) == 4 and all(
         p.expectation_basis == "assumption" for p in batch.proposals
     )
     executable = compile_plan(
@@ -852,12 +867,14 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         revalidate_bundle(tested, executable, request.limits.total_artifact_bytes, followup.run_id)
         == tested
     )
-    assert all(
-        result.status == "passed"
-        and result.ui_actions_completed == 1
-        and result.ui_assertions_passed == 1
-        for result in tested.outcomes
-    )
+    cases = {case.test_id: case for case in executable.tests}
+    for result in tested.outcomes:
+        checkbox = bool(cases[result.test_id].ui_flow.steps)
+        assert result.status == "passed"
+        assert result.ui_actions_completed == (2 if checkbox else 1)
+        assert result.ui_assertions_passed == (3 if checkbox else 1)
+        if checkbox:
+            assert result.ui_steps_completed == 5
     await assert_removed(backend.setup, request)
     await assert_removed(backend.setup, followup)
     for identity in (request.run_id, followup.run_id):

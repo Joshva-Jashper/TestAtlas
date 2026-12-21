@@ -14,7 +14,7 @@ from testatlas.domain.source_analysis import (
     SourceFact,
 )
 from testatlas.domain.ui_flow import UiFlow
-from testatlas.services.html_discovery import _VALUES, observed_expectation
+from testatlas.services.html_discovery import _VALUES, checkbox_flow, observed_expectation
 from testatlas.services.source_analysis import contract_proposals
 
 
@@ -61,8 +61,8 @@ def discovery_plan(parent, selection: BrowserDiscoveryRequest):
             "Discovery visits pages; it does not execute input actions "
             "or verify business behavior.",
             "A bounded browser snapshot may miss delayed, framed or dynamically changing controls.",
-            "Only visible empty fields and simple native choices "
-            "with unique labels/test IDs are captured.",
+            "Visible empty fields, native choices and unchecked optional checkboxes "
+            "require unique labels/test IDs.",
             "A successful inspection is not a functional test pass.",
         ),
     )
@@ -109,39 +109,55 @@ def import_browser_evidence(plan, attempt, read_artifact):
         )
         for index, control in enumerate(report.controls):
             key = sha256((metadata.sha256 + str(index)).encode()).hexdigest()[:24]
+            checking = control.input_type == "checkbox"
             selecting = control.input_type == "select"
             value = (
-                control.option_value
+                None
+                if checking
+                else control.option_value
                 if selecting
                 else _VALUES["text" if control.input_type == "textarea" else control.input_type]
             )
             verb = "Choose" if selecting else "Edit"
-            flow = UiFlow.model_validate(
-                {
-                    "id": "live-" + key,
-                    "title": f"{verb} {control.locator.name[:85]} (browser-observed)",
-                    "path": report.path,
-                    "actions": [
-                        {
-                            "action": "select_option" if selecting else "fill",
-                            "locator": control.locator.model_dump(),
-                            "value": value,
-                        }
-                    ],
-                    "assertions": [
-                        {
-                            "assertion": "value",
-                            "locator": control.locator.model_dump(),
-                            "value": value,
-                        }
-                    ],
-                }
+            flow = (
+                checkbox_flow(
+                    "live-" + key,
+                    f"Toggle {control.locator.name[:85]} (browser-observed)",
+                    report.path,
+                    control.locator.model_dump(),
+                )
+                if checking
+                else UiFlow.model_validate(
+                    {
+                        "id": "live-" + key,
+                        "title": f"{verb} {control.locator.name[:85]} (browser-observed)",
+                        "path": report.path,
+                        "actions": [
+                            {
+                                "action": "select_option" if selecting else "fill",
+                                "locator": control.locator.model_dump(),
+                                "value": value,
+                            }
+                        ],
+                        "assertions": [
+                            {
+                                "assertion": "value",
+                                "locator": control.locator.model_dump(),
+                                "value": value,
+                            }
+                        ],
+                    }
+                )
             )
             module_id = "live-dom:" + key
             source_path = "browser:" + case.path
             fragment = json.dumps(
                 {
-                    "profile": "live-dom-select-v1" if selecting else "live-dom-input-v1",
+                    "profile": "live-dom-checkbox-v1"
+                    if checking
+                    else "live-dom-select-v1"
+                    if selecting
+                    else "live-dom-input-v1",
                     "flow": flow.model_dump(mode="json"),
                 }
             )

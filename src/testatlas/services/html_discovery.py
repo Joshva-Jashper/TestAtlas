@@ -243,18 +243,26 @@ def discover_html_inputs(path, content):
 
     names = {id(node): label_name(node) for node in tree.nodes}
     name_counts = Counter(name for name in names.values() if name)
-    found, skipped = [], 0
+    found, skipped, review_excluded = [], 0, 0
     for node in tree.nodes:
         if node.tag not in {"input", "textarea", "select"}:
             continue
         attrs = node.attrs
         kind = attrs.get("type", "text").lower() if node.tag == "input" else "text"
+        checking = kind == "checkbox"
         value = _select_value(node) if node.tag == "select" else _VALUES.get(kind)
         if (
             node.blocked
             or value is None
+            and not checking
             or any(parent.tag in {"select", "option"} for parent in _parents(node))
             or kind not in _VALUES
+            and not checking
+            or checking
+            and any(
+                key in attrs
+                for key in ("checked", "required", "role", "aria-checked", "indeterminate")
+            )
             or any(
                 key in attrs
                 for key in (
@@ -271,6 +279,7 @@ def discover_html_inputs(path, content):
             or attrs.get("aria-disabled", "").lower() == "true"
             or attrs.get("aria-readonly", "").lower() == "true"
             or attrs.get("value")
+            and not checking
             or attrs.get("aria-labelledby")
             or any(key.startswith("on") for key in attrs)
             or _SENSITIVE.search(
@@ -297,27 +306,45 @@ def discover_html_inputs(path, content):
             (path + str(node.line) + json.dumps(locator, sort_keys=True)).encode()
         ).hexdigest()[:24]
         verb = "Choose" if node.tag == "select" else "Edit"
-        flow = UiFlow.model_validate(
-            {
-                "id": "auto-" + identifier,
-                "title": f"{verb} {locator['name'][:90]} (inferred)",
-                "path": route,
-                "actions": [
+        try:
+            flow = (
+                checkbox_flow(
+                    "auto-" + identifier,
+                    f"Toggle {locator['name'][:90]} (inferred)",
+                    route,
+                    locator,
+                )
+                if checking
+                else UiFlow.model_validate(
                     {
-                        "action": "select_option" if node.tag == "select" else "fill",
-                        "locator": locator,
-                        "value": value,
+                        "id": "auto-" + identifier,
+                        "title": f"{verb} {locator['name'][:90]} (inferred)",
+                        "path": route,
+                        "actions": [
+                            {
+                                "action": "select_option" if node.tag == "select" else "fill",
+                                "locator": locator,
+                                "value": value,
+                            }
+                        ],
+                        "assertions": [{"assertion": "value", "locator": locator, "value": value}],
                     }
-                ],
-                "assertions": [{"assertion": "value", "locator": locator, "value": value}],
-            }
-        )
+                )
+            )
+        except ValueError:
+            skipped += 1
+            review_excluded += 1
+            continue
         found.append((flow, node.line))
     omitted = max(0, len(found) - 10)
     warnings = [
         "Static HTML input behavior and served paths are assumptions; review before execution.",
         f"{skipped} controls excluded; {omitted} eligible controls omitted by the ten-flow budget.",
     ]
+    if review_excluded:
+        warnings.append(
+            f"{review_excluded} controls excluded by the normalized-flow budget/profile."
+        )
     if not found:
         warnings.append(
             "No supported static inputs found; JavaScript-rendered controls are not analyzed."
@@ -342,6 +369,8 @@ def _parents(node):
 
 
 def observation_profile(flow):
+    if flow.steps and any(getattr(step, "action", None) == "check" for step in flow.steps):
+        return "static-html-checkbox-v1"
     return (
         "static-html-select-v1"
         if flow.actions and flow.actions[0].action == "select_option"
@@ -350,6 +379,29 @@ def observation_profile(flow):
 
 
 def observed_expectation(flow):
+    if observation_profile(flow) == "static-html-checkbox-v1":
+        return (
+            f"Assumption: UI checkbox {flow.id} starts unchecked "
+            "and supports checked/unchecked states."
+        )
     if observation_profile(flow) == "static-html-select-v1":
         return f"Assumption: UI choice {flow.id} accepts and retains a reviewed option value."
     return f"Assumption: UI input {flow.id} accepts and retains synthetic text."
+
+
+def checkbox_flow(identifier, title, path, locator):
+    """Canonical reviewed toggle program shared by static and live observations."""
+    return UiFlow.model_validate(
+        {
+            "id": identifier,
+            "title": title,
+            "path": path,
+            "steps": [
+                {"assertion": "checked", "locator": locator, "checked": False},
+                {"action": "check", "locator": locator},
+                {"assertion": "checked", "locator": locator, "checked": True},
+                {"action": "uncheck", "locator": locator},
+                {"assertion": "checked", "locator": locator, "checked": False},
+            ],
+        }
+    )

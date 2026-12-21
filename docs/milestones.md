@@ -268,3 +268,13 @@ state expectations. Both legacy flows and ordered journeys preserve false values
 source binding, completion counts and failed-step labels. API exports, Chromium
 state/mismatch fixtures and isolated Docker execution verify the shared runner.
 See [checked-state-assertions.md](checked-state-assertions.md).
+
+## Automatic checkbox discovery
+
+Static source and v3 browser reports now produce canonical reviewed checkbox
+journeys: initial unchecked assertion, check/verify, then uncheck/verify. Optional
+native controls share existing discovery budgets; source payload values are omitted.
+The compiler enforces the fixed sequence, and old browser reports remain readable.
+API, Chromium and offline public/private Docker fixtures cover the complete path.
+See [automatic-checkbox-discovery.md](automatic-checkbox-discovery.md) and the
+[release acceptance checklist](release-checklist.md).

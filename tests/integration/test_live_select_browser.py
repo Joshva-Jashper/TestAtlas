@@ -38,10 +38,20 @@ def test_rendered_dropdown_inspection_is_read_only_then_reviewed_tests_select(tm
         '<label>Region<select data-testid="region"><option value="">Choose</option>'
         '<option value="off" disabled>Disabled</option>'
         '<option value="i&amp;n">Region</option></select></label>'
-        "<label>Name<input></label>"
+        '<label>Name<input></label><label>Updates<input type="checkbox" '
+        'value="checkbox-payload-not-report"></label>'
         '<input aria-label="Prefilled" value="private-value-do-not-report">'
     )
     excluded = [
+        '<input type="checkbox" aria-label="Prechecked" checked>',
+        '<input type="checkbox" aria-label="Required" required>',
+        '<input type="checkbox" aria-label="Role box" role="checkbox">',
+        '<input type="checkbox" aria-label="ARIA box" aria-checked="false">',
+        '<input type="checkbox" id="mixed" aria-label="Mixed">',
+        '<input type="checkbox" aria-label="Disabled box" disabled>',
+        '<input type="checkbox" aria-label="Hidden box" hidden>',
+        '<input type="checkbox" aria-label="Inline box" onchange="void(0)">',
+        '<input type="checkbox" aria-label="Ambiguous box">' * 2,
         f'<select aria-label="Multiple" multiple>{options}</select>',
         f'<select aria-label="Sized" size="1">{options}</select>',
         f'<select aria-label="Disabled" disabled>{options}</select>',
@@ -68,7 +78,7 @@ def test_rendered_dropdown_inspection_is_read_only_then_reviewed_tests_select(tm
             'document.getElementById("root").innerHTML='
             + json.dumps(fields + "".join(excluded))
             + ";"
-            'document.querySelectorAll("select").forEach(s=>s.addEventListener("change",()=>fetch("/changed")));'
+            'document.getElementById("mixed").indeterminate=true;document.querySelectorAll("select,input[type=checkbox]").forEach(s=>s.addEventListener("change",()=>fetch("/changed")));'
         )
         + "},50);</script></body></html>"
     )
@@ -120,10 +130,11 @@ def test_rendered_dropdown_inspection_is_read_only_then_reviewed_tests_select(tm
         case = plan.tests[0]
         raw = (evidence / case.test_id / "dom.json").read_bytes()
         report = validate_dom_report(raw, plan, case, plan.run_id)
-        assert report.profile == "live-dom-control-v2"
-        assert {c.locator.name for c in report.controls} == {"Country", "region", "Name"}
-        assert len(report.controls) == 3 and report.total_controls == 19
-        assert report.excluded_controls == 16
+        assert report.profile == "live-dom-control-v3"
+        assert {c.locator.name for c in report.controls} == {"Country", "region", "Name", "Updates"}
+        assert len(report.controls) == 4 and report.total_controls == 30
+        assert report.excluded_controls == 26
+        assert b"checkbox-payload-not-report" not in raw
         assert b"private-value-do-not-report" not in raw
         assert {c.option_value for c in report.controls if c.input_type == "select"} == {
             "in",
@@ -133,7 +144,7 @@ def test_rendered_dropdown_inspection_is_read_only_then_reviewed_tests_select(tm
             json.loads((evidence / case.test_id / "observation.json").read_text())[
                 "dom_controls_found"
             ]
-            == 3
+            == 4
         )
         path = f"{case.test_id}/dom.json"
         metadata = StoredArtifact(
@@ -156,7 +167,7 @@ def test_rendered_dropdown_inspection_is_read_only_then_reviewed_tests_select(tm
                     status="passed",
                     actual_http_status=200,
                     body_visible=True,
-                    dom_controls_found=3,
+                    dom_controls_found=4,
                     duration_ms=1,
                 ),
             ),
@@ -174,13 +185,17 @@ def test_rendered_dropdown_inspection_is_read_only_then_reviewed_tests_select(tm
                 reviewed=True,
             ),
         )
-        assert len(compiled.tests) == 3
+        assert len(compiled.tests) == 4
         assert all(case.expectation_basis == "assumption" for case in compiled.tests)
         tested = run_export(compiled, tmp_path / "tested")
-        assert len(changed) == 2
+        assert len(changed) == 4
         for case in compiled.tests:
             observed = json.loads((tested / case.test_id / "observation.json").read_text())
-            assert observed["ui_actions_completed"] == observed["ui_assertions_passed"] == 1
+            checkbox = bool(case.ui_flow.steps)
+            assert observed["ui_actions_completed"] == (2 if checkbox else 1)
+            assert observed["ui_assertions_passed"] == (3 if checkbox else 1)
+            if checkbox:
+                assert observed["ui_steps_completed"] == 5
             assert observed["ui_failed_step"] is None
             assert (tested / case.test_id / "page.png").exists()
             assert (tested / case.test_id / "trace.zip").exists()
