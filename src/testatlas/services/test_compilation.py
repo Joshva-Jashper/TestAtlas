@@ -347,11 +347,12 @@ def compile_ui_case(analysis, proposal, fact, evidence):
                 "static-html-input-v1",
                 "static-html-select-v1",
                 "live-dom-input-v1",
+                "live-dom-select-v1",
             }:
                 raise ValueError("Unknown observation profile")
             flow = UiFlow.model_validate(fragment["flow"])
-            if fragment["profile"] == "static-html-select-v1" and (
-                observation_profile(flow) != fragment["profile"]
+            if fragment["profile"] in {"static-html-select-v1", "live-dom-select-v1"} and (
+                observation_profile(flow) != "static-html-select-v1"
                 or flow.steps
                 or len(flow.actions) != 1
                 or len(flow.assertions) != 1
@@ -360,7 +361,10 @@ def compile_ui_case(analysis, proposal, fact, evidence):
                 or flow.actions[0].locator != flow.assertions[0].locator
             ):
                 raise ValueError("Selection observation requires one matching action/value check")
-            if fragment["profile"] == "live-dom-input-v1" and not re.fullmatch(
+            if fragment["profile"] in {
+                "live-dom-input-v1",
+                "live-dom-select-v1",
+            } and not re.fullmatch(
                 rf"/api/v1/runs/{analysis.run_id}/executions/[0-9a-f-]{{36}}/artifacts/[0-9a-f]{{32}}",
                 evidence.source_url,
             ):

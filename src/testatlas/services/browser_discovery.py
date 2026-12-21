@@ -61,7 +61,8 @@ def discovery_plan(parent, selection: BrowserDiscoveryRequest):
             "Discovery visits pages; it does not execute input actions "
             "or verify business behavior.",
             "A bounded browser snapshot may miss delayed, framed or dynamically changing controls.",
-            "Only visible empty editable fields with unique labels/test IDs are captured.",
+            "Only visible empty fields and simple native choices "
+            "with unique labels/test IDs are captured.",
             "A successful inspection is not a functional test pass.",
         ),
     )
@@ -108,27 +109,30 @@ def import_browser_evidence(plan, attempt, read_artifact):
         )
         for index, control in enumerate(report.controls):
             key = sha256((metadata.sha256 + str(index)).encode()).hexdigest()[:24]
+            selecting = control.input_type == "select"
+            value = (
+                control.option_value
+                if selecting
+                else _VALUES["text" if control.input_type == "textarea" else control.input_type]
+            )
+            verb = "Choose" if selecting else "Edit"
             flow = UiFlow.model_validate(
                 {
                     "id": "live-" + key,
-                    "title": f"Edit {control.locator.name[:85]} (browser-observed)",
+                    "title": f"{verb} {control.locator.name[:85]} (browser-observed)",
                     "path": report.path,
                     "actions": [
                         {
-                            "action": "fill",
+                            "action": "select_option" if selecting else "fill",
                             "locator": control.locator.model_dump(),
-                            "value": _VALUES[
-                                "text" if control.input_type == "textarea" else control.input_type
-                            ],
+                            "value": value,
                         }
                     ],
                     "assertions": [
                         {
                             "assertion": "value",
                             "locator": control.locator.model_dump(),
-                            "value": _VALUES[
-                                "text" if control.input_type == "textarea" else control.input_type
-                            ],
+                            "value": value,
                         }
                     ],
                 }
@@ -136,7 +140,10 @@ def import_browser_evidence(plan, attempt, read_artifact):
             module_id = "live-dom:" + key
             source_path = "browser:" + case.path
             fragment = json.dumps(
-                {"profile": "live-dom-input-v1", "flow": flow.model_dump(mode="json")}
+                {
+                    "profile": "live-dom-select-v1" if selecting else "live-dom-input-v1",
+                    "flow": flow.model_dump(mode="json"),
+                }
             )
             modules.append(
                 AnalysisModule(module_id=module_id, source_path=source_path, kind="ui_observation")

@@ -294,7 +294,7 @@ def test_owned_probe_reads_metadata_without_filling_and_checks_identity(tmp_path
             assert timeout == 1500
 
         def locator(self, selector):
-            assert selector == "input,textarea"
+            assert selector == "input,textarea,select"
             return Locator(elements)
 
         def get_by_label(self, name, exact):

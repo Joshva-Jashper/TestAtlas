@@ -37,8 +37,8 @@ characters. Multiple/size/role overrides, optgroups, nested markup, dynamic opti
 non-placeholder selected defaults, sensitive option values/text, inline handlers
 and ambiguous controls are excluded. Disabled choices are skipped. No submission
 or navigation is inferred. Explicit contracts can describe choices outside this
-conservative discovery profile. JavaScript-rendered dropdown discovery remains
-unsupported by the separate live-input profile.
+conservative discovery profile. The separate [live browser profile](live-browser-discovery.md) can now observe
+simple JavaScript-rendered native choices, also requiring review.
 
 Served paths are conventions requiring review: root `index.html` maps to `/`, another root `.html`
 file maps to its filename path, and `public/...html` maps to the same path without `public/`.

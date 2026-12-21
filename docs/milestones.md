@@ -251,3 +251,12 @@ source location and assumption basis through review and export. The conservative
 profile excludes complex/default-selected/sensitive choices and shares the existing
 ten-flow budget with text fields. API and exported Chromium fixtures cover the
 source-to-review-to-execution path. See [automatic-ui-discovery.md](automatic-ui-discovery.md).
+
+## Rendered dropdown discovery
+
+The isolated DOM inspector now includes simple native selects in a versioned v2
+report. It records one bounded option value without changing the control, then
+imports source-bound assumption drafts for reviewed selection/value tests. Legacy
+text reports remain readable; v1 reports cannot carry choices. Public/private
+Docker fixtures and exported Chromium checks cover inspection through execution.
+See [live-browser-discovery.md](live-browser-discovery.md).

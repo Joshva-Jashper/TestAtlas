@@ -164,3 +164,7 @@ while preserving required-field checks, enum restrictions and non-null constrain
 Static HTML discovery also drafts [reviewed native dropdown choices](docs/automatic-ui-discovery.md)
 without a UI manifest, using bounded source option values and assumption-labelled
 selection/value checks. It excludes dynamic, ambiguous and unsupported controls.
+
+Isolated browser discovery also observes [rendered native dropdown choices](docs/live-browser-discovery.md),
+records a bounded option value without selecting it, and drafts reviewed
+Playwright selection/value checks. Old text-only reports remain supported.

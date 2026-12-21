@@ -21,10 +21,11 @@ def create_discovery(client):
     return "/api/v1/runs/" + str(plan.run_id), plan
 
 
-def save_browser_observation(client, plan):
+def save_browser_observation(client, plan, selecting=False):
     attempt_id = uuid4()
     case = plan.tests[0]
     report = DomPageReport(
+        profile="live-dom-control-v2" if selecting else "live-dom-input-v1",
         run_id=plan.run_id,
         attempt_id=attempt_id,
         commit_sha=plan.inventory.commit_sha,
@@ -35,7 +36,11 @@ def save_browser_observation(client, plan):
         excluded_controls=0,
         omitted_controls=0,
         controls=(
-            DomControl(input_type="text", locator=UiLocator(by="label", name="Browser-only field")),
+            DomControl(
+                input_type="select" if selecting else "text",
+                locator=UiLocator(by="label", name="Browser-only field"),
+                **({"option_value": "in"} if selecting else {}),
+            ),
         ),
     )
     body = report.model_dump_json().encode()
@@ -70,7 +75,8 @@ def save_browser_observation(client, plan):
     return attempt
 
 
-def test_inspection_creation_import_compilation_and_private_observations(tmp_path):
+@pytest.mark.parametrize("selecting", [False, True])
+def test_inspection_creation_import_compilation_and_private_observations(tmp_path, selecting):
     with TestClient(make_app(tmp_path)) as client:
         root, plan = create_discovery(client)
         assert plan.suite_kind == "discovery" and plan.discovery_origin is not None
@@ -82,7 +88,7 @@ def test_inspection_creation_import_compilation_and_private_observations(tmp_pat
         )
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert "Inspection pages are not functional tests" in page.text
-        attempt = save_browser_observation(client, plan)
+        attempt = save_browser_observation(client, plan, selecting)
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert (
             "Browser inspection: succeeded" in page.text
@@ -94,7 +100,9 @@ def test_inspection_creation_import_compilation_and_private_observations(tmp_pat
         )
         assert response.status_code == 201, response.text
         analysis = response.json()
-        assert analysis["facts"][0]["ui_flow"]["actions"][0]["value"] == "TestAtlas sample"
+        assert analysis["facts"][0]["ui_flow"]["actions"][0]["value"] == (
+            "in" if selecting else "TestAtlas sample"
+        )
         artifact = analysis["evidence"][0]["source_url"]
         assert client.get(artifact).status_code == 401
         assert client.get(artifact, auth=AUTH).status_code == 200

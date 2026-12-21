@@ -1,4 +1,4 @@
-# Isolated live browser input discovery
+# Isolated live browser control discovery
 
 TestAtlas can inspect JavaScript-rendered fields in a running supported application, save bounded
 browser evidence, and draft Playwright input tests from those observations. No manifest or AI key
@@ -16,7 +16,7 @@ never launches a browser or evaluates repository scripts.
    pages do **not** appear as functional test passes in module graphs. A successful inspection means
    the selected page was visited and a bounded snapshot was recorded; zero captured controls is valid.
 4. Select **Draft tests from browser evidence** after a successful, cleanup-confirmed execution.
-   Review the imported observations and generated fill/value flows. They remain **assumptions**.
+   Review the imported observations and generated fill/value or select/value flows. They remain **assumptions**.
 5. Select supported cases, confirm review and compile a new `interaction` run. Execute it using a
    fresh app/browser container or download the test bundle. Observation does not prove that a later
    fill will succeed, nor does a failed fill establish an application defect.
@@ -29,7 +29,7 @@ keys to application/test containers.
 ## Captured metadata
 
 The inspector waits for the initial page/body and a fixed 1.5-second snapshot window. It scans at
-most 100 main-page input/textarea controls, rejects pages above 500 controls, and records up to ten
+most 100 main-page input/textarea/select controls, rejects pages above 500 controls, and records up to ten
 eligible controls per page. Reports include requested path, exact run/attempt/commit/test identity,
 control type, unique label or test ID, and scanned/excluded/omitted counts. Redirected paths, query
 strings and fragments require separate path review and are rejected by this first profile.
@@ -37,9 +37,27 @@ strings and fragments require separate path review and are rejected by this firs
 Visible, enabled, editable, empty text/search/email/telephone/URL fields and textareas are eligible.
 Passwords, prefilled inputs, readonly/disabled/hidden/inert fields, known sensitive labels/IDs,
 ambiguous locators, unsupported constraints and inline handlers are excluded. A locator must select
-exactly the observed element at capture time. No values, page HTML, cookies or storage state are
-copied into `dom.json`. Values for generated tests are the same fixed public synthetic data as
-[static discovery](automatic-ui-discovery.md).
+exactly the observed element at capture time. Current field values, page HTML, cookies and storage state are not copied into
+`dom.json`. Text fields still use fixed public synthetic samples. The versioned
+`live-dom-control-v2` report can additionally capture one nonempty `option_value`
+for each eligible native single-select. This comes from the observed options, not
+from the current selected value or a model. It is shown for review and becomes a
+`select_option` action plus matching value assertion. Imported selection evidence
+uses `live-dom-select-v1` and remains bound to the private verified artifact.
+Older `live-dom-input-v1` reports remain readable and cannot contain select choices.
+
+A select must be visible/enabled, initially empty with its first option selected,
+and have two to twenty direct options with explicit unique values. Choice values
+are bounded to 200 characters; empty, control-character and known sensitive choices
+are excluded. Multiple/size/role overrides, optgroups, nested option elements,
+inline handlers, hidden options and ambiguous locators are excluded. Disabled
+choices are skipped. Wrapped select labels require an explicit `aria-label` or a
+unique test ID instead of inferring their option-dependent label text. Inputs and
+choices share the existing scan and ten-control limits. Inspection never calls
+`select_option`; only the subsequent reviewed test does.
+
+These are bounded [selection/value assumptions](ui-select-options.md), not claims
+that selection saves data or fulfils a business requirement.
 
 The snapshot is not a hydration-completion or coverage guarantee: delayed controls, moving DOM,
 iframes, closed shadow roots, hash/query routing, authenticated pages and business workflows may be
@@ -57,7 +75,7 @@ execution fails closed; no partial drafts are saved.
 
 Reports are limited to 64 KiB and use the existing private artifact store/download authorization.
 Screenshots and traces can include application content and prefilled values even though the report
-schema excludes values. Treat all artifacts as sensitive. Known-pattern filtering is not a complete
+schema excludes current field values. Treat all artifacts as sensitive. Known-pattern filtering is not a complete
 secret scanner. Existing single-owner authentication, production tenant/retention requirements and
 independent sandbox-review gates are unchanged.
 

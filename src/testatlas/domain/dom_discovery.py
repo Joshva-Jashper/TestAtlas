@@ -1,5 +1,6 @@
-"""Bounded untrusted browser observations; values and page HTML are never part of this schema."""
+"""Bounded observations; only v2 select choices may include a reviewed option value."""
 
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -23,19 +24,38 @@ class BrowserDiscoveryRequest(BaseModel):
 
 class DomControl(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    input_type: Literal["text", "search", "email", "tel", "url", "textarea"]
+    input_type: Literal["text", "search", "email", "tel", "url", "textarea", "select"]
     locator: UiLocator
+    option_value: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        strict=True,
+        exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="after")
     def supported_locator(self):
         if self.locator.by not in {"label", "test_id"}:
             raise ValueError("DOM input discovery requires a label or test ID.")
+        if (self.input_type == "select") != (self.option_value is not None):
+            raise ValueError("Only select observations require an option value.")
+        if self.option_value is not None and (
+            not self.option_value.strip()
+            or any(ord(c) < 32 or ord(c) == 127 for c in self.option_value)
+            or re.search(
+                r"password|passwd|secret|token|api.?key|credit|card.?number|otp|one.?time|verification.?code",
+                self.option_value,
+                re.I,
+            )
+        ):
+            raise ValueError("Choice value exceeds the public option profile.")
         return self
 
 
 class DomPageReport(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-    profile: Literal["live-dom-input-v1"] = "live-dom-input-v1"
+    profile: Literal["live-dom-input-v1", "live-dom-control-v2"] = "live-dom-input-v1"
     run_id: UUID
     attempt_id: UUID
     commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
@@ -50,6 +70,10 @@ class DomPageReport(BaseModel):
     @model_validator(mode="after")
     def consistent_counts(self):
         UiFlow.concrete_path(self.path)
+        if self.profile == "live-dom-input-v1" and any(
+            control.input_type == "select" for control in self.controls
+        ):
+            raise ValueError("Select observations require the v2 control profile.")
         if self.scanned_controls != min(
             self.total_controls, 100
         ) or self.total_controls != self.excluded_controls + self.omitted_controls + len(
