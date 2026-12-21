@@ -14,14 +14,24 @@ from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
 from testatlas.domain.execution import TestOutcome as Outcome
 
 
-@pytest.mark.parametrize("ordered", [False, True])
+@pytest.mark.parametrize("ordered,checked_state", [(False, False), (True, False), (False, True)])
 def test_ui_contract_intake_review_compile_export_and_observed_failure_dashboard(
-    tmp_path, monkeypatch, ordered
+    tmp_path, monkeypatch, ordered, checked_state
 ):
     import test_source_plans
 
     filename = "testatlas.journey.ui.json" if ordered else "testatlas.ui.json"
     contract = (Path(__file__).parents[2] / "examples" / filename).read_bytes()
+    if checked_state:
+        document = json.loads(contract)
+        document["flows"][0]["assertions"].append(
+            {
+                "assertion": "checked",
+                "checked": False,
+                "locator": {"by": "role", "role": "checkbox", "name": "Agree"},
+            }
+        )
+        contract = json.dumps(document).encode()
 
     def handler(request):
         if "/git/trees/" in request.url.path:
@@ -68,6 +78,8 @@ def test_ui_contract_intake_review_compile_export_and_observed_failure_dashboard
         ) as archive:
             flow = json.loads(archive.read("plan.json"))["tests"][0]["ui_flow"]
             assert (flow["steps"][1] if ordered else flow["actions"][0])["value"] == "Tester"
+            if checked_state:
+                assert flow["assertions"][-1]["checked"] is False
         failed_step = "step:5:text" if ordered else "assertion:2:text"
         outcome = Outcome(
             test_id=run["tests"][0]["test_id"],

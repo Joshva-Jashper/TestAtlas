@@ -249,9 +249,16 @@ async def test_real_reviewed_ui_interactions_and_exact_failure_steps(tmp_path):
     backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
     example = json.loads((Path(__file__).parents[2] / "examples/testatlas.ui.json").read_text())
     flows = []
-    for identifier in ("good", "wrong", "missing"):
+    for identifier in ("good", "wrong", "missing", "state"):
         flow = copy.deepcopy(example["flows"][0])
         flow.update(id=identifier, path="/" + identifier)
+        flow["assertions"].append(
+            {
+                "assertion": "checked",
+                "checked": identifier == "state",
+                "locator": {"by": "role", "role": "checkbox", "name": "Agree"},
+            }
+        )
         if identifier == "wrong":
             flow["assertions"][1]["value"] = "Wrong expected greeting"
         flows.append(flow)
@@ -285,12 +292,15 @@ async def test_real_reviewed_ui_interactions_and_exact_failure_steps(tmp_path):
         assert outcome.actual_http_status == 200
         assert outcome.status == ("passed" if test.path == "/good" else "failed")
         if test.path == "/good":
-            assert outcome.ui_actions_completed == 4 and outcome.ui_assertions_passed == 3
+            assert outcome.ui_actions_completed == 4 and outcome.ui_assertions_passed == 4
             assert outcome.ui_failed_step is None
         elif test.path == "/wrong":
             assert (
                 outcome.ui_actions_completed == 4 and outcome.ui_failed_step == "assertion:2:text"
             )
+        elif test.path == "/state":
+            assert outcome.ui_actions_completed == 4 and outcome.ui_assertions_passed == 3
+            assert outcome.ui_failed_step == "assertion:4:checked"
         else:
             assert outcome.ui_actions_completed == 3 and outcome.ui_failed_step == "action:4:click"
         assert f"{test.test_id}/page.png" in files

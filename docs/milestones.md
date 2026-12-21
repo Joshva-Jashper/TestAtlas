@@ -260,3 +260,11 @@ imports source-bound assumption drafts for reviewed selection/value tests. Legac
 text reports remain readable; v1 reports cannot carry choices. Public/private
 Docker fixtures and exported Chromium checks cover inspection through execution.
 See [live-browser-discovery.md](live-browser-discovery.md).
+
+## Reviewed checkbox state assertions
+
+UI contracts now pair existing check/uncheck actions with explicit strict boolean
+state expectations. Both legacy flows and ordered journeys preserve false values,
+source binding, completion counts and failed-step labels. API exports, Chromium
+state/mismatch fixtures and isolated Docker execution verify the shared runner.
+See [checked-state-assertions.md](checked-state-assertions.md).

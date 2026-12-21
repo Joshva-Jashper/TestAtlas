@@ -59,13 +59,19 @@ class UiAction(BaseModel):
 
 class UiAssertion(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    assertion: Literal["visible", "text", "value"]
+    assertion: Literal["visible", "text", "value", "checked"]
     locator: UiLocator
     value: str | None = Field(default=None, max_length=200)
+    checked: bool | None = Field(default=None, strict=True, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def expected_value(self):
-        if (self.assertion != "visible") != (self.value is not None):
+        if self.assertion == "checked":
+            if self.checked is None or self.value is not None:
+                raise ValueError(
+                    "Checked assertions require one boolean checked state and no value."
+                )
+        elif self.checked is not None or (self.assertion != "visible") != (self.value is not None):
             raise ValueError("Text/value assertions require a literal expected value.")
         return self
 

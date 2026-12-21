@@ -79,7 +79,8 @@ order; review/compilation, BYOK planning and exports use the same pinned flow da
   a synthetic string value. Fill accepts a value or named `secret_ref`, exclusively.
   Password fields require an execution-only named credential. Use synthetic public data for literals;
   remembered credentials and session imports are absent.
-- Assertions: visible, text and value. Text/value use Playwright string expectations, including its
+- Assertions: visible, text, value and [checked state](checked-state-assertions.md).
+  Checked assertions use a strict boolean `checked` field; text/value use a string `value`. Text/value use Playwright string expectations, including its
   standard text-whitespace normalization. Regexes, JavaScript, raw CSS/XPath and executable code are
   not accepted as locator/action programs. Literal strings remain data.
 - Limits: ten flows/document; ten actions and ten assertions/legacy flow; 3,500 bytes of normalized flow
