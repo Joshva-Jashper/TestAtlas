@@ -213,6 +213,11 @@ def run_ui_flow(page, flow, observed, secrets=None):
                     expect(locator).to_be_visible(timeout=5000)
                 elif operation == "text":
                     expect(locator).to_have_text(step["value"], timeout=5000)
+                elif operation == "checked":
+                    if step["checked"]:
+                        expect(locator).to_be_checked(timeout=5000)
+                    else:
+                        expect(locator).not_to_be_checked(timeout=5000)
                 else:
                     expect(locator).to_have_value(step["value"], timeout=5000)
                 observed["ui_assertions_passed"] += 1

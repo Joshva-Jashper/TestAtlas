@@ -168,3 +168,6 @@ selection/value checks. It excludes dynamic, ambiguous and unsupported controls.
 Isolated browser discovery also observes [rendered native dropdown choices](docs/live-browser-discovery.md),
 records a bounded option value without selecting it, and drafts reviewed
 Playwright selection/value checks. Old text-only reports remain supported.
+
+Reviewed UI tests also support [checked/unchecked state assertions](docs/checked-state-assertions.md),
+including intermediate checks in ordered journeys and exact failed-step evidence.
