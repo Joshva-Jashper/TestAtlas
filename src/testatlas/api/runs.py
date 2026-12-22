@@ -45,6 +45,7 @@ from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 from testatlas.services.worker_tasks import durable_write
 from testatlas.web.dashboard import render_dashboard
+from testatlas.web.evidence_links import evidence_link_controls
 from testatlas.web.execution_comparisons import history_html
 from testatlas.web.failure_explanations import render_failure_explanation
 from testatlas.web.private_access import private_run_access
@@ -281,13 +282,24 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             execution_html += outcome_card(test, outcome, display_execution, run_id)
         execution_html += "<ul>"
         for artifact in execution.artifacts:
+            root = (
+                f"/api/v1/runs/{run_id}/executions/{execution.attempt_id}/artifacts/"
+                f"{artifact.artifact_id}"
+            )
             if purge:
-                execution_html += f"<li>{escape(artifact.relative_path)} — expired</li>"
-                continue
+                execution_html += f"<li>{escape(artifact.relative_path)} — expired"
+            else:
+                execution_html += (
+                    f'<li><a href="{root}">{escape(artifact.relative_path)}</a> '
+                    f"({artifact.size_bytes} bytes)"
+                )
             execution_html += (
-                f'<li><a href="/api/v1/runs/{run_id}/executions/{execution.attempt_id}/artifacts/'
-                f'{artifact.artifact_id}">{escape(artifact.relative_path)}</a> '
-                f"({artifact.size_bytes} bytes)</li>"
+                evidence_link_controls(
+                    root,
+                    configured=request.app.state.artifact_grants is not None,
+                    purged=bool(purge),
+                )
+                + "</li>"
             )
         execution_html += "</ul><p>Artifacts can contain sensitive application data.</p>"
     if execution is not None:

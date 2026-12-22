@@ -39,6 +39,15 @@ records a blocker. Queuing saves work for a separately running dedicated worker.
 profile is not runtime success. See [execution workers](execution-worker.md) and
 [durable queue setup](execution-queue.md) before enabling execution.
 
+## Evidence sharing
+
+Each evidence file in the run results offers **Manage short-lived evidence links**.
+Create a short-lived link only after explicit sharing consent; copy it with a separate
+button. The displayed capability clears when hidden, closed, expired or navigating away.
+Link history contains metadata only, with pagination and individual revocation. It remains
+available after retention and when signing is disabled. Ordinary owner downloads still
+use the authenticated artifact endpoint. See [evidence links](evidence-links.md).
+
 ## Interaction and data rules
 
 - Summary counts use saved plans and latest actual outcomes, with their scope stated. They never

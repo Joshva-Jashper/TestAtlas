@@ -65,4 +65,4 @@ jobs:
       - name: Verify source review and BYOK dashboard
         env:
           TESTATLAS_DASHBOARD_BROWSER: "1"
-        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py -q
+        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_evidence_dashboard_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py -q

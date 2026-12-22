@@ -6,6 +6,27 @@ the link grants no access to plans, other artifacts or the private dashboard.
 Link issuance is an explicit owner action. Normal authenticated downloads remain
 available independently of this feature.
 
+## Owner dashboard
+
+Open a saved run and expand **Manage short-lived evidence links** beside a file in
+**Results & evidence**. Opening controls loads only link metadata; it does not create
+a download capability. Choose 30 seconds to five minutes, authorize sharing this file,
+and select **Create temporary download link**. Use **Copy link** to copy it explicitly.
+The full URL is displayed only for this response; history cannot recover it.
+
+Hide the link or close its controls to remove it from the page without revoking it.
+Page transitions clear it too, and its expiry timer removes the displayed URL. Active
+run polling pauses while a generated URL is shown. No capability is written to browser
+storage, owner-page URLs, or history metadata. Hiding does not erase a previously
+copied clipboard value or revoke the link. Use **Revoke link** in history to prevent
+new redemptions, and refresh history to confirm status after uncertain requests.
+
+History shows active/expired/revoked metadata with bounded pagination. History and
+revocation remain usable after evidence retention or with link signing disabled;
+new issuance is unavailable in those states. A metadata status alone cannot prove
+that retained bytes or a signing key are still available. Signed capabilities and
+the existing verification/registration protocol are unchanged.
+
 ## Configuration and API
 
 Set `TESTATLAS_ARTIFACT_LINK_SECRET` to a private random secret of 32..256 characters,
@@ -72,9 +93,8 @@ Rotating only the run-access password does not revoke existing grants. Restartin
 with the same signing key preserves valid grants until their original expiry.
 Purging evidence invalidates new reads, but cannot retract bytes already read or
 downloaded. Owner-scoped link history and individual revocation are available through
-the API below. Tenant-specific permissions and a dashboard link-creation/revocation
-control remain future work. The existing dashboard
-continues using authenticated artifact downloads.
+the API below and the owner dashboard controls. Tenant-specific permissions remain
+future work. Ordinary authenticated artifact downloads remain available independently.
 
 
 ## List and revoke individual links
