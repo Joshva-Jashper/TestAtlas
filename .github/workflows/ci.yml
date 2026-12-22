@@ -66,3 +66,52 @@ jobs:
         env:
           TESTATLAS_DASHBOARD_BROWSER: "1"
         run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_evidence_dashboard_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py -q
+
+  installed-wheel:
+    name: Installed wheel (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Build wheel and export locked runtime dependencies
+        run: |
+          uv build --python "${{ matrix.python }}" --wheel --out-dir dist
+          uv export --locked --no-dev --no-emit-project --format requirements.txt > "$RUNNER_TEMP/runtime-requirements.txt"
+      - name: Install runtime-only wheel environment
+        run: |
+          uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/installed-runtime"
+          uv pip install --python "$RUNNER_TEMP/installed-runtime/bin/python" --require-hashes -r "$RUNNER_TEMP/runtime-requirements.txt"
+          uv pip install --python "$RUNNER_TEMP/installed-runtime/bin/python" --no-deps dist/*.whl
+          uv pip check --python "$RUNNER_TEMP/installed-runtime/bin/python"
+      - name: Verify packaged API, controlled workflow and recovery
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/installed-runtime/bin/python" -I "$GITHUB_WORKSPACE/tests/acceptance/installed_wheel.py" \
+            --wheel "$GITHUB_WORKSPACE"/dist/*.whl \
+            --source-commit "$GITHUB_SHA" \
+            --output "$RUNNER_TEMP/installed-wheel-report.json"
+      - name: Archive wheel and acceptance provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installed-wheel-python-${{ matrix.python }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            dist/*.whl
+            ${{ runner.temp }}/runtime-requirements.txt
+            ${{ runner.temp }}/installed-wheel-report.json

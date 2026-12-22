@@ -37,6 +37,15 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Installed-package acceptance
+
+[Installed-wheel acceptance](installed-wheel-acceptance.md) checks Python 3.12/3.13
+runtime-only installs, the real API entry point/assets, controlled source planning
+and compilation, unconfigured-worker results and installed backup/recovery. Reports
+and wheel provenance are archived by CI. Application-container execution remains
+in the separate Docker fixtures; clean-host worker/security-profile acceptance and
+independent known-defect validation above remain open.
+
 ## Implemented recovery tooling
 
 Private SQLite create/verify/restore tooling is documented in
