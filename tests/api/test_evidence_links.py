@@ -356,3 +356,32 @@ def test_failed_issuance_does_not_return_an_untracked_capability(tmp_path, monke
         with pytest.raises(RuntimeError, match="audit storage unavailable"):
             client.post(path + "/link", json={}, auth=AUTH)
         assert client.get(path + "/links", auth=AUTH).json()["links"] == []
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("purged", [True, False])
+def test_dashboard_link_controls_respect_signing_and_retention_without_issuing_links(
+    tmp_path, enabled, purged
+):
+    app = configured(tmp_path, enabled=enabled)
+    with TestClient(app) as client:
+        store, attempt, artifact, _, root = saved(client, app)
+        if purged:
+            retention = EvidenceRetention(store)
+            retention.apply(
+                attempt.attempt_id, retention.preview(attempt.attempt_id)["proof_digest"]
+            )
+        page = client.get(f"/dashboard/runs/{attempt.run_id}", auth=AUTH)
+        assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+        assert f'data-artifact-root="{root}"' in page.text
+        assert "Manage short-lived evidence links" in page.text
+        assert ("data-evidence-issue" in page.text) is (enabled and not purged)
+        assert "Anyone holding a link" in page.text and "data-link-history" in page.text
+        assert "#grant=" not in page.text
+        assert client.get(root + "/links", auth=AUTH).json() == {"links": [], "next_before": None}
+        with store._connect() as db:
+            assert db.execute("SELECT count(*) FROM artifact_links").fetchone()[0] == 0
+        if purged:
+            assert "New links unavailable: evidence expired" in page.text
+        elif not enabled:
+            assert "evidence link signing is not configured" in page.text

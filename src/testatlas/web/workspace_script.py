@@ -1,9 +1,11 @@
 """Same-origin dashboard interactions, with no browser credential persistence."""
 
+from testatlas.web.evidence_links import SCRIPT as EVIDENCE_SCRIPT
 from testatlas.web.private_access import SCRIPT as PRIVATE_ACCESS_SCRIPT
 
 SCRIPT = (
     PRIVATE_ACCESS_SCRIPT
+    + EVIDENCE_SCRIPT
     + r"""document.addEventListener("DOMContentLoaded", () => {
   const intake = document.querySelector("[data-repository-intake]");
   if (intake) {
@@ -102,7 +104,8 @@ SCRIPT = (
     });
   });
   const refresh = () => {
-    const editing = document.querySelector("button:disabled,[aria-busy=true]") ||
+    const editing = document.querySelector(
+      "button:disabled,[aria-busy=true],[data-issued-link]:not([hidden])") ||
       document.activeElement?.matches("input,select,textarea") ||
       [...document.querySelectorAll("input[type=password]")].some(input => input.value);
     if (editing) { setTimeout(refresh, 3000); return; }
