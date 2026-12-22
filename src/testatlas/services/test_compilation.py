@@ -352,6 +352,7 @@ def compile_ui_case(analysis, proposal, fact, evidence):
             if fragment.get("profile") not in {
                 "static-html-input-v1",
                 "static-html-form-v1",
+                "live-dom-form-v1",
                 "static-html-select-v1",
                 "live-dom-input-v1",
                 "live-dom-select-v1",
@@ -367,11 +368,19 @@ def compile_ui_case(analysis, proposal, fact, evidence):
                 or fragment["path"] != html_route(evidence.source_path)
             ):
                 raise ValueError("Form observation metadata does not match its source location")
+            if fragment["profile"] == "live-dom-form-v1" and (
+                set(fragment) != {"profile", "form_index", "id", "title", "path", "controls"}
+                or type(fragment["form_index"]) is not int
+                or not 0 <= fragment["form_index"] < 5
+                or evidence.locator != f"form:{fragment['form_index']}"
+                or evidence.source_path != "browser:" + fragment["path"]
+            ):
+                raise ValueError("Live form observation does not match its artifact location")
             flow = (
                 form_journey(
                     fragment["id"], fragment["title"], fragment["path"], fragment["controls"]
                 )
-                if fragment["profile"] == "static-html-form-v1"
+                if fragment["profile"] in {"static-html-form-v1", "live-dom-form-v1"}
                 else UiFlow.model_validate(fragment["flow"])
             )
             if fragment["profile"] in {"static-html-checkbox-v1", "live-dom-checkbox-v1"}:
@@ -395,6 +404,7 @@ def compile_ui_case(analysis, proposal, fact, evidence):
                 "live-dom-input-v1",
                 "live-dom-select-v1",
                 "live-dom-checkbox-v1",
+                "live-dom-form-v1",
             } and not re.fullmatch(
                 rf"/api/v1/runs/{analysis.run_id}/executions/[0-9a-f-]{{36}}/artifacts/[0-9a-f]{{32}}",
                 evidence.source_url,

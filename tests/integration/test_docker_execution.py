@@ -823,7 +823,7 @@ async def test_real_live_javascript_dom_discovery_then_execute_imported_drafts(t
         "Country",
         "Updates",
     }
-    assert report["profile"] == "live-dom-control-v3"
+    assert report["profile"] == "live-dom-control-v4"
     assert (
         next(c for c in report["controls"] if c["input_type"] == "select")["option_value"] == "in"
     )
@@ -953,3 +953,115 @@ async def test_real_grouped_form_journeys_detect_cross_field_reset_without_submi
         "{{.Names}}",
     )
     assert remaining.code == 0 and not remaining.stdout.strip()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("private", [False, True])
+async def test_real_rendered_form_discovery_then_reviewed_retention_execution(tmp_path, private):
+    import json
+
+    from form_fixture import rendered_form_html
+
+    from testatlas.domain.dom_discovery import BrowserDiscoveryRequest
+    from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
+    from testatlas.services.browser_discovery import discovery_plan, import_browser_evidence
+    from testatlas.services.html_discovery import discover_html_inputs
+    from testatlas.services.test_compilation import (
+        CompilationRequest,
+        compile_plan,
+        proposal_digest,
+    )
+
+    html = rendered_form_html()
+    assert not discover_html_inputs("index.html", html)[0]
+    server = (
+        "require('node:http').createServer((q,r)=>{r.writeHead(200,"
+        "{'Content-Type':'text/html'});r.end(" + json.dumps(html) + ");}).listen(3000,'127.0.0.1')"
+    )
+    backend, request, source, original = await execution_fixture(tmp_path, server_source=server)
+    if private:
+        original = original.model_copy(update={"repository_access": "private"})
+    plan = discovery_plan(original, BrowserDiscoveryRequest(paths=("/good.html", "/reset.html")))
+    if private:
+        from test_express_execution import PRIVATE_TOKEN, credentialed_fixture
+
+        checkout = credentialed_fixture(plan, source)
+        source = await checkout.fetch(request)
+        assert checkout._access is None and PRIVATE_TOKEN.encode() not in source.tar_bytes
+
+    async def phase(name):
+        pass
+
+    bundle = await backend.execute(request, source, plan, phase)
+    assert (
+        revalidate_bundle(bundle, plan, request.limits.total_artifact_bytes, request.run_id)
+        == bundle
+    )
+    assert all(
+        outcome.status == "passed" and outcome.dom_controls_found == 4
+        for outcome in bundle.outcomes
+    )
+    for metadata, raw in bundle.artifacts:
+        if metadata.relative_path.endswith("dom.json"):
+            report = json.loads(raw)
+            assert report["profile"] == "live-dom-control-v4"
+            assert report["forms"] == [{"control_indices": [0, 1, 2]}]
+            assert b"private-form-value" not in raw and b"not-copied" not in raw
+    attempt = ExecutionAttempt(
+        attempt_id=request.run_id,
+        run_id=plan.run_id,
+        commit_sha=request.commit_sha,
+        status="succeeded",
+        cleanup_confirmed=True,
+        events=(ExecutionEvent(phase="collecting"),),
+        outcomes=bundle.outcomes,
+        artifacts=tuple(m for m, _ in bundle.artifacts),
+    )
+    data = {m.artifact_id: raw for m, raw in bundle.artifacts}
+    analysis, batch = import_browser_evidence(plan, attempt, lambda aid, key: data[key])
+    modules = {
+        fact.module_id for fact in analysis.facts if fact.ui_flow.id.startswith("live-form-")
+    }
+    selected = tuple(p.case_id for p in batch.proposals if p.module_id in modules)
+    assert len(selected) == 2
+    compiled = compile_plan(
+        plan,
+        analysis,
+        batch,
+        CompilationRequest(
+            analysis_id=analysis.analysis_id,
+            proposal_digest=proposal_digest(batch),
+            case_ids=selected,
+            reviewed=True,
+        ),
+    )
+    followup = request.model_copy(update={"run_id": uuid4()})
+    if private:
+        assert compiled.repository_access == "private"
+        checkout = credentialed_fixture(compiled, source)
+        source = await checkout.fetch(followup)
+        assert checkout._access is None and PRIVATE_TOKEN.encode() not in source.tar_bytes
+    tested = await backend.execute(followup, source, compiled, phase)
+    assert (
+        revalidate_bundle(tested, compiled, request.limits.total_artifact_bytes, followup.run_id)
+        == tested
+    )
+    cases = {case.test_id: case for case in compiled.tests}
+    for outcome in tested.outcomes:
+        path = cases[outcome.test_id].path
+        assert outcome.ui_actions_completed == 4
+        assert outcome.status == ("passed" if path == "/good.html" else "failed")
+        assert outcome.ui_assertions_passed == (8 if path == "/good.html" else 5)
+        assert outcome.ui_steps_completed == (12 if path == "/good.html" else 9)
+        assert outcome.ui_failed_step == (None if path == "/good.html" else "step:10:value")
+    for active in (request, followup):
+        await assert_removed(backend.setup, active)
+        remaining = await backend.setup.cli.call(
+            "ps",
+            "--all",
+            "--filter",
+            f"name=^/testatlas-tests-{active.run_id.hex}$",
+            "--format",
+            "{{.Names}}",
+        )
+        assert remaining.code == 0 and not remaining.stdout.strip()

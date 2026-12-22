@@ -130,7 +130,7 @@ def test_rendered_dropdown_inspection_is_read_only_then_reviewed_tests_select(tm
         case = plan.tests[0]
         raw = (evidence / case.test_id / "dom.json").read_bytes()
         report = validate_dom_report(raw, plan, case, plan.run_id)
-        assert report.profile == "live-dom-control-v3"
+        assert report.profile == "live-dom-control-v4"
         assert {c.locator.name for c in report.controls} == {"Country", "region", "Name", "Updates"}
         assert len(report.controls) == 4 and report.total_controls == 30
         assert report.excluded_controls == 26

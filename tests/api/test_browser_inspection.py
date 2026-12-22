@@ -21,7 +21,7 @@ def create_discovery(client):
     return "/api/v1/runs/" + str(plan.run_id), plan
 
 
-def save_browser_observation(client, plan, selecting=False, checking=False):
+def save_browser_observation(client, plan, selecting=False, checking=False, grouped=False):
     attempt_id = uuid4()
     case = plan.tests[0]
     report = DomPageReport(
@@ -53,6 +53,21 @@ def save_browser_observation(client, plan, selecting=False, checking=False):
             ),
         ),
     )
+    if grouped:
+        from testatlas.domain.dom_discovery import DomForm
+
+        report = report.model_copy(
+            update={
+                "profile": "live-dom-control-v4",
+                "total_controls": 2,
+                "scanned_controls": 2,
+                "controls": (
+                    DomControl(input_type="text", locator=UiLocator(by="label", name="Name")),
+                    DomControl(input_type="email", locator=UiLocator(by="label", name="Email")),
+                ),
+                "forms": (DomForm(control_indices=(0, 1)),),
+            }
+        )
     body = report.model_dump_json().encode()
     path = f"{case.test_id}/dom.json"
     metadata = StoredArtifact(
@@ -75,7 +90,7 @@ def save_browser_observation(client, plan, selecting=False, checking=False):
                 status="passed",
                 actual_http_status=200,
                 body_visible=True,
-                dom_controls_found=1,
+                dom_controls_found=len(report.controls),
                 duration_ms=100,
             ),
         ),
@@ -85,9 +100,12 @@ def save_browser_observation(client, plan, selecting=False, checking=False):
     return attempt
 
 
-@pytest.mark.parametrize("selecting,checking", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize(
+    "selecting,checking,grouped",
+    [(False, False, False), (True, False, False), (False, True, False), (False, False, True)],
+)
 def test_inspection_creation_import_compilation_and_private_observations(
-    tmp_path, selecting, checking
+    tmp_path, selecting, checking, grouped
 ):
     with TestClient(make_app(tmp_path)) as client:
         root, plan = create_discovery(client)
@@ -100,7 +118,7 @@ def test_inspection_creation_import_compilation_and_private_observations(
         )
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert "Inspection pages are not functional tests" in page.text
-        attempt = save_browser_observation(client, plan, selecting, checking)
+        attempt = save_browser_observation(client, plan, selecting, checking, grouped)
         page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
         assert (
             "Browser inspection: succeeded" in page.text
@@ -113,7 +131,9 @@ def test_inspection_creation_import_compilation_and_private_observations(
         assert response.status_code == 201, response.text
         analysis = response.json()
         flow = analysis["facts"][0]["ui_flow"]
-        if checking:
+        if grouped:
+            assert len(flow["steps"]) == 6 and flow["steps"][-1]["assertion"] == "value"
+        elif checking:
             assert len(flow["steps"]) == 5 and flow["steps"][0]["checked"] is False
         else:
             assert flow["actions"][0]["value"] == ("in" if selecting else "TestAtlas sample")

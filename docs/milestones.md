@@ -287,3 +287,12 @@ bounded non-submitting journey at compilation. Same-line form/control references
 are unique, including minified HTML. API, exported Chromium and isolated Docker
 fixtures cover successful retention and a cross-field reset failure. See
 [static-form-journeys.md](static-form-journeys.md).
+
+## Rendered form journeys
+
+Browser report v4 adds bounded, disjoint native form membership over captured
+controls. Complete groups rebuild the same reviewed edit-and-retention program
+as static forms, with private artifact provenance and shared draft budgets.
+Inspection remains read-only; old reports remain readable. API, real Chromium
+and public/private Docker fixtures cover the complete pipeline and cleanup. See
+[rendered-form-journeys.md](rendered-form-journeys.md).

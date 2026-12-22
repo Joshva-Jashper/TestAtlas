@@ -5,6 +5,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 from testatlas.domain.dom_discovery import BrowserDiscoveryRequest, validate_dom_report
+from testatlas.domain.form_discovery import FormControl
 from testatlas.domain.modules import DiscoveredModule
 from testatlas.domain.run_plan import SavedRunPlan, SmokeTest
 from testatlas.domain.source_analysis import (
@@ -14,7 +15,12 @@ from testatlas.domain.source_analysis import (
     SourceFact,
 )
 from testatlas.domain.ui_flow import UiFlow
-from testatlas.services.html_discovery import _VALUES, checkbox_flow, observed_expectation
+from testatlas.services.html_discovery import (
+    _VALUES,
+    checkbox_flow,
+    form_journey,
+    observed_expectation,
+)
 from testatlas.services.source_analysis import contract_proposals
 
 
@@ -107,6 +113,51 @@ def import_browser_evidence(plan, attempt, read_artifact):
             f"{case.path}: {len(report.controls)} controls captured; "
             f"{report.excluded_controls} excluded; {report.omitted_controls} omitted."
         )
+        drafts = []
+        for index, form in enumerate(report.forms):
+            members = []
+            for control_index in form.control_indices:
+                control = report.controls[control_index]
+                kind = (
+                    "checkbox"
+                    if control.input_type == "checkbox"
+                    else "select_option"
+                    if control.input_type == "select"
+                    else "fill"
+                )
+                value = (
+                    None
+                    if kind == "checkbox"
+                    else control.option_value
+                    if kind == "select_option"
+                    else _VALUES["text" if control.input_type == "textarea" else control.input_type]
+                )
+                members.append(FormControl(kind=kind, locator=control.locator, value=value))
+            key = sha256((metadata.sha256 + "form:" + str(index)).encode()).hexdigest()[:24]
+            try:
+                flow = form_journey(
+                    "live-form-" + key, f"Edit observed form {index + 1}", report.path, members
+                )
+            except ValueError:
+                notes.append(
+                    f"{case.path}: form {index + 1} exceeded the reviewed flow profile/budget."
+                )
+                continue
+            profile = "live-dom-form-v1"
+            fragment = json.dumps(
+                {
+                    "profile": profile,
+                    "form_index": index,
+                    "id": flow.id,
+                    "title": flow.title,
+                    "path": flow.path,
+                    "controls": [member.model_dump(mode="json") for member in members],
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            drafts.append((key, flow, fragment, f"form:{index}", profile))
+        grouped_count = len(drafts)
         for index, control in enumerate(report.controls):
             key = sha256((metadata.sha256 + str(index)).encode()).hexdigest()[:24]
             checking = control.input_type == "checkbox"
@@ -149,8 +200,6 @@ def import_browser_evidence(plan, attempt, read_artifact):
                     }
                 )
             )
-            module_id = "live-dom:" + key
-            source_path = "browser:" + case.path
             fragment = json.dumps(
                 {
                     "profile": "live-dom-checkbox-v1"
@@ -161,6 +210,22 @@ def import_browser_evidence(plan, attempt, read_artifact):
                     "flow": flow.model_dump(mode="json"),
                 }
             )
+            profile = (
+                "live-dom-checkbox-v1"
+                if checking
+                else "live-dom-select-v1"
+                if selecting
+                else "live-dom-input-v1"
+            )
+            drafts.append((key, flow, fragment, f"control:{index}", profile))
+        if report.forms:
+            notes.append(
+                f"{case.path}: {grouped_count} form journeys drafted; "
+                f"{max(0, len(drafts) - 10)} drafts omitted by the shared ten-draft budget."
+            )
+        for key, flow, fragment, locator, profile in drafts[:10]:
+            module_id = "live-dom:" + key
+            source_path = "browser:" + case.path
             modules.append(
                 AnalysisModule(module_id=module_id, source_path=source_path, kind="ui_observation")
             )
@@ -171,7 +236,7 @@ def import_browser_evidence(plan, attempt, read_artifact):
                     source_url=source_url,
                     content_sha256=metadata.sha256,
                     kind="implementation",
-                    locator=f"control:{index}",
+                    locator=locator,
                     excerpt=fragment,
                 )
             )
@@ -183,7 +248,7 @@ def import_browser_evidence(plan, attempt, read_artifact):
                     method="GET",
                     route=case.path,
                     evidence_id=key,
-                    expected_behavior=observed_expectation(flow),
+                    expected_behavior=observed_expectation(flow, profile),
                     automatic_proposal=True,
                     ui_flow=flow,
                 )
