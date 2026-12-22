@@ -184,3 +184,5 @@ resets while keeping form submission outside the generated program.
 [Rendered form journeys](docs/rendered-form-journeys.md) now use verified native
 form membership from isolated browser inspection. Complete groups compile into
 reviewed retention tests; incomplete forms keep individual field drafts.
+
+Operator recovery now includes [private database snapshots and restore-to-new-path commands](docs/database-backup.md), preserving evidence, queue reservations and audit records. Restore remains offline and requires review before activating the recovered deployment.
