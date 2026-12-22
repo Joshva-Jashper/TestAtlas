@@ -18,7 +18,7 @@ import uvicorn
 
 from testatlas.config import Settings
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
-from testatlas.domain.preflight import PreflightAttempt
+from testatlas.domain.preflight import PreflightAttempt, PreflightEvent
 from testatlas.main import create_app
 
 pytestmark = pytest.mark.skipif(
@@ -278,7 +278,14 @@ def test_private_browser_discovery_redirect_busy_recovery_and_credential_free_ca
         page.locator("[data-browser-plan] button").click()
     assert received == [{**ACCESS, "selection": {"paths": ["/"]}}] * 2
     expect(page).to_have_url(base + "/dashboard/runs/" + str(draft.run_id))
-    store.save_preflight(PreflightAttempt(attempt_id=uuid4(), run_id=draft.run_id, commit_sha=SHA))
+    store.save_preflight(
+        PreflightAttempt(
+            attempt_id=uuid4(),
+            run_id=draft.run_id,
+            commit_sha=SHA,
+            events=(PreflightEvent(phase="queued"),),
+        )
+    )
     store.save_execution(
         ExecutionAttempt(
             attempt_id=uuid4(),
