@@ -37,6 +37,15 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Implemented recovery tooling
+
+Private SQLite create/verify/restore tooling is documented in
+[database backup and recovery](database-backup.md). It preserves worker holds and audits,
+requires stopped-worker assertions and restores only into a new file. Its tests cover
+actual owner downloads after recovery, committed WAL contents, checksum/permission
+failures and interrupted publication. This does not close the clean-host deployment,
+external-resource reconciliation or operator recovery-acceptance gates above.
+
 ## Work order
 
 | Dates | Acceptance focus |
