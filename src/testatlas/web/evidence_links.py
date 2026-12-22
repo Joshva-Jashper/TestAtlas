@@ -30,7 +30,8 @@ def evidence_link_controls(root, *, configured, purged):
     return html + (
         "<div data-issued-link hidden><label>Temporary download link"
         '<input data-link-value type="text" readonly autocomplete="off" spellcheck="false">'
-        '</label><p data-link-expiry></p><button type="button" data-link-copy>Copy link</button> '
+        "</label><p data-issued-link-id></p><p data-link-expiry></p>"
+        '<button type="button" data-link-copy>Copy link</button> '
         '<button type="button" data-link-clear>Hide link</button></div>'
         '<p role="status" aria-live="polite"></p><h4>Link history</h4>'
         "<p>Metadata only; old download URLs cannot be recovered here. Status does not guarantee "
@@ -171,6 +172,7 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
             !Number.isFinite(expires)) throw new Error("issue");
         if (current === generation && panel.open) {
           issuedId = data.link_id;
+          panel.querySelector("[data-issued-link-id]").textContent = "Link ID: " + issuedId;
           link.value = location.origin + data.download_url;
           panel.querySelector("[data-link-expiry]").textContent =
             "Expires " + new Date(expires).toLocaleString();

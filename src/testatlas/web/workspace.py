@@ -5,6 +5,7 @@ from html import escape
 from testatlas.web.private_access import access_fields
 
 CSS = r"""
+.artifact-list{padding-left:1.25rem;overflow-wrap:anywhere}
 [data-link-history]{overflow-wrap:anywhere}
 .evidence-image{max-width:100%;max-height:520px;object-fit:contain;border:1px solid #e3e7ef;
 border-radius:8px}figure{margin:16px 0}figcaption{font-size:.875rem;margin-top:8px}

@@ -161,6 +161,7 @@ def test_owner_consent_creation_independent_revocation_and_ephemeral_links(evide
     assert first != second
     history = page.request.get(base + root + "/links").json()["links"]
     second_id = next(item["link_id"] for item in history if item["link_id"] != first_id)
+    expect(panel.locator("[data-issued-link-id]")).to_have_text("Link ID: " + second_id)
     panel.locator(f'[data-link-id="{first_id}"] button').click()
     expect(panel.locator(f'[data-link-id="{first_id}"]')).to_contain_text("revoked")
     assert redeem(guest, first).status == 401 and redeem(guest, second).status == 200
@@ -218,7 +219,12 @@ def test_history_pagination_scope_retention_and_disabled_signing(evidence_worksp
     assert page.request.get(base + root).status == 410
     assert guest.get(base + root + "/links").status == 401
     page.set_viewport_size({"width": 390, "height": 844})
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), page.evaluate(
+        """[...document.querySelectorAll('body *')].filter(element =>
+        element.getBoundingClientRect().right > innerWidth + 1).slice(0, 15).map(element =>
+        ({tag:element.tagName, className:element.className,
+          width:element.getBoundingClientRect().width}))"""
+    )
 
 
 def test_issue_errors_do_not_render_response_secrets_or_external_urls(evidence_workspace):

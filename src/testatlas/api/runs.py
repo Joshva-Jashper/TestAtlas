@@ -280,7 +280,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         for outcome in execution.outcomes:
             test = definitions[outcome.test_id]
             execution_html += outcome_card(test, outcome, display_execution, run_id)
-        execution_html += "<ul>"
+        execution_html += '<ul class="artifact-list">'
         for artifact in execution.artifacts:
             root = (
                 f"/api/v1/runs/{run_id}/executions/{execution.attempt_id}/artifacts/"
