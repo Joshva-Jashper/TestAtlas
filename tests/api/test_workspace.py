@@ -13,7 +13,7 @@ def test_home_has_intake_and_truthful_empty_state_and_opens_saved_run(tmp_path):
         page = client.get("/dashboard/runs", auth=AUTH)
         assert page.status_code == 200 and "Your first run starts here" in page.text
         assert "Analyze repository" in page.text and "data-repository-intake" in page.text
-        assert "Private repository connections" in page.text
+        assert "Repository visibility" in page.text and "data-private-access" in page.text
         plan = client.post("/api/v1/runs", json=BODY, auth=AUTH).json()
         page = client.get("/dashboard/runs", auth=AUTH)
         assert f"/dashboard/runs/{plan['run_id']}" in page.text

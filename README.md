@@ -8,7 +8,7 @@ broader behavioral test generation and production tenant controls remain outstan
 
 ## Open the workspace
 
-The [frontend workspace](docs/frontend-workspace.md) is served by the existing FastAPI app. Set your private `TESTATLAS_RUN_ACCESS_TOKEN`, start `uv run uvicorn testatlas.main:app --host 127.0.0.1 --port 8000`, and open **http://127.0.0.1:8000/**. Sign in as `testatlas` with that token, paste a public GitHub URL and choose **Analyze repository**. The interface includes run/module review, BYOK planning, execution and queue controls, evidence, comparisons, worker diagnostics and a getting-started guide. A dedicated worker is still required to execute tests.
+The [frontend workspace](docs/frontend-workspace.md) is served by the existing FastAPI app. Set your private `TESTATLAS_RUN_ACCESS_TOKEN`, start `uv run uvicorn testatlas.main:app --host 127.0.0.1 --port 8000`, and open **http://127.0.0.1:8000/**. Sign in as `testatlas` with that token, paste a GitHub URL, select public or private access and choose **Analyze repository**. The interface includes run/module review, BYOK planning, execution and queue controls, evidence, comparisons, worker diagnostics and a getting-started guide. A dedicated worker is still required to execute tests.
 
 ## Implementation progress
 
@@ -46,7 +46,7 @@ uv sync --extra dev
 uv run uvicorn testatlas.main:app --reload
 ```
 
-The legacy path-only planner is unconfigured unless all three server-side values are set: `TESTATLAS_AI_PROVIDER=openai`, `TESTATLAS_AI_MODEL`, and `TESTATLAS_OPENAI_API_KEY`. Supply the key via a private `.env` file for local development or a secret manager in deployment; `.env.example` contains only commented placeholders. This legacy configuration is shared by the server. The authenticated saved-run source planner separately accepts request-only BYOK credentials and model selection; see the [source-planning guide](docs/source-planning.md). Never include keys in repository intake requests.
+The legacy path-only planner is unconfigured unless all three server-side values are set: `TESTATLAS_AI_PROVIDER=openai`, `TESTATLAS_AI_MODEL`, and `TESTATLAS_OPENAI_API_KEY`. Supply the key via a private `.env` file for local development or a secret manager in deployment; `.env.example` contains only commented placeholders. This legacy configuration is shared by the server. The authenticated saved-run source planner separately accepts request-only BYOK credentials and model selection; see the [source-planning guide](docs/source-planning.md). Keep model keys separate from repository intake. Private intake uses only its explicit request-only GitHub token.
 
 The repository endpoints accept a repository URL. `POST /api/v1/repositories/inspect` returns setup evidence; `POST /api/v1/repositories/discover` returns the bounded path-only module inventory; and `POST /api/v1/repositories/plan` returns commit-pinned natural-language candidate tests when a PydanticAI agent is configured through the server environment or app injection. Example body:
 

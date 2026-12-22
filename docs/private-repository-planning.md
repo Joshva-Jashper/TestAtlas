@@ -14,6 +14,16 @@ under `https://api.github.com`, with normal TLS verification. See GitHub's
 [contents permissions](https://docs.github.com/en/rest/repos/contents) and
 [token guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
+## Dashboard workflow
+
+Open `/dashboard/runs`, select **Private** under **Repository visibility**, then supply the
+repository URL, read-only GitHub token and access consent. The saved private run exposes the
+same request-only token fields for analysis, setup checks, browser inspection and immediate
+execution. Supply the token again for each action. Cancellation and review/compilation do not
+need it. Private browser discovery starts an inspection immediately; a busy worker exposes a
+saved draft link for retry. Background private execution and remembered tokens remain unsupported.
+See [frontend workspace](frontend-workspace.md) for credential and navigation behavior.
+
 ## API workflow
 
 ```http

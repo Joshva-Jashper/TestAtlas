@@ -1,30 +1,52 @@
 """Same-origin dashboard interactions, with no browser credential persistence."""
 
-SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
+from testatlas.web.private_access import SCRIPT as PRIVATE_ACCESS_SCRIPT
+
+SCRIPT = (
+    PRIVATE_ACCESS_SCRIPT
+    + r"""document.addEventListener("DOMContentLoaded", () => {
   const intake = document.querySelector("[data-repository-intake]");
+  if (intake) {
+    const visibility = intake.elements.repository_access;
+    const fields = intake.querySelector("[data-private-access]");
+    const updateAccess = () => {
+      clearPrivateAccess();
+      fields.disabled = visibility.value !== "private";
+      fields.hidden = fields.disabled;
+    };
+    visibility.addEventListener("change", updateAccess);
+    updateAccess();
+  }
   if (intake) intake.addEventListener("submit", async event => {
     event.preventDefault();
     if (!intake.reportValidity()) return;
+    const access = window.testatlasTakePrivateAccess();
+    if (access === null) return;
+    const isPrivate = intake.elements.repository_access.value === "private";
+    const payload = {repository_url:intake.elements.repository_url.value.trim(), ...access};
     const button = intake.querySelector("button");
     const status = intake.querySelector("[role=status]");
     button.disabled = true;
     intake.setAttribute("aria-busy", "true");
     status.textContent = "Reading repository metadata and pinning a commit…";
     try {
-      const response = await fetch("/api/v1/runs", {method:"POST", credentials:"same-origin",
+      const response = await fetch(isPrivate ? "/api/v1/private-repositories/runs" : "/api/v1/runs",
+        {method:"POST", credentials:"same-origin",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({repository_url:intake.elements.repository_url.value.trim()})});
+        body:JSON.stringify(payload)});
       const result = await response.json();
       if (!response.ok) {
-        const message = typeof result.detail === "string" ? result.detail :
-          "Check the public GitHub repository URL and try again.";
+        const message = !isPrivate && typeof result.detail === "string" ? result.detail :
+          "Check the repository URL, visibility and access token, then try again.";
         throw new Error(message);
       }
       location.assign("/dashboard/runs/" + encodeURIComponent(result.run_id));
     } catch (error) {
-      status.textContent = error.message || "Repository analysis failed. Please try again.";
+      status.textContent = isPrivate ?
+        "Private repository request failed. Check access and try again." :
+        (error.message || "Repository analysis failed. Please try again.");
       button.disabled = false;
-    } finally { intake.removeAttribute("aria-busy"); }
+    } finally { payload.github_token = ""; intake.removeAttribute("aria-busy"); }
   });
   function filterRows(rows, search, select, kindKey, empty) {
     if (!search || !select) return;
@@ -59,17 +81,23 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("[data-preflight-run]").forEach(panel => {
     panel.querySelectorAll("[data-preflight-action]").forEach(button => {
       button.addEventListener("click", async () => {
+        const cancel = button.dataset.preflightAction === "cancel";
+        const access = cancel ? {} : window.testatlasTakePrivateAccess();
+        if (access === null) return;
         button.disabled = true;
         try {
-          const suffix = button.dataset.preflightAction === "cancel" ? "/cancel" : "";
+          const suffix = cancel ? "/cancel" : "";
           const response = await fetch("/api/v1/runs/" + panel.dataset.preflightRun +
-            "/preflight" + suffix, {method:"POST",credentials:"same-origin"});
+            (access.github_token ? "/private-preflight" : "/preflight") + suffix,
+            {method:"POST", credentials:"same-origin", ...(access.github_token ? {
+              headers:{"Content-Type":"application/json"}, body:JSON.stringify(access)} : {})});
           if (!response.ok) throw new Error("Setup request failed. Refresh to check worker state.");
           location.reload();
         } catch (error) {
-          panel.querySelector("[role=status]").textContent = error.message;
+          panel.querySelector("[role=status]").textContent =
+            "Setup request failed. Check access or refresh to check worker state.";
           button.disabled = false;
-        }
+        } finally { access.github_token = ""; }
       });
     });
   });
@@ -176,3 +204,4 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
     }).catch(() => runs.replaceChildren(option("", "Paste exact IDs below")));
   }
 });"""
+)

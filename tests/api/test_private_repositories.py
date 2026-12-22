@@ -318,3 +318,21 @@ def test_checkout_token_cannot_be_forwarded_as_test_credentials(tmp_path):
             },
         )
         assert response.status_code == 422 and TOKEN not in response.text
+
+
+def test_private_dashboard_exposes_request_only_access_and_omits_queue_intake(tmp_path):
+    app, _, _ = app_for(tmp_path)
+    with TestClient(app) as client:
+        saved = client.post("/api/v1/private-repositories/runs", json=BODY, auth=AUTH).json()
+        page = client.get("/dashboard/runs/" + saved["run_id"], auth=AUTH)
+        assert page.status_code == 200
+        assert "data-private-run" in page.text
+        assert "data-github-token" in page.text and "data-private-consent" in page.text
+        assert 'type="password" autocomplete="off"' in page.text
+        assert 'data-queue-action="enqueue"' not in page.text
+        assert "data-analyze-source" in page.text and "data-browser-plan" in page.text
+        assert TOKEN not in page.text
+        for asset in ("workspace.js", "planning.js"):
+            script = client.get("/api/v1/runs/" + asset, auth=AUTH)
+            assert script.status_code == 200 and TOKEN not in script.text
+            assert script.headers["cache-control"] == "no-store"
