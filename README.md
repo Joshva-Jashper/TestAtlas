@@ -186,3 +186,5 @@ form membership from isolated browser inspection. Complete groups compile into
 reviewed retention tests; incomplete forms keep individual field drafts.
 
 Operator recovery now includes [private database snapshots and restore-to-new-path commands](docs/database-backup.md), preserving evidence, queue reservations and audit records. Restore remains offline and requires review before activating the recovered deployment.
+
+[Installed-wheel acceptance](docs/installed-wheel-acceptance.md) verifies runtime-only packaging on Python 3.12/3.13, packaged API startup and a controlled planning/recovery workflow, with CI wheel/provenance artifacts. Dedicated browser and Docker checks cover their separate execution scopes.
