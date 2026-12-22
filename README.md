@@ -180,3 +180,7 @@ tracks the frozen supported-profile release scope and remaining acceptance gates
 [Static form journeys](docs/static-form-journeys.md) now group two or three eligible
 fields into a reviewed edit-and-retention test. Final checks detect cross-field
 resets while keeping form submission outside the generated program.
+
+[Rendered form journeys](docs/rendered-form-journeys.md) now use verified native
+form membership from isolated browser inspection. Complete groups compile into
+reviewed retention tests; incomplete forms keep individual field drafts.

@@ -1,7 +1,7 @@
 """Bounded observations: reviewed select values and unchecked checkbox state only."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -60,11 +60,24 @@ class DomControl(BaseModel):
         return self
 
 
+class DomForm(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    control_indices: tuple[Annotated[int, Field(strict=True, ge=0, le=9)], ...] = Field(
+        min_length=2, max_length=3
+    )
+
+    @model_validator(mode="after")
+    def ordered_members(self):
+        if tuple(sorted(set(self.control_indices))) != self.control_indices:
+            raise ValueError("Form members must be distinct and ordered.")
+        return self
+
+
 class DomPageReport(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-    profile: Literal["live-dom-input-v1", "live-dom-control-v2", "live-dom-control-v3"] = (
-        "live-dom-input-v1"
-    )
+    profile: Literal[
+        "live-dom-input-v1", "live-dom-control-v2", "live-dom-control-v3", "live-dom-control-v4"
+    ] = "live-dom-input-v1"
     run_id: UUID
     attempt_id: UUID
     commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
@@ -76,10 +89,12 @@ class DomPageReport(BaseModel):
     omitted_controls: int = Field(ge=0, le=500)
     controls: tuple[DomControl, ...] = Field(max_length=10)
 
+    forms: tuple[DomForm, ...] = Field(default=(), max_length=5, exclude_if=lambda value: not value)
+
     @model_validator(mode="after")
     def consistent_counts(self):
         UiFlow.concrete_path(self.path)
-        if self.profile != "live-dom-control-v3" and any(
+        if self.profile not in {"live-dom-control-v3", "live-dom-control-v4"} and any(
             control.input_type == "checkbox" for control in self.controls
         ):
             raise ValueError("Checkbox observations require the v3 control profile.")
@@ -93,6 +108,13 @@ class DomPageReport(BaseModel):
             self.controls
         ):
             raise ValueError("DOM discovery counts are inconsistent.")
+        if self.forms and self.profile != "live-dom-control-v4":
+            raise ValueError("Form observations require the v4 control profile.")
+        members = [index for form in self.forms for index in form.control_indices]
+        if len(members) != len(set(members)) or any(
+            index >= len(self.controls) for index in members
+        ):
+            raise ValueError("Form references must be disjoint and refer to captured controls.")
         locators = [control.locator.model_dump_json() for control in self.controls]
         if len(locators) != len(set(locators)):
             raise ValueError("DOM control locators must be unique.")

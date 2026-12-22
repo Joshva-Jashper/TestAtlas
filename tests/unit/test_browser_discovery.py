@@ -237,7 +237,8 @@ def test_import_requires_completed_cleanup_and_unchanged_evidence():
         DomPageReport.model_validate_json(json.dumps(report))
 
 
-def test_owned_probe_reads_metadata_without_filling_and_checks_identity(tmp_path):
+@pytest.mark.parametrize("groups_error", [False, True])
+def test_owned_probe_reads_metadata_without_filling_and_checks_identity(tmp_path, groups_error):
     import ast
     from urllib.parse import urlsplit
 
@@ -265,7 +266,7 @@ def test_owned_probe_reads_metadata_without_filling_and_checks_identity(tmp_path
             return self.description if arg is None else arg is self
 
         def dispose(self):
-            pass
+            self.disposed = True
 
     class Locator:
         def __init__(self, elements):
@@ -303,6 +304,12 @@ def test_owned_probe_reads_metadata_without_filling_and_checks_identity(tmp_path
         def get_by_test_id(self, name):
             return Locator([fallback])
 
+        def evaluate(self, expression, payload):
+            assert payload["nodes"] == [candidate, fallback]
+            if groups_error:
+                raise ProbeError()
+            return []
+
     # Only owned constants/functions are evaluated; no page scripts execute on this host.
     tree = ast.parse(DOM_PROBE_SOURCE)
     nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef | ast.Assign)]
@@ -313,6 +320,7 @@ def test_owned_probe_reads_metadata_without_filling_and_checks_identity(tmp_path
     case = plan.tests[0].model_dump(mode="json")
     found = namespace["inspect_page"](Page(), case, manifest, tmp_path)
     assert found == 2
+    assert candidate.disposed and fallback.disposed
     report = json.loads((tmp_path / "dom.json").read_text())
     assert report["excluded_controls"] == 3 and "value" not in report["controls"][0]
     assert report["controls"][1]["locator"] == {"by": "test_id", "name": "unique"}

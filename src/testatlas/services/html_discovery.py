@@ -436,7 +436,7 @@ def observation_profile(flow):
 
 
 def observed_expectation(flow, profile=None):
-    if profile == "static-html-form-v1":
+    if profile in {"static-html-form-v1", "live-dom-form-v1"}:
         return (
             f"Assumption: UI form {flow.id} retains reviewed values through a bounded edit journey."
         )

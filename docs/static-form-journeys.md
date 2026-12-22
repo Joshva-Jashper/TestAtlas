@@ -34,8 +34,8 @@ confirmed business requirement or application defect.
 
 Static served paths still follow the existing filename conventions and need review.
 The parser does not infer validation rules, save outcomes or business workflows.
-Rendered browser discovery continues to draft individual controls; rendered form
-association and automatic submission workflows remain follow-up work.
+The [rendered browser profile](rendered-form-journeys.md) now supports complete
+native form groups as well. Automatic submission workflows remain follow-up work.
 
 ## Evidence, compilation and execution
 

@@ -67,12 +67,20 @@ can still cause application-side effects; use an authorized disposable test setu
 
 ## Checkbox observations
 
-New inspections emit `live-dom-control-v3`, adding optional, initially unchecked
+The `live-dom-control-v3` profile introduced optional, initially unchecked
 native checkboxes to the same control budget. Discovery records strict
 `initial_checked: false` metadata without changing the checkbox or copying its
 value. Review produces the five-step [checkbox journey](automatic-checkbox-discovery.md).
 Prechecked, indeterminate, required and role-overridden controls are excluded.
 Older v1/v2 reports remain readable; they cannot carry checkbox observations.
+
+## Rendered form groups
+
+New inspections emit `live-dom-control-v4`, retaining the earlier control metadata
+and adding complete native form membership. Two or three eligible captured fields
+can produce [reviewed form retention journeys](rendered-form-journeys.md). Inspection
+checks ownership without editing or submitting; incomplete forms keep their
+individual field drafts. Older reports remain supported.
 
 ## Evidence and privacy
 
