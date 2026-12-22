@@ -47,6 +47,7 @@ from testatlas.services.worker_tasks import durable_write
 from testatlas.web.dashboard import render_dashboard
 from testatlas.web.execution_comparisons import history_html
 from testatlas.web.failure_explanations import render_failure_explanation
+from testatlas.web.private_access import private_run_access
 from testatlas.web.source_planning import SCRIPT, render_source_panel
 from testatlas.web.workspace import (
     document,
@@ -316,8 +317,8 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
     if request.app.state.execution_service.backend is None:
         controls += (
             '<p class="callout warning">Immediate execution is not configured in this API. '
-            "Queue a credential-free run for a dedicated worker, or configure the execution "
-            "backend. Starting here records a blocker.</p>"
+            "Configure the execution backend, or queue a supported public credential-free run. "
+            "Starting here records a blocker.</p>"
         )
     if execution is not None and execution.status == "running":
         controls += '<button data-execution-action="cancel">Cancel execution</button>'
@@ -369,7 +370,9 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         f"<p>Observed at: {queue_health.observed_at.isoformat()}. "
         f"Clock warning: {str(queue_health.clock_warning).lower()}.</p>"
     )
-    if not required_secrets(plan) and not any(case.requires_bearer for case in plan.tests):
+    if plan.repository_access == "private":
+        controls += "<p>Private runs require immediate execution with a fresh GitHub token.</p>"
+    elif not required_secrets(plan) and not any(case.requires_bearer for case in plan.tests):
         controls += (
             '<button data-queue-action="enqueue">Queue saved tests without credentials</button>'
         )
@@ -411,7 +414,8 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         controls += (
             '<section class="panel"><h2>Discover live browser inputs</h2>'
             "<p>Create an inspection run for JavaScript-rendered fields. It starts no app until "
-            "you run it. No fields are filled or submitted during inspection.</p>"
+            "you run it. Private inspection starts immediately using the supplied GitHub token. "
+            "No fields are filled or submitted during inspection.</p>"
             f'<form data-browser-plan="{run_id}"><label>Paths (up to three, separated by commas) '
             '<input name="paths" value="/"></label> '
             "<button>Create browser discovery run</button>"
@@ -488,6 +492,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         document(
             plan.inventory.repository,
             run_header(plan, execution)
+            + private_run_access(plan)
             + details
             + inventory_panel(plan)
             + render_dashboard(summaries, fragment=True)

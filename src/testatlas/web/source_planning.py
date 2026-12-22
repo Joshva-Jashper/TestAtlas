@@ -37,20 +37,42 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const button = form.querySelector("button");
+      const access = window.testatlasTakePrivateAccess();
+      if (access === null) return;
+      const isPrivate = Boolean(access.github_token);
       const paths = form.elements.paths.value.split(",").map(v => v.trim()).filter(Boolean);
+      const selection = {paths: paths.length ? paths : ["/"]};
+      const payload = isPrivate ? {...access, selection} : selection;
       button.disabled = true;
       try {
         const response = await fetch("/api/v1/runs/" + form.dataset.browserPlan +
-          "/browser-discovery", {method: "POST", credentials: "same-origin",
+          (isPrivate ? "/private-browser-discovery" : "/browser-discovery"),
+          {method: "POST", credentials: "same-origin",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({paths: paths.length ? paths : ["/"]})});
-        if (!response.ok) throw new Error("Discovery plan failed. Use up to three concrete paths.");
-        const plan = await response.json();
+            body: JSON.stringify(payload)});
+        const result = await response.json();
+        if (!response.ok) {
+          const runId = result.detail?.run_id;
+          if (isPrivate && response.status === 409 && typeof runId === "string" &&
+              /^[a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(runId)) {
+            const status = form.querySelector("[role=status]");
+            status.textContent = "Worker busy. Inspection draft saved: ";
+            const link = document.createElement("a");
+            link.href = "/dashboard/runs/" + runId;
+            link.textContent = "Open saved inspection and retry with a fresh token";
+            status.append(link);
+            button.disabled = false;
+            return;
+          }
+          throw new Error("Discovery request failed. Check paths, setup, access and worker state.");
+        }
+        const plan = isPrivate ? result.plan : result;
         location.assign("/dashboard/runs/" + encodeURIComponent(plan.run_id));
       } catch (error) {
-        form.querySelector("[role=status]").textContent = error.message;
+        form.querySelector("[role=status]").textContent =
+          "Discovery request failed. Check paths, setup, access and worker state.";
         button.disabled = false;
-      }
+      } finally { access.github_token = ""; payload.github_token = ""; }
     });
   });
   const importButton = document.querySelector("[data-browser-import]");
@@ -70,10 +92,11 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
   });
   const controls = document.querySelector("[data-execution-run]");
   if (controls) {
-    const executionRoot = "/api/v1/runs/" + controls.dataset.executionRun + "/executions";
+    const executionRoot = "/api/v1/runs/" + controls.dataset.executionRun;
     controls.querySelectorAll("button[data-execution-action]").forEach(button => {
       button.addEventListener("click", async () => {
-        const fields = [...controls.querySelectorAll("input[type=password]")];
+        const fields = [...controls.querySelectorAll(
+          "input[data-secret-ref],input[data-api-bearer]")];
         const payload = {allow_test_credentials: true, values: {}, api_bearer: {}};
         let useCredentials = false;
         if (button.dataset.executionAction === "start") {
@@ -82,26 +105,38 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
             controls.querySelector("[data-test-credentials]").open = true;
             if (fields.some(input => !input.reportValidity()) ||
                 !controls.querySelector("[data-allow-test-credentials]").reportValidity()) return;
+          }
+        }
+        const cancel = button.dataset.executionAction === "cancel";
+        const access = cancel ? {} : window.testatlasTakePrivateAccess();
+        if (access === null) return;
+        if (useCredentials) {
             fields.forEach(input => {
               if (input.dataset.secretRef) payload.values[input.dataset.secretRef] = input.value;
               else if (input.value) payload.api_bearer[input.dataset.apiBearer] = input.value;
               input.value = "";
             });
-          }
         }
+        const requestPayload = access.github_token ? {...access,
+          ...(useCredentials ? {test_credentials: payload} : {})} : payload;
         button.disabled = true;
         try {
-          const suffix = button.dataset.executionAction === "cancel" ? "/cancel" : "";
-          const response = await fetch(executionRoot + suffix,
+          const suffix = cancel ? "/cancel" : "";
+          const response = await fetch(executionRoot +
+            (access.github_token ? "/private-executions" : "/executions") + suffix,
             {method: "POST", credentials: "same-origin",
-              ...(useCredentials ? {headers: {"Content-Type": "application/json"},
-                 body: JSON.stringify(payload)} : {})});
+              ...((useCredentials || access.github_token) ? {
+                 headers: {"Content-Type": "application/json"},
+                 body: JSON.stringify(requestPayload)} : {})});
           if (!response.ok) throw new Error("Execution request failed. Refresh to check state.");
           location.reload();
         } catch (error) {
-          controls.querySelector("[role=status]").textContent = error.message;
+          controls.querySelector("[role=status]").textContent =
+            "Execution request failed. Check access or refresh to check state.";
           button.disabled = false;
         } finally {
+          access.github_token = "";
+          requestPayload.github_token = "";
           Object.keys(payload.values).forEach(key => delete payload.values[key]);
           Object.keys(payload.api_bearer).forEach(key => delete payload.api_bearer[key]);
         }
@@ -134,14 +169,20 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
   const status = panel.querySelector("[role=status]");
   const analyze = panel.querySelector("[data-analyze-source]");
   analyze.addEventListener("click", async () => {
+    const access = window.testatlasTakePrivateAccess();
+    if (access === null) return;
     analyze.disabled = true;
     status.textContent = "Reading a bounded set of files at this run's commit...";
     try {
-      const response = await fetch(root + "/analysis",
-        {method: "POST", credentials: "same-origin"});
+      const response = await fetch(root + (access.github_token ? "/private-analysis" : "/analysis"),
+        {method: "POST", credentials: "same-origin", ...(access.github_token ? {
+          headers:{"Content-Type":"application/json"}, body:JSON.stringify(access)} : {})});
       if (!response.ok) throw new Error("Analysis failed. Review the API response.");
       location.reload();
-    } catch (error) { status.textContent = error.message; analyze.disabled = false; }
+    } catch (error) {
+      status.textContent = "Analysis failed. Check repository access and try again.";
+      analyze.disabled = false;
+    } finally { access.github_token = ""; }
   });
   const compileForm = panel.querySelector("[data-compile-form]");
   if (compileForm) compileForm.addEventListener("submit", async event => {

@@ -9,7 +9,7 @@ existing single-owner HTTP Basic login: username `testatlas`, password from your
 
 | Screen | Features connected to the existing backend |
 | --- | --- |
-| Runs & repositories | Public GitHub URL intake, inline request errors, saved-run links, search/status filters, empty state and bounded summary counts |
+| Runs & repositories | Public/private GitHub URL intake with request-only access, inline request errors, saved-run links, search/status filters, empty state and bounded summary counts |
 | Run overview | Pinned commit, setup status/blockers, scripts/runtime/evidence, source provenance and scope limitations |
 | Modules | Full discovered inventory including uncovered components/services, type/search filters, separate UI/API status graphs and expandable saved definitions |
 | Test planning | Source analysis, evidence review, deterministic proposals, request-only BYOK provider/model settings and reviewed compilation |
@@ -50,7 +50,7 @@ profile is not runtime success. See [execution workers](execution-worker.md) and
 - History can load older execution pages from the existing bounded history endpoint.
 - Queue diagnostics and recovery audit are observations. Browser controls cannot apply recovery;
   the existing offline operator process and stopped-worker review are still required.
-- API keys and test credentials are neither persisted in browser storage nor rendered back from saved
+- GitHub tokens, model keys and test credentials are neither persisted in browser storage nor rendered back from saved
   settings. Existing provider/source-sharing and test-credential consent remain mandatory. Keys are
   cleared before requests are sent; credentialed runs omit raw captures as before.
 - Polling defers refresh while a field is focused, a password/key is entered, or a request is in flight.
@@ -59,8 +59,17 @@ profile is not runtime success. See [execution workers](execution-worker.md) and
   responsive navigation support desktop and mobile use. Wide module/result tables scroll within their
   own containers rather than expanding the page.
 
-Private repository connections, deployed-URL intake, user/organization accounts and saved-key vaults
-remain unsupported. The frontend does not show controls that pretend those backends exist.
+For private intake, select **Private**, supply a repository-scoped read-only GitHub token and
+explicitly authorize access. On the saved private run, supply a fresh token and consent before source
+analysis, setup checks, browser inspection or immediate execution. The fields clear before the
+request; failed requests need a fresh token too. Visibility changes and page transitions clear the
+GitHub fields. Cancellation, reviewed compilation, evidence and stored results need only owner login.
+Application execution credentials stay in a separate nested request field; BYOK retains its own key
+and source-sharing consent. Private browser inspection starts immediately. A busy worker leaves a
+credential-free inspection draft with a recovery link to retry later. Private runs cannot be queued.
+
+Remembered GitHub connections, deployed-URL intake, user/organization accounts and saved-key vaults
+remain unsupported.
 
 ## Validation
 
@@ -70,3 +79,9 @@ intake, request errors, repository creation, module/run filters, setup blockers,
 credential preservation during polling, history pagination and 390px layouts. Existing browser checks
 continue to cover source consent/BYOK, compilation, credentialed execution, browser discovery and saved
 baseline comparisons. Dedicated Docker checks continue to validate the isolated execution pipeline.
+
+Private dashboard browser checks exercise consent, visibility switching, clearing/restoration,
+real private intake/source analysis/compilation, setup and execution blockers, separate application
+credentials, safe error rendering, combined inspection request/redirect and busy-draft recovery,
+credential-free cancellation and 390px layouts. Worker-response interception tests UI routing;
+the dedicated private Docker fixtures verify actual isolated checkout, inspection and execution.

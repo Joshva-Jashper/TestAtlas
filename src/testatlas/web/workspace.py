@@ -2,6 +2,8 @@
 
 from html import escape
 
+from testatlas.web.private_access import access_fields
+
 CSS = r"""
 .evidence-image{max-width:100%;max-height:520px;object-fit:contain;border:1px solid #e3e7ef;
 border-radius:8px}figure{margin:16px 0}figcaption{font-size:.875rem;margin-top:8px}
@@ -543,7 +545,8 @@ def run_header(plan, execution):
         '<header class="page-heading"><div><div class="eyebrow">Repository workspace</div>'
         f'<h1>{escape(plan.inventory.repository)}</h1><p class="muted">'
         f'<span class="mono">{plan.inventory.commit_sha[:12]}</span> · '
-        f"{escape(plan.suite_kind)} suite · {badge(execution.status if execution else 'not_run')}"
+        f"{plan.repository_access} repository · {escape(plan.suite_kind)} suite · "
+        f"{badge(execution.status if execution else 'not_run')}"
         '</p></div><a class="button secondary" href="/dashboard/runs">All runs</a></header>'
         + metrics(
             (
@@ -630,15 +633,20 @@ def home_page(plans, executions):
         + '<section class="panel intake"><div class="intake-grid"><div>'
         '<span class="eyebrow">Start a new analysis</span>'
         "<h2>Your repository.<br>Your test workspace.</h2>"
-        '<p class="muted">Start with a public GitHub URL. TestAtlas saves a commit-pinned plan '
+        '<p class="muted">Start with a public or private GitHub URL. '
+        "TestAtlas saves a commit-pinned plan "
         "before any application or test is executed.</p></div>"
         '<form data-repository-intake><label for="repository-url">GitHub repository URL</label>'
         '<div class="input-action"><input id="repository-url" type="url" name="repository_url" '
         'required maxlength="2048" placeholder="https://github.com/owner/repository" '
         'aria-describedby="repository-help"><button type="submit">Analyze repository</button></div>'
-        '<p class="help" id="repository-help">Public repositories supported. Private repository '
-        "connections and deployed-URL intake are not available yet.</p>"
-        '<p role="status" aria-live="polite"></p></form></div></section>'
+        '<p class="help" id="repository-help">Public or request-only private access. '
+        "Deployed-URL intake is not available yet.</p>"
+        '<label>Repository visibility<select name="repository_access">'
+        '<option value="public">Public</option><option value="private">Private</option>'
+        "</select></label>"
+        + access_fields(intake=True)
+        + '<p role="status" aria-live="polite"></p></form></div></section>'
         '<section class="panel"><div class="panel-heading"><h2>Saved run plans</h2>'
         f"<p>{len(plans)} shown · Plans and execution results are kept separate</p></div>"
     )
@@ -822,7 +830,7 @@ def guide_page():
         '<article class="flow-card"><h3>AI providers</h3><p>Native OpenAI, Anthropic and Google, '
         "plus operator-approved compatible endpoints. Enter the exact supported model ID. "
         "Keys are request-only; no saved-key vault is available.</p></article></div>"
-        '<p class="callout warning">Private GitHub connections, deployed-URL intake, arbitrary '
+        '<p class="callout warning">Remembered GitHub connections, deployed-URL intake, arbitrary '
         "frameworks and general multi-service orchestration are not available yet.</p></section>"
         '<section class="panel" id="workers"><h2>Workers and recovery</h2>'
         "<p>Execution is disabled until a dedicated isolated backend is configured. "
