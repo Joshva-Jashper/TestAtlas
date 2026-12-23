@@ -37,6 +37,13 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Historical evidence controls
+
+Historical execution snapshots expose the same attempt-scoped evidence controls as
+the latest run, including metadata and link revocation after retention. HTML comparisons
+label expiry separately on each side without changing recorded outcomes. This closes
+that workflow gap; the broader end-to-end and deployment acceptance gates remain open.
+
 ## Evidence-capacity controls
 
 The owner [storage screen](evidence-storage.md#owner-dashboard-controls) exposes usage

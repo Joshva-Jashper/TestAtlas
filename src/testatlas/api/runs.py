@@ -53,7 +53,7 @@ from testatlas.services.workspace_status import (
     workspace_status,
 )
 from testatlas.web.dashboard import render_dashboard
-from testatlas.web.evidence_links import evidence_link_controls
+from testatlas.web.evidence_inventory import evidence_inventory
 from testatlas.web.evidence_storage import storage_page
 from testatlas.web.execution_comparisons import history_html
 from testatlas.web.failure_explanations import render_failure_explanation
@@ -319,37 +319,15 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         )
         purge = await asyncio.to_thread(_store(request).artifact_purge, execution.attempt_id)
         display_execution = execution.model_copy(update={"artifacts": ()}) if purge else execution
-        if purge:
-            execution_html += (
-                "<p>Evidence files expired under retention. Test outcomes and artifact hashes "
-                "remain available.</p>"
-            )
         definitions = {test.test_id: test for test in plan.tests}
         for outcome in execution.outcomes:
             test = definitions[outcome.test_id]
             execution_html += outcome_card(test, outcome, display_execution, run_id)
-        execution_html += '<ul class="artifact-list">'
-        for artifact in execution.artifacts:
-            root = (
-                f"/api/v1/runs/{run_id}/executions/{execution.attempt_id}/artifacts/"
-                f"{artifact.artifact_id}"
-            )
-            if purge:
-                execution_html += f"<li>{escape(artifact.relative_path)} — expired"
-            else:
-                execution_html += (
-                    f'<li><a href="{root}">{escape(artifact.relative_path)}</a> '
-                    f"({artifact.size_bytes} bytes)"
-                )
-            execution_html += (
-                evidence_link_controls(
-                    root,
-                    configured=request.app.state.artifact_grants is not None,
-                    purged=bool(purge),
-                )
-                + "</li>"
-            )
-        execution_html += "</ul><p>Artifacts can contain sensitive application data.</p>"
+        execution_html += evidence_inventory(
+            execution,
+            configured=request.app.state.artifact_grants is not None,
+            purged=bool(purge),
+        )
     if execution is not None:
         try:
             report = build_failure_report(plan, execution)
@@ -357,7 +335,10 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
                 _store(request).get_failure_ranking, run_id, execution.attempt_id
             )
             execution_html += render_failure_explanation(
-                report, compatible_ranking(report, ranking), request.app.state.provider_registry
+                report,
+                compatible_ranking(report, ranking),
+                request.app.state.provider_registry,
+                purged=bool(purge),
             )
         except ValueError:
             execution_html += (

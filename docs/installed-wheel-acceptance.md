@@ -22,7 +22,8 @@ current `>=3.12,<3.14` package declaration. Each job:
    used. No repository code or exported test code is executed by this probe.
 6. Waits for preflight/execution terminal status and verifies explicit unconfigured-
    worker blockers, matching attempt identities, confirmed cleanup and zero verified
-   outcomes. It checks the saved dashboard and the installed backup CLI's create,
+   outcomes. It checks the saved dashboard and exact-attempt evidence inventory,
+   then the installed backup CLI's create,
    verify and restore operations, then reopens the restored plan and blocked attempt
    with owner authentication.
 
