@@ -14,8 +14,8 @@ current `>=3.12,<3.14` package declaration. Each job:
    site-packages, compares every installed package file with the selected wheel and
    rejects environments containing pytest, Playwright or Ruff.
 4. Starts the actual `testatlas.main:app` Uvicorn entry point on loopback, checks
-   liveness, owner authentication, the empty dashboard and authenticated JavaScript
-   assets, then shuts the process down.
+   liveness, owner authentication, the empty dashboard, authenticated workspace
+   diagnostics and JavaScript assets, then shuts the process down.
 5. Uses bounded, controlled GitHub metadata through the installed app factory to
    verify pinned Vite setup inference, UI/API source proposals, reviewed compilation,
    bundle identity and exported Python syntax. No GitHub credentials or AI keys are

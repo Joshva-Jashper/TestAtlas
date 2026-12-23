@@ -39,6 +39,14 @@ records a blocker. Queuing saves work for a separately running dedicated worker.
 profile is not runtime success. See [execution workers](execution-worker.md) and
 [durable queue setup](execution-queue.md) before enabling execution.
 
+## Workspace diagnostics
+
+The **Queue & workers** screen includes configuration, recent consumer contact,
+cleanup/slot state and evidence capacity with recovery guidance. Its authenticated
+JSON endpoint is `/api/v1/runs/workspace/status`. Configured/reported components
+remain unverified; this view cannot guarantee admission or start/repair work.
+See [workspace diagnostics](workspace-diagnostics.md).
+
 ## Evidence sharing
 
 Each evidence file in the run results offers **Manage short-lived evidence links**.

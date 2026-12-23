@@ -24,10 +24,11 @@ _MESSAGES = {
 
 
 class QueueHealthStore:
-    def __init__(self, store, *, clock=None):
+    def __init__(self, store, *, clock=None, initialize=True):
         self.store = store
         self.clock = clock or (lambda: datetime.now(UTC))
-        store.initialize_executions()
+        if initialize:
+            store.initialize_executions()
 
     def record(self, worker_id, attempt_id=None, stopped=False):
         worker_id = str(UUID(str(worker_id)))

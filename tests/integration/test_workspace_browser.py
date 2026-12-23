@@ -166,6 +166,12 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                 playwright.expect(
                     page.get_by_role("heading", name="Dispatch status")
                 ).to_be_visible()
+                playwright.expect(
+                    page.get_by_role("heading", name="Workspace diagnostics", exact=True)
+                ).to_be_visible()
+                playwright.expect(page.locator("[data-workspace-status]")).to_contain_text(
+                    "Runtime readiness has not been verified"
+                )
                 page.get_by_role("link", name="Getting started", exact=True).click()
                 playwright.expect(
                     page.get_by_role("heading", name="What is supported today?")

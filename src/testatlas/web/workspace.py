@@ -3,6 +3,7 @@
 from html import escape
 
 from testatlas.web.private_access import access_fields
+from testatlas.web.workspace_status import status_panel
 
 CSS = r"""
 .artifact-list{padding-left:1.25rem;overflow-wrap:anywhere}
@@ -727,7 +728,7 @@ def test_manifest(plan):
     return html + "</section>"
 
 
-def workers_page(health, audits, pending):
+def workers_page(health, audits, pending, diagnostics):
     body = (
         '<header class="page-heading"><div><div class="eyebrow">Execution infrastructure</div>'
         '<h1>Queue &amp; workers</h1><p class="lede">'
@@ -742,6 +743,7 @@ def workers_page(health, audits, pending):
                 ("Worker slot", health.worker_slot.title(), "One shared execution slot"),
             )
         )
+        + status_panel(diagnostics)
         + '<section class="panel" data-worker-poll><div class="panel-heading">'
         f"<h2>Dispatch status</h2>{badge(health.dispatch_state)}</div>"
         f'<p class="callout">{escape(health.explanation)}</p>'

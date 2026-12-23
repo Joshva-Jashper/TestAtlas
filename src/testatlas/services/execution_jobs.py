@@ -18,9 +18,10 @@ class QueueFull(ValueError):
 
 
 class ExecutionJobStore:
-    def __init__(self, store):
+    def __init__(self, store, *, initialize=True):
         self.store = store
-        store.initialize_executions()
+        if initialize:
+            store.initialize_executions()
 
     @staticmethod
     def validate_plan(plan):

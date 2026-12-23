@@ -190,3 +190,5 @@ Operator recovery now includes [private database snapshots and restore-to-new-pa
 [Installed-wheel acceptance](docs/installed-wheel-acceptance.md) verifies runtime-only packaging on Python 3.12/3.13, packaged API startup and a controlled planning/recovery workflow, with CI wheel/provenance artifacts. Dedicated browser and Docker checks cover their separate execution scopes.
 
 [Known-defect calibration](docs/known-defect-benchmark.md) runs one unchanged generated UI/API suite against a healthy fixture and deliberately faulty variants, archiving detections, false failures and an explicit business-rule blind spot.
+
+The authenticated [workspace diagnostics](docs/workspace-diagnostics.md) view reports execution configuration, saved worker/cleanup observations and evidence capacity without starting work or treating liveness as runtime readiness.
