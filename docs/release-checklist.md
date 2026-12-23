@@ -37,6 +37,13 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Workspace observations
+
+[Workspace diagnostics](workspace-diagnostics.md) exposes authenticated configuration,
+queue/cleanup and evidence-capacity observations in the worker dashboard and API.
+It does not probe runtimes, repair stores, start work or guarantee admission. Clean-host
+worker setup and deployment acceptance remain the separate gates above.
+
 ## Known-defect calibration
 
 [Known-defect acceptance](known-defect-benchmark.md) compares one unchanged generated

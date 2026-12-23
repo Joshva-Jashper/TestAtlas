@@ -129,6 +129,14 @@ def http_bootstrap(probe, work):
                     and "Your first run starts here" in page.text
                     and page.headers["cache-control"] == "no-store",
                 )
+                diagnostics = client.get("/api/v1/runs/workspace/status", auth=OWNER)
+                probe.check(
+                    "packaged_workspace_diagnostics",
+                    diagnostics.status_code == 200
+                    and diagnostics.json()["runtime_verified"] is False
+                    and diagnostics.json()["admission_guaranteed"] is False
+                    and diagnostics.json()["execution_assessment"] == "no_execution_route_observed",
+                )
                 for name in ("workspace.js", "planning.js"):
                     asset = client.get("/api/v1/runs/" + name, auth=OWNER)
                     probe.check(

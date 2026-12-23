@@ -2,6 +2,7 @@
 
 import asyncio
 import secrets
+import sqlite3
 import time
 from datetime import UTC, datetime
 from html import escape
@@ -25,6 +26,7 @@ from testatlas.domain.queue_health import QueueHealth
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.test_credentials import TestCredentials, required_secrets
+from testatlas.domain.workspace_status import WorkspaceStatus
 from testatlas.services.evidence_storage import (
     MAX_EVIDENCE_LIMIT_BYTES,
     MIN_EVIDENCE_LIMIT_BYTES,
@@ -44,6 +46,12 @@ from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 from testatlas.services.worker_tasks import durable_write
+from testatlas.services.workspace_status import (
+    read_capacity,
+    read_dashboard_details,
+    read_queue,
+    workspace_status,
+)
 from testatlas.web.dashboard import render_dashboard
 from testatlas.web.evidence_links import evidence_link_controls
 from testatlas.web.execution_comparisons import history_html
@@ -101,6 +109,30 @@ async def _get(request: Request, run_id: UUID) -> SavedRunPlan:
     if plan is None:
         raise HTTPException(404, "Run not found.")
     return plan
+
+
+@router.get("/api/v1/runs/workspace/status", response_model=WorkspaceStatus)
+async def workspace_diagnostics(request: Request):
+    try:
+        health, capacity = await asyncio.gather(
+            asyncio.to_thread(read_queue, _store(request).path),
+            asyncio.to_thread(read_capacity, _store(request).path),
+        )
+        preflight, execution = (
+            request.app.state.preflight_service,
+            request.app.state.execution_service,
+        )
+        return workspace_status(
+            health,
+            capacity,
+            preflight=preflight.backend is not None and preflight.policy is not None,
+            execution=execution.backend is not None and execution.policy is not None,
+            sharing=request.app.state.artifact_grants is not None,
+        )
+    except (sqlite3.Error, OSError, ValueError):
+        raise HTTPException(
+            503, "Workspace diagnostics unavailable. Inspect storage and retry."
+        ) from None
 
 
 @router.get("/api/v1/runs/planning.js", include_in_schema=False)
@@ -204,12 +236,14 @@ async def runs_page(request: Request) -> HTMLResponse:
 
 @router.get("/dashboard/workers", response_class=HTMLResponse, include_in_schema=False)
 async def worker_dashboard(request: Request):
-    health, audits, pending = await asyncio.gather(
-        asyncio.to_thread(QueueHealthStore(_store(request)).snapshot),
-        asyncio.to_thread(_store(request).list_reconciliations),
-        asyncio.to_thread(ExecutionJobStore(_store(request)).pending),
-    )
-    return _page(workers_page(health, audits, pending))
+    diagnostics = await workspace_diagnostics(request)
+    try:
+        audits, pending = await asyncio.to_thread(read_dashboard_details, _store(request).path)
+    except (sqlite3.Error, OSError, ValueError):
+        raise HTTPException(
+            503, "Workspace diagnostics unavailable. Inspect storage and retry."
+        ) from None
+    return _page(workers_page(diagnostics.queue, audits, pending, diagnostics))
 
 
 @router.get("/dashboard/guide", response_class=HTMLResponse, include_in_schema=False)
@@ -325,6 +359,8 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
         f'data-active="{str(execution is not None and execution.status == "running").lower()}">'
         "<h2>Execute saved tests</h2><p>Hosted execution requires a configured dedicated worker. "
         "Otherwise the run records a blocker.</p>"
+        '<p><a href="/dashboard/workers#diagnostics">'
+        "Check execution configuration and evidence capacity</a></p>"
     )
     if request.app.state.execution_service.backend is None:
         controls += (
