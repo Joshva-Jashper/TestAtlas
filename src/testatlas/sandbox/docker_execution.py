@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.sandbox.contracts import SandboxRunRequest
-from testatlas.sandbox.docker_setup import CleanupFailure, DockerSetupBackend, _canonical_image
+from testatlas.sandbox.docker_setup import CleanupFailure, DockerSetupBackend, validate_image
 from testatlas.sandbox.evidence import ExecutionBundle, validate_evidence
 from testatlas.services.hosted_suite import hosted_suite_tar
 
@@ -65,14 +65,7 @@ class DockerExecutionBackend:
             request.model_copy(update={"security": security})
         )
         image = json.loads(await self.setup._checked("image", "inspect", self.runner.image_ref))[0]
-        if (
-            image.get("Config", {}).get("Volumes")
-            or (image.get("Os"), image.get("Architecture"))
-            != tuple(request.security.platform.split("/"))
-            or _canonical_image(self.runner.image_ref)
-            not in {_canonical_image(ref) for ref in image.get("RepoDigests", [])}
-        ):
-            raise SetupFailure("runner_image_invalid")
+        validate_image(image, self.runner.image_ref, request.security.platform, runner=True)
         async with self.setup.application(request, source, phase) as app_name:
             return await self._test(request, app_name, plan, phase, credentials=credentials)
 

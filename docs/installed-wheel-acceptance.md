@@ -25,7 +25,8 @@ current `>=3.12,<3.14` package declaration. Each job:
    outcomes. It checks the saved dashboard and exact-attempt evidence inventory,
    then the installed backup CLI's create,
    verify and restore operations, then reopens the restored plan and blocked attempt
-   with owner authentication.
+   with owner authentication. A separate packaged worker-inspector invocation
+   verifies a bounded missing-configuration blocker without Docker or a job.
 
 The source metadata is a synthetic fixture, not a running repository application.
 This job does **not** execute application containers or test assertions against an

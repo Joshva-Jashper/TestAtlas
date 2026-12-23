@@ -1,6 +1,8 @@
 """Real sandboxed Chromium/API execution, with no application code in the runner container."""
 
+import argparse
 import asyncio
+import json
 import os
 from hashlib import sha256
 from pathlib import Path
@@ -13,6 +15,7 @@ from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.domain.setup import RepositorySetupPlan
 from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPolicy
+from testatlas.sandbox.doctor import inspect_worker
 from testatlas.sandbox.evidence import revalidate_bundle
 from testatlas.services.smoke_suite import build_run_plan
 
@@ -55,6 +58,48 @@ async def execution_fixture(tmp_path, server_source=None):
         update={"limits": request.limits.model_copy(update={"pids_limit": 256})}
     )
     return backend, request, source, plan
+
+
+@pytest.mark.asyncio
+async def test_worker_doctor_inspects_preloaded_images_without_workload_creation(tmp_path):
+    backend, request, _, _ = await execution_fixture(tmp_path)
+    policy, runner = tmp_path / "app-policy.json", tmp_path / "runner-policy.json"
+    policy.write_text(
+        json.dumps(
+            {
+                "security": request.security.model_dump(),
+                "limits": request.limits.model_dump(),
+            }
+        )
+    )
+    runner.write_text(backend.runner.model_dump_json())
+    args = argparse.Namespace(
+        policy=policy,
+        runner_policy=runner,
+        seccomp=backend.setup.profiles.seccomp_path,
+        apparmor=backend.setup.profiles.apparmor_path,
+        apparmor_name=backend.setup.profiles.apparmor_name,
+        runner_seccomp=backend.seccomp,
+        runner_apparmor=backend.apparmor,
+        runner_apparmor_name=backend.apparmor_name,
+    )
+    calls = []
+
+    class InspectionOnly:
+        async def call(self, *argv, **kwargs):
+            assert argv[0] == "info" or argv[:2] == ("image", "inspect")
+            calls.append(argv)
+            return await backend.setup.cli.call(*argv, **kwargs)
+
+    before = await backend.setup.cli.call("ps", "--all", "--quiet", "--no-trunc")
+    assert before.code == 0
+    report = await inspect_worker(args, cli=InspectionOnly())
+    assert report["status"] == "observed", report
+    assert report["runtime_verified"] is report["admission_guaranteed"] is False
+    assert len(calls) == 3 and len(report["checks"]) == 6
+    after = await backend.setup.cli.call("ps", "--all", "--quiet", "--no-trunc")
+    assert after.code == 0 and before.stdout == after.stdout
+    assert not list(tmp_path.rglob("*.sqlite3"))
 
 
 @pytest.mark.asyncio

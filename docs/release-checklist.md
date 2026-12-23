@@ -37,6 +37,14 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Worker configuration inspection
+
+The dedicated [worker inspector](worker-doctor.md) checks policy schemas, security
+profile hashes, reported daemon isolation controls and both preloaded image manifests
+without creating workloads or opening a run store. Shared backend checks enforce the
+same metadata gates during execution. Runtime/security enforcement and a complete
+clean-host installation still require the independent acceptance gates above.
+
 ## Historical evidence controls
 
 Historical execution snapshots expose the same attempt-scoped evidence controls as

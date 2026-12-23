@@ -382,6 +382,29 @@ def controlled_workflow(probe, work):
         )
     backup = work / "snapshot.sqlite3"
     restored = work / "restored.sqlite3"
+    doctor_args = [sys.executable, "-I", "-m", "testatlas.sandbox.doctor"]
+    for name in (
+        "policy",
+        "seccomp",
+        "apparmor",
+        "runner-policy",
+        "runner-seccomp",
+        "runner-apparmor",
+    ):
+        doctor_args.extend(["--" + name, str(work / "absent-worker-policy")])
+    doctor_args.extend(["--apparmor-name", "app", "--runner-apparmor-name", "runner"])
+    doctor = subprocess.run(
+        doctor_args, cwd=work, capture_output=True, text=True, timeout=15, check=False
+    )
+    observed = json.loads(doctor.stdout)
+    probe.check(
+        "installed_worker_doctor_configuration_blocker",
+        doctor.returncode == 1
+        and not doctor.stderr
+        and observed["status"] == "blocked"
+        and observed["reason_code"] == "configuration_unavailable_or_invalid"
+        and observed["runtime_verified"] is False,
+    )
 
     def cli(*arguments):
         process = subprocess.run(

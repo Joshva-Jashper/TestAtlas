@@ -17,7 +17,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from testatlas.domain.preflight import PreflightPhase
-from testatlas.sandbox.contracts import SandboxRunRequest
+from testatlas.sandbox.contracts import SandboxRunRequest, SandboxSecurityPolicy
 from testatlas.sandbox.process import DockerCLI, ProcessLimit
 from testatlas.sandbox.source import SourceSnapshot
 
@@ -41,13 +41,16 @@ class DockerProfiles:
     apparmor_name: str
 
     def validate(self, request: SandboxRunRequest) -> None:
+        self.validate_security(request.security)
+
+    def validate_security(self, security: SandboxSecurityPolicy) -> None:
         import re
 
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", self.apparmor_name):
             raise SetupFailure("security_profile_invalid")
         pairs = (
-            (self.seccomp_path, request.security.seccomp_profile_digest),
-            (self.apparmor_path, request.security.mandatory_lsm_profile_digest),
+            (self.seccomp_path, security.seccomp_profile_digest),
+            (self.apparmor_path, security.mandatory_lsm_profile_digest),
         )
         for path, digest in pairs:
             if not path.is_file() or path.stat().st_size > 1024**2:
@@ -66,6 +69,48 @@ def _canonical_image(value: str) -> str:
     if repository.startswith("docker.io/") and repository.count("/") == 1:
         repository = repository.replace("docker.io/", "docker.io/library/", 1)
     return repository + "@" + digest
+
+
+def validate_daemon(info):
+    if not isinstance(info, dict):
+        raise SetupFailure("daemon_isolation_unavailable")
+    options = info.get("SecurityOptions", [])
+    if not isinstance(options, list) or not all(isinstance(option, str) for option in options):
+        raise SetupFailure("daemon_isolation_unavailable")
+    options = {option.split(",", 1)[0] for option in options}
+    if (
+        not options.intersection({"name=userns", "name=rootless"})
+        or "name=apparmor" not in options
+        or "name=seccomp" not in options
+        or info.get("OSType") != "linux"
+        or info.get("CgroupVersion") != "2"
+        or not all(
+            info.get(name) is True
+            for name in ("MemoryLimit", "SwapLimit", "PidsLimit", "CpuCfsQuota")
+        )
+    ):
+        raise SetupFailure("daemon_isolation_unavailable")
+
+
+def validate_image(image, image_ref, platform, *, runner=False):
+    def reject(reason):
+        raise SetupFailure("runner_image_invalid" if runner else reason)
+
+    if not isinstance(image, dict):
+        reject("image_metadata_invalid")
+    if (image.get("Os"), image.get("Architecture")) != tuple(platform.split("/")):
+        reject("image_platform_mismatch")
+    config, digests = image.get("Config", {}), image.get("RepoDigests", [])
+    if not isinstance(config, dict) or not isinstance(digests, list):
+        reject("image_metadata_invalid")
+    if config.get("Volumes"):
+        reject("image_volumes_forbidden")
+    try:
+        matches = _canonical_image(image_ref) in {_canonical_image(ref) for ref in digests}
+    except (AttributeError, TypeError, ValueError):
+        reject("image_metadata_invalid")
+    if not matches:
+        reject("image_digest_mismatch")
 
 
 class DockerSetupBackend:
@@ -100,29 +145,9 @@ class DockerSetupBackend:
         self.profiles.validate(request)
         # No workload is created until daemon capabilities and the preloaded image are checked.
         info = json.loads(await self._checked("info", "--format", "{{json .}}"))
-        options = " ".join(info.get("SecurityOptions", []))
-        if (
-            not any(name in options for name in ("name=userns", "name=rootless"))
-            or "name=apparmor" not in options
-            or "name=seccomp" not in options
-            or info.get("OSType") != "linux"
-            or info.get("CgroupVersion") != "2"
-            or not all(
-                info.get(name) for name in ("MemoryLimit", "SwapLimit", "PidsLimit", "CpuCfsQuota")
-            )
-        ):
-            raise SetupFailure("daemon_isolation_unavailable")
+        validate_daemon(info)
         image = json.loads(await self._checked("image", "inspect", request.security.image_ref))[0]
-        if (image.get("Os"), image.get("Architecture")) != tuple(
-            request.security.platform.split("/")
-        ):
-            raise SetupFailure("image_platform_mismatch")
-        if image.get("Config", {}).get("Volumes"):
-            raise SetupFailure("image_volumes_forbidden")
-        if _canonical_image(request.security.image_ref) not in {
-            _canonical_image(ref) for ref in image.get("RepoDigests", [])
-        }:
-            raise SetupFailure("image_digest_mismatch")
+        validate_image(image, request.security.image_ref, request.security.platform)
         name = f"testatlas-setup-{request.run_id.hex}"
         limits = request.limits
         uid = request.security.run_uid
