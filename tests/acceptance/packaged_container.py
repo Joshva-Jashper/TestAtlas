@@ -404,11 +404,11 @@ def workflow(args, helper, probe, work, output, report):
         ),
         github_transport=helper.fixture_transport(files),
     )
-    probe.check("api_has_no_execution_backend", app.state.execution_service.backend is None)
     with (
         api_server(app, probe) as base,
         httpx.Client(base_url=base, auth=helper.OWNER, trust_env=False, timeout=20) as client,
     ):
+        probe.check("api_has_no_execution_backend", app.state.execution_service.backend is None)
         probe.check(
             "owner_authentication", client.get("/dashboard/runs", auth=None).status_code == 401
         )
