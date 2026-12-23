@@ -1,0 +1,12 @@
+[
+  {"id":"healthy", "classification":"healthy_reference", "role":null, "description":"Reference form, dropdown and profile contract work."},
+  {"id":"api_status", "classification":"covered_fault", "role":"api", "description":"Profile endpoint returns HTTP 500 instead of 200.", "observation":{"actual_http_status":500}},
+  {"id":"api_missing_id", "classification":"covered_fault", "role":"api", "description":"Profile response omits required id.", "observation":{"json_error_path":"$/id:missing"}},
+  {"id":"api_wrong_type", "classification":"covered_fault", "role":"api", "description":"Profile id is boolean instead of integer.", "observation":{"json_error_path":"$/id:expected_integer"}},
+  {"id":"api_invalid_json", "classification":"covered_fault", "role":"api", "description":"Profile response is malformed JSON.", "observation":{"json_error_path":"$:invalid_json"}},
+  {"id":"api_wrong_state", "classification":"covered_fault", "role":"api", "description":"Profile state is outside its documented enum.", "observation":{"json_error_path":"$/state:enum"}},
+  {"id":"form_reset", "classification":"covered_fault", "role":"form", "description":"Editing Email unexpectedly clears Name.", "ui_failure_suffix":":value"},
+  {"id":"checkbox_opt_in", "classification":"covered_fault", "role":"form", "description":"Editing Email unexpectedly opts the user into Updates.", "ui_failure_suffix":":checked"},
+  {"id":"select_reset", "classification":"covered_fault", "role":"select", "description":"Country selection immediately reverts to its placeholder.", "ui_failure_suffix":":value"},
+  {"id":"unasserted_total", "classification":"known_blind_spot", "role":"api", "description":"Business total is wrong, but no reviewed assertion covers that undeclared field."}
+]

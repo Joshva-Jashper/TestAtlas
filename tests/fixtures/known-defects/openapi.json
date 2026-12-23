@@ -1,0 +1,26 @@
+{
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/profile": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Reference profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["id", "state"],
+                  "properties": {
+                    "id": {"type": "integer"},
+                    "state": {"type": "string", "enum": ["ready"]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
