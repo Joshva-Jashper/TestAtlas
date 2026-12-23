@@ -86,3 +86,34 @@ retention capacity recovery, authenticated API validation, and immediate/queued
 blocked attempts followed by fresh successful retries. The offline Express Docker
 fixture repeats the quota-block/retry flow with and without Redis, using real
 installation, Chromium UI/API checks and cleanup.
+
+## Owner dashboard controls
+
+Open **Evidence storage** in the sidebar or follow the storage link from workspace
+diagnostics. The page reads capacity through a read-only connection, shows used/limit/
+available bytes and file count, and preserves the exact current byte limit in its
+editable field. Human-readable sizes supplement the exact values.
+
+Presets fill 100 MiB, 1 GiB or 10 GiB without saving. Enter a whole-byte value from
+1 MiB through 1 TiB, review current usage, check the authorization box, and select
+**Apply storage limit**. Editing the field, choosing a preset, starting a request or
+changing pages clears that confirmation. No update occurs during page load, polling
+or preset selection. The storage page refreshes only on explicit refresh or a successful
+update; it does not reload while an owner is editing.
+
+The form sends the loaded `expected_revision` to the existing owner API. A concurrent
+update returns 409 and disables further edits until **Refresh status** reloads the
+current policy. Uncertain/network failures show a fixed message and recommend refreshing;
+there is no automatic retry. Revisions too large for JavaScript's exact safe integers
+are refused by the browser controls; the owner API retains its existing integer range.
+No backend error bodies or configuration secrets are rendered into update messages.
+
+Lowering the limit below current usage does **not** delete evidence or change recorded
+outcomes. It displays the capacity warning and may block later evidence commits. Existing
+verified files remain downloadable under the original access/retention rules. Raising a
+limit does not prove that a worker is ready or that the next bundle will fit. Retention,
+backup cleanup and operator reconciliation remain their separate explicit procedures.
+
+An unavailable/corrupt capacity snapshot returns a bounded 503 page without creating or
+repairing the database/policy. The page and updates require ordinary owner authentication
+and use private `no-store` responses. Supabase migration remains outside this SQLite MVP.

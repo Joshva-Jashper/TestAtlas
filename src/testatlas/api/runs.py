@@ -26,7 +26,7 @@ from testatlas.domain.queue_health import QueueHealth
 from testatlas.domain.repository import parse_github_repository_url
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.test_credentials import TestCredentials, required_secrets
-from testatlas.domain.workspace_status import WorkspaceStatus
+from testatlas.domain.workspace_status import EvidenceCapacity, WorkspaceStatus
 from testatlas.services.evidence_storage import (
     MAX_EVIDENCE_LIMIT_BYTES,
     MIN_EVIDENCE_LIMIT_BYTES,
@@ -54,6 +54,7 @@ from testatlas.services.workspace_status import (
 )
 from testatlas.web.dashboard import render_dashboard
 from testatlas.web.evidence_links import evidence_link_controls
+from testatlas.web.evidence_storage import storage_page
 from testatlas.web.execution_comparisons import history_html
 from testatlas.web.failure_explanations import render_failure_explanation
 from testatlas.web.private_access import private_run_access
@@ -232,6 +233,19 @@ async def runs_page(request: Request) -> HTMLResponse:
         *(asyncio.to_thread(_store(request).latest_execution, plan.run_id) for plan in plans)
     )
     return _page(home_page(plans, executions))
+
+
+@router.get("/dashboard/storage", response_class=HTMLResponse, include_in_schema=False)
+async def storage_dashboard(request: Request):
+    try:
+        capacity = EvidenceCapacity.model_validate(
+            await asyncio.to_thread(read_capacity, _store(request).path)
+        )
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        raise HTTPException(
+            503, "Evidence storage status unavailable. Inspect storage and retry."
+        ) from None
+    return _page(storage_page(capacity))
 
 
 @router.get("/dashboard/workers", response_class=HTMLResponse, include_in_schema=False)

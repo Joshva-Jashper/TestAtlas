@@ -39,6 +39,13 @@ records a blocker. Queuing saves work for a separately running dedicated worker.
 profile is not runtime success. See [execution workers](execution-worker.md) and
 [durable queue setup](execution-queue.md) before enabling execution.
 
+## Evidence capacity
+
+The **Evidence storage** screen shows usage and exact policy values, with owner-confirmed
+limit updates through the existing revision-checked API. Presets fill values without
+saving. Concurrent changes require refresh; lowering the limit never deletes evidence.
+The storage link in diagnostics opens this screen. See [evidence storage](evidence-storage.md).
+
 ## Workspace diagnostics
 
 The **Queue & workers** screen includes configuration, recent consumer contact,

@@ -6,6 +6,7 @@ from testatlas.web.private_access import access_fields
 from testatlas.web.workspace_status import status_panel
 
 CSS = r"""
+.storage-presets{display:flex;flex-wrap:wrap;gap:8px}
 .artifact-list{padding-left:1.25rem;overflow-wrap:anywhere}
 [data-link-history]{overflow-wrap:anywhere}
 .evidence-image{max-width:100%;max-height:520px;object-fit:contain;border:1px solid #e3e7ef;
@@ -480,6 +481,7 @@ def document(title, body, *, active="runs", script=True):
         for key, url, icon, label in (
             ("runs", "/dashboard/runs", "▦", "Runs & repositories"),
             ("workers", "/dashboard/workers", "◉", "Queue & workers"),
+            ("storage", "/dashboard/storage", "▣", "Evidence storage"),
             ("guide", "/dashboard/guide", "▤", "Getting started"),
         )
     )
