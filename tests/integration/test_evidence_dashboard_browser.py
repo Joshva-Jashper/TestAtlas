@@ -227,6 +227,50 @@ def test_history_pagination_scope_retention_and_disabled_signing(evidence_worksp
     )
 
 
+def test_older_attempt_controls_and_expired_comparison_links(evidence_workspace):
+    page, guest, app, attempt, root, base, body, _, expect = evidence_workspace
+    store = app.state.run_plan_store
+    latest = attempt.model_copy(update={"attempt_id": uuid4()})
+    store.save_execution(latest, tuple((artifact, body) for artifact in latest.artifacts))
+    path = f"/dashboard/runs/{attempt.run_id}/executions/{attempt.attempt_id}"
+    page.goto(base + path)
+    expect(page.get_by_role("heading", name="Execution snapshot and comparison")).to_be_visible()
+    panel = open_controls(page, expect)
+    expect(panel).to_have_attribute("data-artifact-root", root)
+    # Viewing an older execution never silently uses the latest attempt's bytes or links.
+    link = issue(panel, expect)
+    assert redeem(guest, link).body() == body
+    link_id = page.request.get(base + root + "/links").json()["links"][0]["link_id"]
+    latest_root = root.replace(str(attempt.attempt_id), str(latest.attempt_id))
+    assert page.request.get(base + latest_root + "/links").json()["links"] == []
+    retention = EvidenceRetention(store)
+    retention.apply(attempt.attempt_id, retention.preview(attempt.attempt_id)["proof_digest"])
+    page.reload()
+    expect(page.locator("[data-evidence-inventory]")).to_contain_text(
+        "Evidence files expired under retention"
+    )
+    expect(page.locator(f'a[href="{root}"]')).to_have_count(0)
+    panel = open_controls(page, expect)
+    expect(panel.locator("[data-evidence-issue]")).to_have_count(0)
+    row = panel.locator(f'[data-link-id="{link_id}"]')
+    row.get_by_role("button", name="Revoke link", exact=True).click()
+    expect(panel.locator(f'[data-link-id="{link_id}"]')).to_contain_text("revoked")
+    assert redeem(guest, link).status == 401
+    assert page.request.get(base + root).status == 410
+    assert page.request.get(base + latest_root).body() == body
+    page.goto(
+        base + f"/dashboard/runs/{attempt.run_id}/executions/{latest.attempt_id}"
+        f"?baseline_attempt_id={attempt.attempt_id}"
+    )
+    expect(page.get_by_text("Baseline evidence files expired", exact=False)).to_be_visible()
+    expect(page.locator(f'a[href="{root}"]')).to_have_count(0)
+    expect(page.locator(f'a[href="{latest_root}"]').first).to_be_visible()
+    assert page.request.get(base + root + "/links").json()["links"][0]["status"] == "revoked"
+    assert page.evaluate("[localStorage.length, sessionStorage.length]") == [0, 0]
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
 def test_issue_errors_do_not_render_response_secrets_or_external_urls(evidence_workspace):
     page, _, _, _, root, base, _, _, expect = evidence_workspace
     panel = open_controls(page, expect)

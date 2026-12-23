@@ -369,6 +369,17 @@ def controlled_workflow(probe, work):
             and "execution_not_configured" in page.text
             and "Results &amp; evidence" in page.text,
         )
+        snapshot = client.get(
+            "/dashboard/runs/" + plan["run_id"] + "/executions/" + attempt.json()["attempt_id"],
+            auth=OWNER,
+        )
+        probe.check(
+            "packaged_execution_evidence_inventory",
+            snapshot.status_code == 200
+            and "data-evidence-inventory" in snapshot.text
+            and "No evidence files were recorded for this attempt" in snapshot.text
+            and snapshot.headers["cache-control"] == "no-store",
+        )
     backup = work / "snapshot.sqlite3"
     restored = work / "restored.sqlite3"
 

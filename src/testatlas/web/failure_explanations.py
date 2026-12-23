@@ -2,8 +2,10 @@
 
 from html import escape
 
+from testatlas.web.evidence_inventory import artifact_links
 
-def render_failure_explanation(report, ranking, providers):
+
+def render_failure_explanation(report, ranking, providers, *, purged=False):
     selected = {item.test_id: item for item in ranking.rankings} if ranking else {}
 
     def citations(refs):
@@ -48,14 +50,7 @@ def render_failure_explanation(report, ranking, providers):
         )
         html += hypotheses(case.hypotheses, case.test_id)
         if case.artifacts:
-            html += (
-                "<ul>"
-                + "".join(
-                    f'<li><a href="{escape(item.url, quote=True)}">{escape(item.path)}</a></li>'
-                    for item in case.artifacts
-                )
-                + "</ul>"
-            )
+            html += "<p>" + artifact_links(case.artifacts, purged=purged) + "</p>"
         html += "</details>"
     html += "<details><summary>Structured evidence facts</summary><dl>"
     for fact in report.facts:

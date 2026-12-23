@@ -63,7 +63,10 @@ Authenticated download requests for known purged artifacts return **410 Gone** w
 `GET /api/v1/runs/{run_id}/executions/{attempt_id}/evidence-status` exposes the purge
 audit. `not_purged` means no retention tombstone exists, not that every file has
 passed a fresh integrity check. The latest-run dashboard labels expired evidence
-and retains outcomes; historical artifact links may lead to the explicit 410 page.
+and retains outcomes. Historical snapshots and HTML comparisons also label purged
+files without download links, independently for current and baseline attempts.
+Saved metadata and link-history/revocation controls remain accessible. Existing
+JSON report URLs, stale pages and prior bookmarks may lead to the explicit 410 page.
 
 Source analysis, generated plans, private source snapshots outside the evidence
 table, preflight metadata and backups are outside this retention slice. Tenant

@@ -4,6 +4,7 @@ import json
 from html import escape
 from urllib.parse import urlencode
 
+from testatlas.web.evidence_inventory import artifact_links, evidence_inventory
 from testatlas.web.workspace import document
 
 LABELS = {
@@ -54,7 +55,16 @@ def history_html(plan, attempts):
 
 
 def _comparison_body(
-    plan, attempt, report, *, baseline_run_id=None, baseline_attempt_id=None, comparison=None
+    plan,
+    attempt,
+    report,
+    *,
+    baseline_run_id=None,
+    baseline_attempt_id=None,
+    comparison=None,
+    current_purged=False,
+    baseline_purged=False,
+    links_configured=False,
 ):
     root = f"/dashboard/runs/{plan.run_id}/executions/{attempt.attempt_id}"
     api_root = f"/api/v1/runs/{plan.run_id}/executions/{attempt.attempt_id}"
@@ -75,21 +85,13 @@ def _comparison_body(
         "<th>Evidence</th></tr></thead><tbody>"
     )
     for case in report.cases:
-        links = " ".join(
-            f'<a href="{escape(link.url, quote=True)}">{escape(link.path)}</a>'
-            for link in case.artifacts
-        )
+        links = artifact_links(case.artifacts, purged=current_purged)
         html += (
             f"<tr><td>{escape(case.title)}</td><td>{case.status}: "
             f"{escape(case.summary)}</td><td>{links or 'No per-test artifacts'}</td></tr>"
         )
     html += "</tbody></table>"
-    for artifact in attempt.artifacts:
-        if "/" not in artifact.relative_path:
-            html += (
-                f'<p><a href="{api_root}/artifacts/{artifact.artifact_id}">'
-                f"{escape(artifact.relative_path)}</a></p>"
-            )
+    html += evidence_inventory(attempt, configured=links_configured, purged=current_purged)
     html += "</section>"
     if plan.suite_kind == "discovery" or attempt.status == "running":
         return html + "<p>Comparisons require terminal functional test executions.</p></html>"
@@ -127,6 +129,11 @@ def _comparison_body(
         f'{baseline.attempt_id}">{baseline.attempt_id}</a>'
         f" · Commit {baseline.commit_sha} · {baseline.status}.</p>"
     )
+    if baseline_purged:
+        html += (
+            '<p role="status">Baseline evidence files expired under retention. '
+            "Recorded outcomes and comparison counts are unchanged.</p>"
+        )
     html += (
         f"<p>Same commit: {comparison.same_commit}. "
         f"Declared setup changed: {comparison.setup_changed}. "
@@ -143,17 +150,14 @@ def _comparison_body(
         "<th>Duration difference</th></tr></thead><tbody>"
     )
 
-    def side(items):
+    def side(items, *, purged):
         if not items:
             return "Not selected"
         values = []
         for item in items:
             status = item.outcome.status if item.outcome else "No recorded outcome"
             value = f"<p>{escape(item.title)} — {status}</p>"
-            value += " ".join(
-                f'<a href="{escape(link.url, quote=True)}">{escape(link.path)}</a>'
-                for link in item.artifacts
-            )
+            value += artifact_links(item.artifacts, purged=purged)
             value += (
                 "<details><summary>Saved check definition</summary><pre>"
                 f"{escape(json.dumps(item.definition, indent=2))}</pre>"
@@ -170,7 +174,8 @@ def _comparison_body(
         )
         html += (
             f"<tr><td>{LABELS[case.change]}<br>{case.kind.upper()} {escape(case.path)}</td>"
-            f"<td>{side(case.baseline)}</td><td>{side(case.current)}</td><td>{delta}</td></tr>"
+            f"<td>{side(case.baseline, purged=baseline_purged)}</td>"
+            f"<td>{side(case.current, purged=current_purged)}</td><td>{delta}</td></tr>"
         )
     query = urlencode(
         {"baseline_run_id": baseline.run_id, "baseline_attempt_id": baseline.attempt_id}

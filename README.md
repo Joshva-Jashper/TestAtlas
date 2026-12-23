@@ -194,3 +194,5 @@ Operator recovery now includes [private database snapshots and restore-to-new-pa
 The authenticated [workspace diagnostics](docs/workspace-diagnostics.md) view reports execution configuration, saved worker/cleanup observations and evidence capacity without starting work or treating liveness as runtime readiness.
 
 Owners can now use the [Evidence storage screen](docs/evidence-storage.md#owner-dashboard-controls) to review capacity and confirm revision-checked limit changes. Lowering a limit keeps existing evidence and results; presets never apply automatically. SQLite remains the MVP database.
+
+[Historical evidence controls](docs/execution-comparisons.md#evidence-in-older-attempts) expose exact-attempt file metadata and reviewed sharing controls, with independent retention labels for both sides of HTML comparisons.

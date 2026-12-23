@@ -57,6 +57,9 @@ See [workspace diagnostics](workspace-diagnostics.md).
 ## Evidence sharing
 
 Each evidence file in the run results offers **Manage short-lived evidence links**.
+The same controls and original file metadata are available on exact historical
+execution snapshots. HTML comparisons label expired current/baseline evidence
+independently and keep recorded results unchanged.
 Create a short-lived link only after explicit sharing consent; copy it with a separate
 button. The displayed capability clears when hidden, closed, expired or navigating away.
 Link history contains metadata only, with pagination and individual revocation. It remains

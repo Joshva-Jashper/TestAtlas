@@ -5,7 +5,7 @@ private snapshot, per-test results, explanations and artifact links. **Compare w
 selects the preceding recorded terminal attempt in that run. The snapshot's baseline form also accepts
 another run/attempt pair from the same repository, including a different commit.
 
-This is read-only. It does not start a rerun, contact the application or a model, modify results,
+Viewing a snapshot or comparison is read-only. It does not start a rerun, contact the application or a model, modify results,
 reuse credentials or inspect raw artifacts. The baseline and selected attempt determine comparison
 direction; explicitly selecting a newer baseline is allowed. Only terminal functional suites with
 1–25 selected tests can be compared. Browser discovery observations are not functional test passes
@@ -56,6 +56,28 @@ Comparing an execution does not reconcile resources or release a worker lease. R
 are not read by comparison; authenticated downloads still perform their existing integrity checks.
 Restricted evidence remains restricted, with no reconstruction of omitted screenshots or traces.
 
+## Evidence in older attempts
+
+Every selected snapshot includes its complete recorded evidence inventory, including
+suite-level reports and files without a per-test outcome. Saved sizes, media types and
+SHA-256 hashes remain visible after expiry. This is metadata, not a new integrity check;
+owner downloads still verify the available bytes.
+
+The snapshot offers the same explicitly consented temporary-link creation, metadata
+history and individual revocation as the latest-run dashboard. These actions address
+the exact selected run/attempt/file, even after a newer execution exists. Viewing the
+page never issues a link. Signing-disabled or purged evidence retains link-history and
+revocation controls without offering new links.
+
+The HTML snapshot and comparison label evidence removed by retention. Current and
+baseline retention are observed independently; expiry on one side does not hide the
+other side's downloads. Expired paths appear as text rather than download links.
+Recorded outcomes, comparison counts, definitions and original hashes remain unchanged.
+The JSON comparison continues to describe original observations and artifact URLs;
+use `evidence-status` for retention state and expect 410 for purged downloads.
+An unavailable retention read returns a bounded 503 rather than presenting the HTML
+snapshot as if no purge had occurred. Retention may still change after a page loads.
+
 ## Authenticated API
 
 - `GET /api/v1/runs/{run}/executions?limit=20&before={attempt}` returns bounded metadata/counts,
@@ -76,5 +98,5 @@ before comparison; execution history validates its row identities. The new histo
 not replace or shadow the existing `/executions/latest` endpoint.
 
 Still to build: reviewed rerun controls with new credential input, multi-sample flaky-test analysis,
-performance baselines, environment-policy snapshots, aggregate trend charts, artifact retention and
+performance baselines, environment-policy snapshots, aggregate trend charts, automated retention and
 multi-tenant authorization. Current comparison does not prove complete application coverage.

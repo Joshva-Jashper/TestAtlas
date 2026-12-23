@@ -1,6 +1,7 @@
 """Authenticated bounded history and explicit execution snapshot comparisons."""
 
 import asyncio
+import sqlite3
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -108,6 +109,17 @@ async def execution_snapshot(
         if baseline_attempt_id is not None
         else None
     )
+    try:
+        current_purged = await asyncio.to_thread(_store(request).artifact_purge, attempt_id)
+        baseline_purged = (
+            await asyncio.to_thread(_store(request).artifact_purge, baseline_attempt_id)
+            if comparison is not None
+            else None
+        )
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        raise HTTPException(
+            503, "Evidence retention status unavailable. Refresh to retry."
+        ) from None
     return _page(
         comparison_document(
             plan,
@@ -116,5 +128,8 @@ async def execution_snapshot(
             baseline_run_id=baseline_run_id,
             baseline_attempt_id=baseline_attempt_id,
             comparison=comparison,
+            current_purged=bool(current_purged),
+            baseline_purged=bool(baseline_purged),
+            links_configured=request.app.state.artifact_grants is not None,
         )
     )
