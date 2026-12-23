@@ -163,48 +163,52 @@ def http_bootstrap(probe, work):
             probe.check("packaged_http_shutdown", process.returncode in (0, -signal.SIGTERM))
 
 
-def fixture_transport():
+def fixture_transport(files=None):
     import httpx
 
-    files = {
-        "package.json": json.dumps(
-            {
-                "scripts": {"start": "vite", "build": "vite build"},
-                "devDependencies": {"vite": "8.3.5"},
-                "volta": {"node": "24.9.0"},
-            }
-        ),
-        "package-lock.json": '{"lockfileVersion":3}',
-        ".nvmrc": "24.9.0\n",
-        "vite.config.js": "export default defineConfig({server:{port:3000}});",
-        "index.html": '<label for="name">Name</label><input id="name" type="text">',
-        "app/api/users/route.ts": "export function GET() { return Response.json({id:1}); }",
-        "openapi.json": json.dumps(
-            {
-                "openapi": "3.1.0",
-                "paths": {
-                    "/users": {
-                        "get": {
-                            "responses": {
-                                "200": {
-                                    "description": "Fixture response",
-                                    "content": {
-                                        "application/json": {
-                                            "schema": {
-                                                "type": "object",
-                                                "required": ["id"],
-                                                "properties": {"id": {"type": "integer"}},
+    files = (
+        files
+        if files is not None
+        else {
+            "package.json": json.dumps(
+                {
+                    "scripts": {"start": "vite", "build": "vite build"},
+                    "devDependencies": {"vite": "8.3.5"},
+                    "volta": {"node": "24.9.0"},
+                }
+            ),
+            "package-lock.json": '{"lockfileVersion":3}',
+            ".nvmrc": "24.9.0\n",
+            "vite.config.js": "export default defineConfig({server:{port:3000}});",
+            "index.html": '<label for="name">Name</label><input id="name" type="text">',
+            "app/api/users/route.ts": "export function GET() { return Response.json({id:1}); }",
+            "openapi.json": json.dumps(
+                {
+                    "openapi": "3.1.0",
+                    "paths": {
+                        "/users": {
+                            "get": {
+                                "responses": {
+                                    "200": {
+                                        "description": "Fixture response",
+                                        "content": {
+                                            "application/json": {
+                                                "schema": {
+                                                    "type": "object",
+                                                    "required": ["id"],
+                                                    "properties": {"id": {"type": "integer"}},
+                                                }
                                             }
-                                        }
-                                    },
+                                        },
+                                    }
                                 }
                             }
                         }
-                    }
-                },
-            }
-        ),
-    }
+                    },
+                }
+            ),
+        }
+    )
 
     def handler(request):
         path = request.url.path
