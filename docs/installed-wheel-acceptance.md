@@ -37,6 +37,11 @@ sandbox review, known-defect efficacy or deployment/recovery acceptance gates.
 
 ## Archived evidence
 
+The separate [packaged container probe](packaged-container-acceptance.md) now runs
+real queued UI/API execution from a fresh wheel on the prepared Docker fixture host,
+including evidence downloads and API restart. Its scope and artifact are separate
+from the runtime-only reports described here.
+
 Each Python job archives the wheel, locked runtime requirements and
 `installed-wheel-report.json` for 14 days in the workflow's
 `installed-wheel-python-VERSION` artifact. The JSON records Python/package version,

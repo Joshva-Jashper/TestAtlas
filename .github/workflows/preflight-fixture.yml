@@ -2,7 +2,7 @@ name: Offline preflight fixture
 
 on:
   push:
-    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution, codex/ui-interaction-tests, codex/static-ui-discovery, codex/live-dom-discovery, codex/evidence-failure-explanations, codex/ordered-ui-journeys, codex/request-only-test-credentials, codex/reviewed-api-workflows, codex/express-setup-profile, codex/express-redis-dependency, codex/durable-execution-queue, codex/queue-worker-health, codex/operator-reconciliation, codex/frontend-workspace, codex/openapi-query-contracts, codex/openapi-path-contracts, codex/api-array-contracts, codex/api-scalar-contracts, codex/evidence-retention, codex/expiring-evidence-links, codex/private-repository-planning, codex/private-repository-execution, codex/private-browser-discovery, codex/evidence-link-revocation, codex/evidence-storage-quota, codex/api-object-contracts, codex/api-header-contracts, codex/nullable-api-contracts, codex/ui-select-options, codex/static-select-discovery, codex/live-select-discovery, codex/checked-state-assertions, codex/automatic-checkbox-discovery, codex/static-form-journeys, codex/rendered-form-journeys, codex/private-workspace-flow, codex/evidence-dashboard-controls, codex/database-backup-recovery, codex/installed-wheel-acceptance, codex/known-defect-benchmark, codex/workspace-diagnostics, codex/evidence-storage-workspace, codex/historical-evidence-controls, codex/worker-environment-checks]
+    branches: [codex/milestone-2-preflight, codex/milestone-3-execution, codex/contract-test-execution, codex/ui-interaction-tests, codex/static-ui-discovery, codex/live-dom-discovery, codex/evidence-failure-explanations, codex/ordered-ui-journeys, codex/request-only-test-credentials, codex/reviewed-api-workflows, codex/express-setup-profile, codex/express-redis-dependency, codex/durable-execution-queue, codex/queue-worker-health, codex/operator-reconciliation, codex/frontend-workspace, codex/openapi-query-contracts, codex/openapi-path-contracts, codex/api-array-contracts, codex/api-scalar-contracts, codex/evidence-retention, codex/expiring-evidence-links, codex/private-repository-planning, codex/private-repository-execution, codex/private-browser-discovery, codex/evidence-link-revocation, codex/evidence-storage-quota, codex/api-object-contracts, codex/api-header-contracts, codex/nullable-api-contracts, codex/ui-select-options, codex/static-select-discovery, codex/live-select-discovery, codex/checked-state-assertions, codex/automatic-checkbox-discovery, codex/static-form-journeys, codex/rendered-form-journeys, codex/private-workspace-flow, codex/evidence-dashboard-controls, codex/database-backup-recovery, codex/installed-wheel-acceptance, codex/known-defect-benchmark, codex/workspace-diagnostics, codex/evidence-storage-workspace, codex/historical-evidence-controls, codex/worker-environment-checks, codex/packaged-container-acceptance]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   docker-fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -79,3 +79,36 @@ jobs:
           echo "TESTATLAS_EXPRESS_FIXTURE_IMAGE=$express_image" >> "$GITHUB_ENV"
       - name: Run offline install, build, readiness, and cancellation checks
         run: uv run --locked pytest tests/integration -q
+
+      - name: Build and install packaged-worker acceptance environment
+        run: |
+          uv build --python 3.12 --wheel --out-dir "$RUNNER_TEMP/container-wheel"
+          uv export --locked --no-dev --no-emit-project --format requirements.txt > "$RUNNER_TEMP/container-runtime.txt"
+          uv venv --python 3.12 "$RUNNER_TEMP/container-runtime"
+          uv pip install --python "$RUNNER_TEMP/container-runtime/bin/python" --require-hashes -r "$RUNNER_TEMP/container-runtime.txt"
+          uv pip install --python "$RUNNER_TEMP/container-runtime/bin/python" --no-deps "$RUNNER_TEMP"/container-wheel/*.whl
+          uv pip check --python "$RUNNER_TEMP/container-runtime/bin/python"
+      - name: Verify packaged HTTP planning, queued execution and evidence
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/container-runtime/bin/python" -I "$GITHUB_WORKSPACE/tests/acceptance/packaged_container.py" \
+            --wheel "$RUNNER_TEMP"/container-wheel/*.whl \
+            --source-commit "$GITHUB_SHA" \
+            --output "$RUNNER_TEMP/packaged-container-evidence" \
+            --app-image "$TESTATLAS_EXPRESS_FIXTURE_IMAGE" \
+            --runner-image "$TESTATLAS_RUNNER_FIXTURE_IMAGE" \
+            --app-seccomp "$TESTATLAS_DOCKER_SECCOMP" \
+            --app-apparmor "$GITHUB_WORKSPACE/tests/fixtures/preflight.apparmor" \
+            --runner-seccomp "$TESTATLAS_RUNNER_SECCOMP" \
+            --runner-apparmor "$GITHUB_WORKSPACE/tests/fixtures/runner.apparmor"
+      - name: Archive packaged execution provenance and synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-container-acceptance
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/packaged-container-evidence
+            ${{ runner.temp }}/container-wheel/*.whl
+            ${{ runner.temp }}/container-runtime.txt

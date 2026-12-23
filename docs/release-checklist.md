@@ -37,6 +37,15 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Packaged execution acceptance
+
+[Packaged container acceptance](packaged-container-acceptance.md) combines a fresh
+runtime-only wheel with HTTP intake/analysis/review/queueing, real offline UI/API
+execution, authenticated evidence and persisted dashboard results after restart.
+It archives exact controlled-fixture provenance and a deliberately failing contract
+alongside a healthy suite. This narrows the package-to-execution acceptance gap;
+the broader clean-host and independent security/deployment gates remain open.
+
 ## Worker configuration inspection
 
 The dedicated [worker inspector](worker-doctor.md) checks policy schemas, security
