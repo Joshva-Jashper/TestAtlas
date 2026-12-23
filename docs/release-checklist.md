@@ -37,6 +37,14 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Known-defect calibration
+
+[Known-defect acceptance](known-defect-benchmark.md) compares one unchanged generated
+UI/API suite with a healthy reference, eight modeled faults and a deliberately
+unasserted business-rule fault. It archives structured detections, misses, false
+failures and real browser evidence. This bounded fixture does not close broader
+known-defect efficacy, business-workflow or clean-host security acceptance gates.
+
 ## Installed-package acceptance
 
 [Installed-wheel acceptance](installed-wheel-acceptance.md) checks Python 3.12/3.13
