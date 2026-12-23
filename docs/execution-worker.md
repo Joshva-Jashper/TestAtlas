@@ -42,6 +42,10 @@ worker adapter. Provider configuration and AI behavioral-test generation remain 
 
 ## Dedicated worker configuration
 
+Use the read-only [worker configuration inspector](worker-doctor.md) to find missing
+profile/image/daemon prerequisites before consuming jobs. It never starts workloads
+or opens the run database, and does not replace controlled execution acceptance.
+
 First meet the deployment/security review requirements from `preflight-worker.md` and
 `runner-threat-model.md`. Use the same application policy/profiles as preflight, plus a separate
 approved runner image, seccomp profile, and loaded AppArmor profile. The runner image must contain

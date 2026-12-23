@@ -39,6 +39,11 @@ workflow; distributed scheduling and leases are still future work.
 
 ## Dedicated worker requirements
 
+For a worker configured for both setup and test execution, the read-only
+[worker inspector](worker-doctor.md) checks policy files, reported daemon capabilities
+and preloaded images before any run is selected. Successful inspection is not runtime
+readiness or a security approval.
+
 This adapter is experimental and is not approved for arbitrary hosted repositories. First satisfy
 the independent security review and adversarial validation in `runner-threat-model.md`.
 
