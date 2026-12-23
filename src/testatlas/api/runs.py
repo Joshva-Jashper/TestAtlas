@@ -129,7 +129,7 @@ async def workspace_diagnostics(request: Request):
             execution=execution.backend is not None and execution.policy is not None,
             sharing=request.app.state.artifact_grants is not None,
         )
-    except (sqlite3.Error, OSError, ValueError):
+    except (sqlite3.Error, OSError, ValueError, TypeError):
         raise HTTPException(
             503, "Workspace diagnostics unavailable. Inspect storage and retry."
         ) from None
@@ -239,7 +239,7 @@ async def worker_dashboard(request: Request):
     diagnostics = await workspace_diagnostics(request)
     try:
         audits, pending = await asyncio.to_thread(read_dashboard_details, _store(request).path)
-    except (sqlite3.Error, OSError, ValueError):
+    except (sqlite3.Error, OSError, ValueError, TypeError):
         raise HTTPException(
             503, "Workspace diagnostics unavailable. Inspect storage and retry."
         ) from None

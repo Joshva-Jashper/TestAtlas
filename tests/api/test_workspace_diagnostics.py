@@ -156,7 +156,9 @@ def test_slot_reservations_cleanup_holds_and_full_capacity_are_preserved(tmp_pat
         assert store.get_execution(attempt.run_id, owner) == attempt
 
 
-@pytest.mark.parametrize("damage", ["missing_policy", "missing_database", "broken_schema"])
+@pytest.mark.parametrize(
+    "damage", ["missing_policy", "missing_database", "broken_schema", "invalid_policy"]
+)
 def test_unavailable_diagnostics_fail_closed_without_repair_or_exception_echo(tmp_path, damage):
     app, _ = application(tmp_path)
     with TestClient(app) as client:
@@ -165,11 +167,14 @@ def test_unavailable_diagnostics_fail_closed_without_repair_or_exception_echo(tm
             store.path.unlink()
         else:
             with store._connect() as db:
-                db.execute(
-                    "DELETE FROM evidence_storage_policy"
-                    if damage == "missing_policy"
-                    else "DROP TABLE executions"
-                )
+                if damage == "missing_policy":
+                    db.execute("DELETE FROM evidence_storage_policy")
+                elif damage == "invalid_policy":
+                    db.execute(
+                        "UPDATE evidence_storage_policy SET limit_bytes='private-policy-value'"
+                    )
+                else:
+                    db.execute("DROP TABLE executions")
         for path in (PATH, "/dashboard/workers"):
             response = client.get(path, auth=AUTH)
             assert (
@@ -184,6 +189,11 @@ def test_unavailable_diagnostics_fail_closed_without_repair_or_exception_echo(tm
                     assert (
                         db.execute("SELECT count(*) FROM evidence_storage_policy").fetchone()[0]
                         == 0
+                    )
+                elif damage == "invalid_policy":
+                    assert (
+                        db.execute("SELECT limit_bytes FROM evidence_storage_policy").fetchone()[0]
+                        == "private-policy-value"
                     )
                 else:
                     assert not db.execute(
