@@ -83,6 +83,73 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(base + "/")
                 playwright.expect(page.get_by_text("Your first run starts here")).to_be_visible()
+                page.get_by_role("link", name="Evidence storage", exact=True).click()
+                storage = page.locator("[data-storage-policy]")
+                apply = page.get_by_role("button", name="Apply storage limit", exact=True)
+                apply.click()
+                assert app.state.run_plan_store.path.exists()
+                assert page.request.get(base + "/api/v1/evidence-storage").json()["revision"] == 0
+                page.get_by_role("button", name="Use 100 MiB", exact=True).click()
+                playwright.expect(
+                    page.get_by_label("Evidence storage limit (bytes)")
+                ).to_have_value("104857600")
+                storage.locator("[name=reviewed]").check()
+                with page.expect_navigation():
+                    apply.click()
+                playwright.expect(storage.locator("[data-storage-revision]")).to_have_text("1")
+                assert (
+                    page.request.post(
+                        base + "/api/v1/evidence-storage",
+                        data={"limit_bytes": 209715200, "expected_revision": 1},
+                    ).status
+                    == 200
+                )
+                storage.locator("[name=reviewed]").check()
+                apply.click()
+                playwright.expect(storage.locator("[role=status]")).to_contain_text(
+                    "Policy changed elsewhere"
+                )
+                playwright.expect(apply).to_be_disabled()
+                with page.expect_navigation():
+                    page.get_by_role("button", name="Refresh status", exact=True).click()
+                playwright.expect(
+                    page.get_by_label("Evidence storage limit (bytes)")
+                ).to_have_value("209715200")
+                playwright.expect(storage.locator("[name=reviewed]")).not_to_be_checked()
+                storage.locator("[name=reviewed]").check()
+                page.evaluate(
+                    "dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))"
+                )
+                playwright.expect(storage.locator("[name=reviewed]")).not_to_be_checked()
+                page.get_by_role("button", name="Use 1 GiB", exact=True).click()
+                storage.locator("[name=reviewed]").check()
+                page.get_by_label("Evidence storage limit (bytes)").fill("104857600")
+                playwright.expect(storage.locator("[name=reviewed]")).not_to_be_checked()
+                marker = "private-storage-error-value"
+                page.route(
+                    "**/api/v1/evidence-storage",
+                    lambda route: route.fulfill(status=500, json={"detail": marker}),
+                )
+                storage.locator("[name=reviewed]").check()
+                apply.click()
+                playwright.expect(storage.locator("[role=status]")).to_contain_text(
+                    "Storage update could not be confirmed"
+                )
+                playwright.expect(storage.locator("[name=reviewed]")).not_to_be_checked()
+                assert marker not in page.content()
+                assert page.request.get(base + "/api/v1/evidence-storage").json()["revision"] == 2
+                page.unroute("**/api/v1/evidence-storage")
+                page.evaluate(
+                    "document.querySelector('[data-storage-policy]').dataset.revision = "
+                    "'9007199254740992'"
+                )
+                storage.locator("[name=reviewed]").check()
+                apply.click()
+                playwright.expect(storage.locator("[role=status]")).to_contain_text(
+                    "cannot be edited safely"
+                )
+                assert page.request.get(base + "/api/v1/evidence-storage").json()["revision"] == 2
+                page.get_by_role("link", name="Runs & repositories", exact=True).click()
                 page.get_by_label("GitHub repository URL").fill(
                     "https://github.com/example/missing"
                 )
@@ -181,6 +248,7 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                     base + "/dashboard/runs",
                     run_url,
                     base + "/dashboard/workers",
+                    base + "/dashboard/storage",
                     base + "/dashboard/guide",
                 ):
                     page.goto(url)

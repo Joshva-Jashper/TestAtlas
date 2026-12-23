@@ -137,6 +137,13 @@ def http_bootstrap(probe, work):
                     and diagnostics.json()["admission_guaranteed"] is False
                     and diagnostics.json()["execution_assessment"] == "no_execution_route_observed",
                 )
+                storage = client.get("/dashboard/storage", auth=OWNER)
+                probe.check(
+                    "packaged_storage_workspace",
+                    storage.status_code == 200
+                    and "data-storage-policy" in storage.text
+                    and storage.headers["cache-control"] == "no-store",
+                )
                 for name in ("workspace.js", "planning.js"):
                     asset = client.get("/api/v1/runs/" + name, auth=OWNER)
                     probe.check(

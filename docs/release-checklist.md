@@ -37,6 +37,13 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Evidence-capacity controls
+
+The owner [storage screen](evidence-storage.md#owner-dashboard-controls) exposes usage
+and explicit revision-checked quota updates. It does not purge artifacts or repair
+storage; a stale policy requires a refresh. SQLite remains the MVP persistence layer;
+Supabase migration is deferred until the release is complete.
+
 ## Workspace observations
 
 [Workspace diagnostics](workspace-diagnostics.md) exposes authenticated configuration,

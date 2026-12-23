@@ -1,11 +1,13 @@
 """Same-origin dashboard interactions, with no browser credential persistence."""
 
 from testatlas.web.evidence_links import SCRIPT as EVIDENCE_SCRIPT
+from testatlas.web.evidence_storage import SCRIPT as STORAGE_SCRIPT
 from testatlas.web.private_access import SCRIPT as PRIVATE_ACCESS_SCRIPT
 
 SCRIPT = (
     PRIVATE_ACCESS_SCRIPT
     + EVIDENCE_SCRIPT
+    + STORAGE_SCRIPT
     + r"""document.addEventListener("DOMContentLoaded", () => {
   const intake = document.querySelector("[data-repository-intake]");
   if (intake) {

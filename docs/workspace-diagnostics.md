@@ -48,7 +48,7 @@ Normal application startup retains its existing schema initialization behavior.
 ## Recovery actions
 
 The dashboard gives reason-specific guidance and links to worker/recovery guidance,
-storage-policy JSON and diagnostics JSON. No recovery mutation is exposed by this view.
+the evidence storage page and diagnostics JSON. No recovery mutation is exposed by this view.
 
 - Configure a dedicated worker and approved policies before expecting execution.
   Public credential-free jobs may use the queue. Private and credentialed runs need

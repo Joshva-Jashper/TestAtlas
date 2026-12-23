@@ -63,7 +63,7 @@ def status_panel(report):
         "<ul>" + "".join(f"<li>{_MESSAGES[reason]}</li>" for reason in report.reasons) + "</ul>"
         '<p><a href="/api/v1/runs/workspace/status">Inspect private diagnostics JSON</a> · '
         '<a href="/dashboard/guide#workers">Worker and recovery guidance</a> · '
-        '<a href="/api/v1/evidence-storage">Inspect evidence storage policy</a></p>'
+        '<a href="/dashboard/storage">Review evidence storage</a></p>'
         '<p class="help">No source, provider or Docker probe was performed. Observations are '
         "collected independently and can change after this page loads.</p></section>"
     )

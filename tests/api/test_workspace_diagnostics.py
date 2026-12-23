@@ -57,7 +57,7 @@ def test_owner_only_observations_and_dashboard_do_not_mutate_or_create_work(tmp_
         assert page.status_code == 200 and "Workspace diagnostics" in page.text
         assert "Runtime readiness has not been verified" in page.text
         assert "No execution route observed" in page.text
-        assert PATH in page.text and "/api/v1/evidence-storage" in page.text
+        assert PATH in page.text and "/dashboard/storage" in page.text
         assert AUTH[1] not in page.text + response.text
         assert str(store.path) not in page.text + response.text
         assert (
