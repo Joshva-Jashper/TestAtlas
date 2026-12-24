@@ -108,7 +108,7 @@ SCRIPT = (
   const refresh = () => {
     const editing = document.querySelector(
       "button:disabled,[aria-busy=true],[data-issued-link]:not([hidden])") ||
-      document.activeElement?.matches("input,select,textarea") ||
+      document.activeElement?.matches("input,select,textarea,button,a,summary,[tabindex]") ||
       [...document.querySelectorAll("input[type=password]")].some(input => input.value);
     if (editing) { setTimeout(refresh, 3000); return; }
     location.reload();
@@ -134,30 +134,64 @@ SCRIPT = (
   });
   const more = document.querySelector("[data-history-more]");
   if (more) more.addEventListener("click", async () => {
+    const requestedFocus = document.activeElement === more;
+    const mayMoveFocus = () => requestedFocus &&
+      (document.activeElement === more || document.activeElement === document.body);
+    let failed = false;
     more.disabled = true;
     const status = document.querySelector("[data-history-status]");
+    status.textContent = "Loading older executions…";
     try {
       const response = await fetch("/api/v1/runs/" + more.dataset.historyMore +
         "/executions?before=" + encodeURIComponent(more.dataset.before),
-        {credentials:"same-origin"});
-      if (!response.ok) throw new Error("Older executions could not be loaded.");
+        {credentials:"same-origin", cache:"no-store"});
+      if (!response.ok) throw new Error("history");
       const result = await response.json();
+      const uuid = value => typeof value === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+      if (!Array.isArray(result.items) || result.items.length > 20 ||
+          (result.next_before !== null && !uuid(result.next_before))) throw new Error("history");
       const list = document.querySelector("[data-history-items]");
+      const known = new Set([...list.querySelectorAll("li > a:first-child")]
+        .map(a => a.textContent));
+      const fragment = document.createDocumentFragment();
+      let firstLink = null;
       result.items.forEach(item => {
+        const execution = item.execution;
+        if (!uuid(execution.attempt_id) || execution.run_id !== more.dataset.historyMore ||
+            known.has(execution.attempt_id) ||
+            !["running","succeeded","failed","blocked","cancelled","timed_out"].includes(
+              execution.status)) throw new Error("history");
+        known.add(execution.attempt_id);
         const li = document.createElement("li");
         const link = document.createElement("a");
         link.href = "/dashboard/runs/" + more.dataset.historyMore + "/executions/" +
-          encodeURIComponent(item.execution.attempt_id);
-        link.textContent = item.execution.attempt_id;
-        li.append(link, " · " + item.execution.status);
-        list.append(li);
+          execution.attempt_id;
+        link.textContent = execution.attempt_id;
+        li.append(link, " · " + execution.status);
+        fragment.append(li);
+        if (!firstLink) firstLink = link;
       });
+      if (result.next_before !== null &&
+          result.next_before !== result.items.at(-1)?.execution.attempt_id) {
+        throw new Error("history");
+      }
+      list.append(fragment);
       more.dataset.before = result.next_before || "";
       more.hidden = !result.next_before;
       status.textContent = result.items.length ?
         "Older executions loaded." : "No older executions.";
-    } catch (error) { status.textContent = error.message; }
-    finally { more.disabled = false; }
+      if (mayMoveFocus()) {
+        if (firstLink) firstLink.focus();
+        else { status.tabIndex = -1; status.focus(); }
+      }
+    } catch {
+      failed = true;
+      status.textContent = "Older executions could not be loaded. Try again or refresh.";
+    } finally {
+      more.disabled = false;
+      if (failed && mayMoveFocus()) more.focus();
+    }
   });
   const picker = document.querySelector("[data-baseline-picker]");
   if (picker) {

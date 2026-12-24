@@ -84,6 +84,17 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(base + "/")
                 playwright.expect(page.get_by_text("Your first run starts here")).to_be_visible()
+                page.set_viewport_size({"width": 320, "height": 844})
+                page.keyboard.press("Tab")
+                playwright.expect(page.get_by_role("link", name="Skip to content")).to_be_focused()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                page.keyboard.press("Enter")
+                playwright.expect(page.locator("#workspace-content")).to_be_focused()
+                page.keyboard.press("Tab")
+                playwright.expect(
+                    page.get_by_role("link", name="View worker status")
+                ).to_be_focused()
+                page.set_viewport_size({"width": 1440, "height": 1000})
                 page.get_by_role("link", name="Evidence storage", exact=True).click()
                 storage = page.locator("[data-storage-policy]")
                 apply = page.get_by_role("button", name="Apply storage limit", exact=True)
@@ -167,6 +178,18 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                     page.get_by_role("heading", name="example/shop", exact=True)
                 ).to_be_visible()
                 run_url = page.url
+                page.set_viewport_size({"width": 390, "height": 844})
+                graph = page.get_by_role("region", name="UI and API module results", exact=True)
+                playwright.expect(graph).to_have_attribute("tabindex", "0")
+                graph.focus()
+                playwright.expect(graph).to_be_focused()
+                page.keyboard.press("ArrowRight")
+                page.wait_for_function(
+                    "() => document.querySelector('[aria-label=\"UI and API module results\"]')"
+                    ".scrollLeft > 0"
+                )
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                page.set_viewport_size({"width": 1440, "height": 1000})
                 page.get_by_label("Module type", exact=True).select_option("component")
                 playwright.expect(page.locator("[data-inventory-row]:visible")).to_have_count(1)
                 page.get_by_label("Find a module").fill("absent")
@@ -222,8 +245,85 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                         )
                     )
                 page.reload()
-                page.get_by_role("button", name="Load older executions").click()
+                more = page.get_by_role("button", name="Load older executions")
+                history_status = page.locator("[data-history-status]")
+                history_route = "**/executions?before=*"
+                tail = page.request.get(
+                    base
+                    + f"/api/v1/runs/{run_id}/executions?before="
+                    + more.get_attribute("data-before")
+                ).json()
+                assert len(tail["items"]) == 6
+                marker = "private-history-error-value"
+                page.route(
+                    history_route, lambda route: route.fulfill(status=500, json={"detail": marker})
+                )
+                more.focus()
+                page.keyboard.press("Enter")
+                playwright.expect(history_status).to_contain_text(
+                    "Older executions could not be loaded"
+                )
+                playwright.expect(more).to_be_focused()
+                playwright.expect(page.locator("[data-history-items] > li")).to_have_count(20)
+                assert marker not in page.content()
+                page.unroute(history_route)
+                page.route(
+                    history_route,
+                    lambda route: route.fulfill(
+                        status=200,
+                        json={
+                            "items": [tail["items"][0], {"execution": {"attempt_id": "invalid"}}],
+                            "next_before": None,
+                        },
+                    ),
+                )
+                page.keyboard.press("Enter")
+                playwright.expect(history_status).to_contain_text(
+                    "Older executions could not be loaded"
+                )
+                playwright.expect(more).to_be_focused()
+                playwright.expect(page.locator("[data-history-items] > li")).to_have_count(20)
+                page.unroute(history_route)
+                page.route(
+                    history_route,
+                    lambda route: route.fulfill(
+                        status=200,
+                        json={
+                            "items": [],
+                            "next_before": None,
+                        },
+                    ),
+                )
+                page.keyboard.press("Enter")
+                playwright.expect(history_status).to_have_text("No older executions.")
+                playwright.expect(history_status).to_be_focused()
+                playwright.expect(more).to_be_hidden()
+                page.unroute(history_route)
+                page.reload()
+                pending = []
+                page.evaluate("window.testHistoryHeld = false")
+
+                def hold_history(route):
+                    pending.append(route)
+                    page.evaluate("window.testHistoryHeld = true")
+
+                page.route(history_route, hold_history)
+                more.focus()
+                page.keyboard.press("Enter")
+                page.wait_for_function("() => window.testHistoryHeld === true")
+                module_search = page.get_by_label("Find a module")
+                module_search.focus()
+                pending[0].fulfill(status=200, json=tail)
                 playwright.expect(page.locator("[data-history-items] > li")).to_have_count(26)
+                playwright.expect(module_search).to_be_focused()
+                page.unroute(history_route)
+                page.reload()
+                more.focus()
+                page.keyboard.press("Enter")
+                playwright.expect(page.locator("[data-history-items] > li")).to_have_count(26)
+                playwright.expect(
+                    page.locator("[data-history-items] > li").nth(20).locator("a").first
+                ).to_be_focused()
                 page.goto(base + "/dashboard/runs")
                 page.get_by_label("Find a run").fill("absent")
                 playwright.expect(page.get_by_text("No runs match your filters.")).to_be_visible()
@@ -296,6 +396,19 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                         page.get_by_role("navigation", name="Workspace", exact=True)
                     ).to_be_visible()
                 assert page.locator("script:not([src])").count() == 0 and not errors
+                page.clock.install()
+                page.goto(base + "/dashboard/workers")
+                navigation = page.get_by_role("link", name="Runs & repositories", exact=True)
+                navigation.focus()
+                page.evaluate("window.keyboardPollSentinel = true")
+                page.clock.fast_forward(6000)
+                playwright.expect(navigation).to_be_focused()
+                assert page.evaluate("window.keyboardPollSentinel === true")
+                refresh = page.get_by_role("button", name="Refresh status", exact=True)
+                refresh.focus()
+                page.clock.fast_forward(3500)
+                playwright.expect(refresh).to_be_focused()
+                assert page.evaluate("window.keyboardPollSentinel === true") and not errors
             finally:
                 browser.close()
     finally:
