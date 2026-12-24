@@ -22,9 +22,9 @@ from pathlib import Path
 from uuid import UUID
 
 
-def support():
+def support(filename="installed_wheel.py"):
     spec = importlib.util.spec_from_file_location(
-        "wheel_support", Path(__file__).with_name("installed_wheel.py")
+        "acceptance_" + Path(filename).stem, Path(__file__).with_name(filename)
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -376,6 +376,7 @@ def workflow(args, helper, probe, work, output, report):
     from testatlas.sandbox.contracts import build_sandbox_run_request
     from testatlas.sandbox.source import GitHubSource, normalize_archive
 
+    recovery = support("packaged_recovery.py")
     backend, policy, files = asyncio.run(worker_configuration(args, probe))
     archive = source_archive(files, helper.SHA)
     (output / "fixture-source.zip").write_bytes(archive)
@@ -400,7 +401,10 @@ def workflow(args, helper, probe, work, output, report):
     database = work / "runs.sqlite3"
     app = create_app(
         settings=Settings(
-            _env_file=None, run_access_token=helper.OWNER[1], run_database_path=database
+            _env_file=None,
+            run_access_token=helper.OWNER[1],
+            run_database_path=database,
+            artifact_link_secret=recovery.ORIGINAL_KEY,
         ),
         github_transport=helper.fixture_transport(files),
     )
@@ -449,9 +453,13 @@ def workflow(args, helper, probe, work, output, report):
                 remaining.code == 0 and not remaining.stdout.strip(),
             )
         probe.check("exact_pinned_checkout_requests", len(source_calls) == 2)
+        recovery_fixture = recovery.prepare_fixture(client, report["scenarios"], probe)
     restarted = create_app(
         settings=Settings(
-            _env_file=None, run_access_token=helper.OWNER[1], run_database_path=database
+            _env_file=None,
+            run_access_token=helper.OWNER[1],
+            run_database_path=database,
+            artifact_link_secret=recovery.ORIGINAL_KEY,
         ),
         github_transport=helper.fixture_transport(files),
     )
@@ -488,6 +496,9 @@ def workflow(args, helper, probe, work, output, report):
                 and sha256(response.content).hexdigest() == artifact["sha256"]
                 and client.get(path, auth=None).status_code == 401,
             )
+    report["recovery"] = recovery.verify_recovery(
+        database, report["scenarios"], recovery_fixture, helper, probe, work, api_server
+    )
 
 
 def main():

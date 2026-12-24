@@ -37,6 +37,15 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Executed-evidence recovery acceptance
+
+The [controlled recovery drill](database-backup.md#controlled-executed-evidence-acceptance)
+uses the installed backup CLI after real packaged UI/API execution. It checks restored
+outcomes/evidence and explanation identity, preserves pending work without replay,
+requires operator review and verifies external evidence-link key rotation. Raw database
+copies and capability tokens are not CI artifacts. Deployment-specific activation,
+external resource reconciliation and independent security gates remain open.
+
 ## Earlier saved-run browsing
 
 [Saved-run pagination](saved-run-pagination.md) removes the dashboard's latest-50-only

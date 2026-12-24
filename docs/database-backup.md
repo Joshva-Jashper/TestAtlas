@@ -93,3 +93,31 @@ A database-only restore cannot roll back target-application state or reconstruct
 Docker resources. Practice recovery against a private inactive copy before relying on it
 for the supported-profile release. Clean-host deployment/recovery acceptance remains a
 separate release gate.
+
+## Controlled executed-evidence acceptance
+
+The [packaged container probe](packaged-container-acceptance.md) now rehearses recovery
+after real offline UI/API executions. It saves one additional pending job and a working
+temporary evidence link, shuts down the API/consumers, then runs the installed backup
+CLI to create, verify and restore a new private copy bound to the reviewed checksum.
+
+The restored copy is opened only for a loopback acceptance inspection with no execution
+backend/consumer. Both executions, completed jobs, explanation digests and all evidence
+downloads must match the originals. The pending job must remain queued without an
+attempt; no repository request or workload replay is permitted. Backup reports must
+flag that pending work and the need for operator review.
+
+The inspection configures a different fixture-only signing secret. The old link must
+still be unexpired and have active, unrevoked registry metadata, yet fail redemption.
+Owner downloads and a newly issued link must work. This tests external key rotation,
+not automatic registry revocation or automatic restoration approval.
+
+The CI report records snapshot/publication hashes, snapshot row counts, restored-artifact
+counts and recovery observations. Raw SQLite copies, signing keys and bearer capabilities
+are excluded from the uploaded artifact. The original database and snapshot must remain
+unchanged. The restored publication hash describes the new copy before inspection;
+issuing a fresh link deliberately changes only that acceptance copy's registry.
+
+This prepared-host fixture does not replace a deployment-specific recovery drill,
+external-resource reconciliation, backup-age/retention review or deliberate operator
+activation. Its pending job is never resumed by the probe.

@@ -202,3 +202,5 @@ The dedicated [worker inspector](docs/worker-doctor.md) checks configuration, pr
 [Packaged container acceptance](docs/packaged-container-acceptance.md) verifies reviewed HTTP planning, queued offline UI/API execution, private evidence and stored dashboard results after restart from a fresh wheel installation.
 
 [Saved-run pagination](docs/saved-run-pagination.md) lets owners browse earlier plans beyond the newest 50, with stable cursors and clearly page-scoped counts and filters.
+
+[Executed-evidence recovery acceptance](docs/database-backup.md#controlled-executed-evidence-acceptance) checks installed backup/restore of real results and evidence, preserved pending jobs without replay, and external evidence-link signing-key rotation.
