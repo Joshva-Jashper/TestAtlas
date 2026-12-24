@@ -139,3 +139,11 @@ Broader runtimes, arbitrary workflow inference, custom controls, deployed-URL
 intake, multi-tenant accounts and remembered credential vaults remain follow-up
 scope. Do not describe the supported-profile release as a general production
 service until its separate production gates are verified.
+
+## Offline result handoff
+
+[Execution reports](execution-reports.md) provide owner-only standalone HTML for
+latest or historical attempts, including outcome observations and original evidence
+metadata. They preserve missing outcomes, cleanup holds and retention state without
+exporting raw captures or temporary links. Metadata still requires review before
+sharing; this is not a public redaction service or a production sandbox sign-off.

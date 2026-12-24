@@ -57,6 +57,7 @@ from testatlas.web.dashboard import render_dashboard
 from testatlas.web.evidence_inventory import evidence_inventory
 from testatlas.web.evidence_storage import storage_page
 from testatlas.web.execution_comparisons import history_html
+from testatlas.web.execution_report import report_link
 from testatlas.web.failure_explanations import render_failure_explanation
 from testatlas.web.private_access import private_run_access
 from testatlas.web.source_planning import SCRIPT, render_source_panel
@@ -363,6 +364,7 @@ async def run_page(run_id: UUID, request: Request) -> HTMLResponse:
             f"<p>Reason: {execution.reason_code or 'none'}. "
             f"Cleanup confirmed: {str(execution.cleanup_confirmed).lower()}.</p>"
         )
+        execution_html += report_link(run_id, execution.attempt_id)
         purge = await asyncio.to_thread(_store(request).artifact_purge, execution.attempt_id)
         display_execution = execution.model_copy(update={"artifacts": ()}) if purge else execution
         definitions = {test.test_id: test for test in plan.tests}
