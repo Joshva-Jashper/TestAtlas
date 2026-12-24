@@ -33,6 +33,13 @@ images, and controlled AppArmor/seccomp profiles. It then:
    Both scenarios must include a real UI screenshot and trace.
 7. Restarts the API against the same SQLite file and rechecks the exact saved
    executions, historical inventories, authenticated evidence and checksums.
+8. Preserves an additional pending job and a working short-lived evidence link, then
+   stops API/consumer contexts. The installed backup CLI creates/verifies a snapshot
+   and restores it only to a new private path, requiring operator review.
+9. Opens that copy for loopback inspection with a rotated fixture signing key and no
+   worker backend. It verifies completed jobs, outcomes, explanation digests and all
+   restored artifact checksums, without replaying pending work or fetching a repository.
+   The original unexpired link must be rejected while owner/new-link downloads work.
 
 The healthy suite selects a UI fill/value check and a correct JSON API operation;
 both must pass. The known-defect suite adds an API response whose declared integer
@@ -57,7 +64,10 @@ from application metadata are never used as host output paths.
 The report includes the source commit, Python version, wheel hash, verified package
 file count, passed check names, digest-pinned images, security/limit configuration,
 profile hashes, fixture archive hash and the complete saved plans/jobs/executions
-and structured explanations for both scenarios. A failure records the failed check
+and structured explanations for both scenarios. Recovery metadata records snapshot
+hashes/counts, preservation of pending work and signing-key rotation observations.
+Raw SQLite snapshots, fixture signing keys and bearer capabilities are not archived.
+A failure records the failed check
 and exception type; partial evidence is retained by the workflow's `always()` upload.
 Missing/failed execution reports are not passing acceptance. Reports contain only
 controlled fixture data; do not repurpose this capture for real application secrets.
@@ -70,7 +80,8 @@ clean-host operator installation, standalone CLI/queue daemon startup, real priv
 GitHub access, BYOK behavior, Redis deployment, all browser/runtimes, or independent
 security enforcement. The profiles and dependency cache are fixtures, not production
 approval. Broader adversarial isolation review, deployment configuration, backup/
-rollback acceptance and the release-candidate review remain separate gates.
+rollback activation/reconciliation and the release-candidate review remain separate
+gates. See [the recovery drill's scope](database-backup.md#controlled-executed-evidence-acceptance).
 
 Run manually with the workflow's **Run workflow** action on the intended commit.
 Review that run's report, wheel and evidence together; do not combine artifacts
