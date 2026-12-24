@@ -31,6 +31,9 @@ class RunPlanStore:
                 "CREATE TABLE IF NOT EXISTS run_plans "
                 "(id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL)"
             )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS run_plan_order ON run_plans(created_at DESC,id DESC)"
+            )
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=5)
@@ -50,11 +53,38 @@ class RunPlanStore:
         return SavedRunPlan.model_validate_json(row[0]) if row else None
 
     def list_recent(self) -> list[SavedRunPlan]:
+        return self.list_page()[0]
+
+    def list_page(self, *, limit=50, before=None):
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise ValueError("Run page limit must be 1..50")
+
+        def decode(row):
+            plan = SavedRunPlan.model_validate_json(row[2])
+            if str(plan.run_id) != row[0] or plan.created_at.isoformat() != row[1]:
+                raise ValueError("Saved run identity or timestamp mismatch")
+            return plan
+
         with self._connect() as db:
+            db.execute("BEGIN")
+            where, values = "", ()
+            if before is not None:
+                cursor = db.execute(
+                    "SELECT id,created_at,payload FROM run_plans WHERE id=?", (str(before),)
+                ).fetchone()
+                if cursor is None:
+                    raise LookupError("Run cursor not found")
+                decode(cursor)
+                where = "WHERE created_at < ? OR (created_at = ? AND id < ?) "
+                values = (cursor[1], cursor[1], cursor[0])
             rows = db.execute(
-                "SELECT payload FROM run_plans ORDER BY created_at DESC, id DESC LIMIT 50"
+                "SELECT id,created_at,payload FROM run_plans "
+                + where
+                + "ORDER BY created_at DESC, id DESC LIMIT ?",
+                (*values, limit + 1),
             ).fetchall()
-        return [SavedRunPlan.model_validate_json(row[0]) for row in rows]
+        plans = [decode(row) for row in rows]
+        return plans[:limit], plans[limit - 1].run_id if len(plans) > limit else None
 
     def list_reconciliations(self):
         with self._connect() as db:

@@ -200,3 +200,5 @@ Owners can now use the [Evidence storage screen](docs/evidence-storage.md#owner-
 The dedicated [worker inspector](docs/worker-doctor.md) checks configuration, profile hashes and reported Docker/image prerequisites without opening the run database or starting workloads.
 
 [Packaged container acceptance](docs/packaged-container-acceptance.md) verifies reviewed HTTP planning, queued offline UI/API execution, private evidence and stored dashboard results after restart from a fresh wheel installation.
+
+[Saved-run pagination](docs/saved-run-pagination.md) lets owners browse earlier plans beyond the newest 50, with stable cursors and clearly page-scoped counts and filters.

@@ -4,6 +4,7 @@ import os
 import socket
 import threading
 import time
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import httpx
@@ -229,6 +230,43 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                 page.get_by_label("Find a run").fill("shop")
                 page.get_by_label("Latest execution", exact=True).select_option("blocked")
                 playwright.expect(page.locator("[data-run-row]:visible")).to_have_count(1)
+                for number in range(1, 61):
+                    archived = plan.model_copy(
+                        update={
+                            "run_id": UUID(int=number),
+                            "created_at": plan.created_at - timedelta(days=1),
+                            "repository_access": "private" if number == 1 else "public",
+                            "inventory": plan.inventory.model_copy(
+                                update={
+                                    "repository": "example/archived-private"
+                                    if number == 1
+                                    else "example/archive",
+                                }
+                            ),
+                        }
+                    )
+                    app.state.run_plan_store.save(archived)
+                page.goto(base + "/dashboard/runs")
+                playwright.expect(page.locator("[data-run-row]")).to_have_count(50)
+                page.get_by_label("Find a run").fill("archive")
+                page.get_by_role("link", name="Older saved runs", exact=True).click()
+                older_url = page.url
+                playwright.expect(page.locator("[data-run-row]")).to_have_count(11)
+                playwright.expect(page.get_by_label("Find a run")).to_have_value("")
+                playwright.expect(
+                    page.get_by_role("link", name="Older saved runs", exact=True)
+                ).to_have_count(0)
+                page.get_by_label("Find a run").fill("archived-private")
+                playwright.expect(page.locator("[data-run-row]:visible")).to_have_count(1)
+                page.get_by_role("link", name="example/archived-private", exact=True).click()
+                assert page.url.endswith("/dashboard/runs/" + str(UUID(int=1)))
+                page.goto(older_url)
+                page.set_viewport_size({"width": 390, "height": 844})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                page.get_by_role("link", name="Back to latest runs", exact=True).click()
+                playwright.expect(page.locator("[data-run-row]")).to_have_count(50)
+                playwright.expect(page.get_by_label("Find a run")).to_have_value("")
+                page.set_viewport_size({"width": 1440, "height": 1000})
                 page.get_by_role("link", name="Queue & workers", exact=True).click()
                 playwright.expect(
                     page.get_by_role("heading", name="Dispatch status")
@@ -246,6 +284,7 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                 page.set_viewport_size({"width": 390, "height": 844})
                 for url in (
                     base + "/dashboard/runs",
+                    older_url,
                     run_url,
                     base + "/dashboard/workers",
                     base + "/dashboard/storage",

@@ -37,6 +37,13 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Earlier saved-run browsing
+
+[Saved-run pagination](saved-run-pagination.md) removes the dashboard's latest-50-only
+browsing limit while preserving bounded reads, page-scoped filters/counts and exact
+private run links. Stable cursors and read-only history reads cover that workflow gap;
+broader release, deployment and security acceptance remains separate.
+
 ## Packaged execution acceptance
 
 [Packaged container acceptance](packaged-container-acceptance.md) combines a fresh
