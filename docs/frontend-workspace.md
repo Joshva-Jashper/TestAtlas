@@ -82,11 +82,14 @@ use the authenticated artifact endpoint. See [evidence links](evidence-links.md)
 - GitHub tokens, model keys and test credentials are neither persisted in browser storage nor rendered back from saved
   settings. Existing provider/source-sharing and test-credential consent remain mandatory. Keys are
   cleared before requests are sent; credentialed runs omit raw captures as before.
-- Polling defers refresh while a field is focused, a password/key is entered, or a request is in flight.
+- Polling defers refresh while an interactive control or keyboard region is focused,
+  a password/key is entered, or a request is in flight.
   Refresh occurs only while idle on active run/queue views or the worker-status page.
 - Keyboard focus, skip navigation, semantic labels, textual status badges, collapsible definitions and
   responsive navigation support desktop and mobile use. Wide module/result tables scroll within their
   own containers rather than expanding the page.
+  [Keyboard interaction](workspace-keyboard.md) covers named scroll regions, skip-target focus,
+  history-page focus handoff and explicit status refresh without losing the user's place.
 
 For private intake, select **Private**, supply a repository-scoped read-only GitHub token and
 explicitly authorize access. On the saved private run, supply a fresh token and consent before source

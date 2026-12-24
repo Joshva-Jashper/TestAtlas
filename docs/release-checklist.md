@@ -37,6 +37,14 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Workspace keyboard improvements
+
+[Keyboard interaction](workspace-keyboard.md) adds a focusable skip target and named
+table regions, preserves the user's focus during history loading and idle polling,
+and provides explicit status refresh. API, Chromium and package checks cover these
+specific interactions. Full frontend/screen-reader/cross-browser acceptance above
+remains open.
+
 ## Executed-evidence recovery acceptance
 
 The [controlled recovery drill](database-backup.md#controlled-executed-evidence-acceptance)

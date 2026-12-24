@@ -5,7 +5,7 @@ from html import escape
 from urllib.parse import urlencode
 
 from testatlas.web.evidence_inventory import artifact_links, evidence_inventory
-from testatlas.web.workspace import document
+from testatlas.web.workspace import document, table_region_open
 
 LABELS = {
     "new_failure": "New failure",
@@ -81,7 +81,9 @@ def _comparison_body(
     if attempt.restricted_evidence:
         html += "<p>Credential-protected attempt: raw captures were omitted.</p>"
     html += (
-        "<table><thead><tr><th>Check</th><th>Recorded outcome</th>"
+        table_region_open("Selected execution results") + '<table><caption class="visually-hidden">'
+        "Recorded outcomes for the selected execution</caption>"
+        "<thead><tr><th>Check</th><th>Recorded outcome</th>"
         "<th>Evidence</th></tr></thead><tbody>"
     )
     for case in report.cases:
@@ -90,7 +92,7 @@ def _comparison_body(
             f"<tr><td>{escape(case.title)}</td><td>{case.status}: "
             f"{escape(case.summary)}</td><td>{links or 'No per-test artifacts'}</td></tr>"
         )
-    html += "</tbody></table>"
+    html += "</tbody></table></div>"
     html += evidence_inventory(attempt, configured=links_configured, purged=current_purged)
     html += "</section>"
     if plan.suite_kind == "discovery" or attempt.status == "running":
@@ -146,7 +148,9 @@ def _comparison_body(
         + "</p>"
     )
     html += (
-        "<table><thead><tr><th>Change</th><th>Baseline</th><th>Current</th>"
+        table_region_open("Observed execution changes") + '<table><caption class="visually-hidden">'
+        "Observed changes against the selected baseline</caption>"
+        "<thead><tr><th>Change</th><th>Baseline</th><th>Current</th>"
         "<th>Duration difference</th></tr></thead><tbody>"
     )
 
@@ -181,7 +185,7 @@ def _comparison_body(
         {"baseline_run_id": baseline.run_id, "baseline_attempt_id": baseline.attempt_id}
     )
     html += (
-        f'</tbody></table><p><a href="{api_root}/comparison?{escape(query, quote=True)}">'
+        f'</tbody></table></div><p><a href="{api_root}/comparison?{escape(query, quote=True)}">'
         "Private JSON comparison</a></p></section></html>"
     )
     return html
@@ -189,8 +193,6 @@ def _comparison_body(
 
 def comparison_document(plan, attempt, report, **kwargs):
     body = _comparison_body(plan, attempt, report, **kwargs).removesuffix("</html>")
-    body = body.replace("<table>", '<div class="table-scroll"><table>')
-    body = body.replace("</table>", "</table></div>")
     return document(
         "Execution snapshot",
         body,

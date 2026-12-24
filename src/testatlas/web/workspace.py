@@ -264,7 +264,7 @@ margin:18px 0}.toolbar label{min-width:170px;
 flex:1;
 max-width:420px}
 .toolbar input,.toolbar select{margin-bottom:0}.table-scroll{overflow-x:auto;
-max-width:100%}table{
+max-width:100%}.table-scroll:focus-visible{outline-offset:-3px}table{
 width:100%;
 border-collapse:collapse;
 font-size:.9375rem}th{text-align:left;
@@ -395,7 +395,9 @@ white-space:nowrap;
 border:0}[hidden]{display:none!important}:focus-visible{outline:3px solid #8872ef;
 
 outline-offset:3px}.skip-link{position:fixed;
-left:250px;
+left:12px;
+max-width:calc(100vw - 24px);
+overflow-wrap:anywhere;
 top:-60px;
 background:#fff;
 padding:14px;
@@ -507,7 +509,7 @@ def document(title, body, *, active="runs", script=True):
         '<div class="topbar"><span>Workspace / ' + escape(title) + "</span>"
         '<div class="owner"><span>Single-owner workspace</span>'
         '<div class="owner-badge" aria-label="Private workspace">T</div></div></div>'
-        f'<main class="content" id="workspace-content">{body}'
+        f'<main class="content" id="workspace-content" tabindex="-1">{body}'
         '<p class="footer-note">TestAtlas · A saved plan is not an execution result. '
         "Only recorded observations count as results.</p></main></div>" + scripts + "</body></html>"
     )
@@ -526,6 +528,13 @@ def badge(status):
         else ""
     )
     return f'<span class="chip {tone}">{escape(status.replace("_", " "))}</span>'
+
+
+def table_region_open(label):
+    return (
+        '<div class="table-scroll" role="region" tabindex="0" '
+        f'aria-label="{escape(label, quote=True)}">'
+    )
 
 
 def metrics(items):
@@ -552,7 +561,11 @@ def run_header(plan, execution):
         f'<span class="mono">{plan.inventory.commit_sha[:12]}</span> · '
         f"{plan.repository_access} repository · {escape(plan.suite_kind)} suite · "
         f"{badge(execution.status if execution else 'not_run')}"
-        '</p></div><a class="button secondary" href="/dashboard/runs">All runs</a></header>'
+        '</p></div><div class="actions"><button class="secondary" data-refresh '
+        'aria-describedby="run-refresh-help">Refresh status</button>'
+        '<a class="button secondary" href="/dashboard/runs">All runs</a>'
+        '<span class="help" id="run-refresh-help">Reloading clears request-only inputs.</span>'
+        "</div></header>"
         + metrics(
             (
                 ("Discovered modules", len(plan.inventory.modules), "Path-backed inventory"),
@@ -605,7 +618,9 @@ def inventory_panel(plan):
         '<option value="component">Components</option>'
         '<option value="service">Services</option>'
         '<option value="existing_test">Existing tests</option>'
-        '</select></label></div><div class="table-scroll"><table><caption class="visually-hidden">'
+        "</select></label></div>"
+        + table_region_open("Repository module inventory")
+        + '<table><caption class="visually-hidden">'
         "Discovered source modules and selected test coverage</caption>"
         "<thead><tr><th>Source module</th>"
         "<th>Type</th><th>Route</th><th>Selected</th><th>Coverage</th></tr></thead>"
@@ -688,7 +703,9 @@ def home_page(plans, executions, *, before=None, next_before=None):
                     "timed_out",
                 )
             )
-            + '</select></label></div><div class="table-scroll"><table>'
+            + "</select></label></div>"
+            + table_region_open("Saved run plans")
+            + "<table>"
             '<caption class="visually-hidden">Saved repository plans</caption>'
             "<thead><tr><th>Repository / suite</th><th>Commit</th><th>Setup</th>"
             "<th>Latest execution</th><th>Created</th></tr></thead><tbody>"
@@ -805,7 +822,10 @@ def workers_page(health, audits, pending, diagnostics):
         body += "<p>No active queue requests.</p>"
     else:
         body += (
-            '<div class="table-scroll"><table><thead><tr><th>Repository</th><th>Status</th>'
+            table_region_open("Active execution requests")
+            + '<table><caption class="visually-hidden">'
+            "Active queued and running execution requests</caption>"
+            "<thead><tr><th>Repository</th><th>Status</th>"
             "<th>Job</th><th>Cancellation</th></tr></thead><tbody>"
         )
         for job, repository in pending:

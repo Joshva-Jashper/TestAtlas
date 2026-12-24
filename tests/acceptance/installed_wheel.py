@@ -129,6 +129,10 @@ def http_bootstrap(probe, work):
                     and "Your first run starts here" in page.text
                     and page.headers["cache-control"] == "no-store",
                 )
+                probe.check(
+                    "packaged_keyboard_skip_target",
+                    'id="workspace-content" tabindex="-1"' in page.text,
+                )
                 diagnostics = client.get("/api/v1/runs/workspace/status", auth=OWNER)
                 probe.check(
                     "packaged_workspace_diagnostics",

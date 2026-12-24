@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from testatlas.domain.dashboard import ModuleTestSummary, TestStatus
-from testatlas.web.workspace import document
+from testatlas.web.workspace import document, table_region_open
 
 router = APIRouter(tags=["dashboard"])
 
@@ -133,7 +133,7 @@ def render_dashboard(modules: Sequence[ModuleTestSummary], *, fragment=False) ->
             for status in _STATUS_ORDER
         )
         content = (
-            '<div class="table-scroll"><table class="module-table">'
+            table_region_open("UI and API module results") + '<table class="module-table">'
             '<caption class="visually-hidden">'
             "Test counts and outcomes by module"
             "</caption><thead><tr>"
