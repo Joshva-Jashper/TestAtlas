@@ -47,6 +47,7 @@ from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 from testatlas.services.worker_tasks import durable_write
 from testatlas.services.workspace_status import (
+    ObservationStore,
     read_capacity,
     read_dashboard_details,
     read_queue,
@@ -188,7 +189,32 @@ async def workspace_script() -> Response:
 
 @router.get("/api/v1/runs", response_model=list[SavedRunPlan])
 async def list_runs(request: Request) -> list[SavedRunPlan]:
-    return await asyncio.to_thread(_store(request).list_recent)
+    return (await paginated_runs(request, limit=50, before=None)).items
+
+
+class RunPlanPage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    items: list[SavedRunPlan] = Field(max_length=50)
+    next_before: UUID | None
+
+
+@router.get("/api/v1/runs/page", response_model=RunPlanPage)
+async def paginated_runs(
+    request: Request, limit: int = Query(default=50, ge=1, le=50), before: UUID | None = None
+):
+    try:
+        plans, next_before = await asyncio.to_thread(
+            ObservationStore(_store(request).path).list_page, limit=limit, before=before
+        )
+        return RunPlanPage(items=plans, next_before=next_before)
+    except LookupError:
+        raise HTTPException(404, "Saved run cursor not found. Return to the latest runs.") from None
+    except (ValueError, TypeError):
+        raise HTTPException(409, "Stored run history requires review.") from None
+    except (sqlite3.Error, OSError):
+        raise HTTPException(
+            503, "Saved run history unavailable. Inspect storage and retry."
+        ) from None
 
 
 @router.get("/api/v1/runs/{run_id}", response_model=SavedRunPlan)
@@ -227,12 +253,32 @@ def _page(html: str) -> HTMLResponse:
 
 
 @router.get("/dashboard/runs", response_class=HTMLResponse, include_in_schema=False)
-async def runs_page(request: Request) -> HTMLResponse:
-    plans = await asyncio.to_thread(_store(request).list_recent)
-    executions = await asyncio.gather(
-        *(asyncio.to_thread(_store(request).latest_execution, plan.run_id) for plan in plans)
-    )
-    return _page(home_page(plans, executions))
+async def runs_page(request: Request, before: UUID | None = None) -> HTMLResponse:
+    page = await paginated_runs(request, limit=50, before=before)
+    try:
+        executions = await asyncio.gather(
+            *(
+                asyncio.to_thread(
+                    ObservationStore(_store(request).path).latest_execution, plan.run_id
+                )
+                for plan in page.items
+            )
+        )
+        if any(
+            execution is not None
+            and (
+                execution.run_id != plan.run_id or execution.commit_sha != plan.inventory.commit_sha
+            )
+            for plan, execution in zip(page.items, executions, strict=True)
+        ):
+            raise ValueError("Execution identity mismatch")
+    except (ValueError, TypeError):
+        raise HTTPException(409, "Stored run history requires review.") from None
+    except (sqlite3.Error, OSError):
+        raise HTTPException(
+            503, "Saved run history unavailable. Inspect storage and retry."
+        ) from None
+    return _page(home_page(page.items, executions, before=before, next_before=page.next_before))
 
 
 @router.get("/dashboard/storage", response_class=HTMLResponse, include_in_schema=False)

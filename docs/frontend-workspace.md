@@ -69,7 +69,9 @@ use the authenticated artifact endpoint. See [evidence links](evidence-links.md)
 ## Interaction and data rules
 
 - Summary counts use saved plans and latest actual outcomes, with their scope stated. They never
-  fabricate a sample pass rate. The run list displays the latest 50 plans.
+  fabricate a sample pass rate. Saved runs have bounded 50-plan pages with **Older saved runs**
+  and **Back to latest runs** navigation. Counts and filters apply only to the displayed page.
+  See [saved-run pagination](saved-run-pagination.md).
 - Discovery inspections are labelled separately from functional test execution. Uncovered modules
   remain in the inventory even when no tests target them.
 - Baseline selectors show supported saved plans for the same repository and the latest 20 executions

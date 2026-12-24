@@ -144,6 +144,13 @@ def http_bootstrap(probe, work):
                     and "data-storage-policy" in storage.text
                     and storage.headers["cache-control"] == "no-store",
                 )
+                run_page = client.get("/api/v1/runs/page?limit=1", auth=OWNER)
+                probe.check(
+                    "packaged_saved_run_pagination",
+                    run_page.status_code == 200
+                    and run_page.json() == {"items": [], "next_before": None}
+                    and run_page.headers["cache-control"] == "no-store",
+                )
                 for name in ("workspace.js", "planning.js"):
                     asset = client.get("/api/v1/runs/" + name, auth=OWNER)
                     probe.check(

@@ -615,7 +615,7 @@ def inventory_panel(plan):
     )
 
 
-def home_page(plans, executions):
+def home_page(plans, executions, *, before=None, next_before=None):
     completed = sum(bool(entry and entry.outcomes) for entry in executions)
     failed = sum(bool(entry and entry.status == "failed") for entry in executions)
     body = (
@@ -625,7 +625,7 @@ def home_page(plans, executions):
         '<a class="button secondary" href="/dashboard/workers">View worker status</a></header>'
         + metrics(
             (
-                ("Saved runs shown", len(plans), "Most recent 50 plans"),
+                ("Saved runs shown", len(plans), "Up to 50 plans on this page"),
                 (
                     "Discovered modules",
                     sum(len(plan.inventory.modules) for plan in plans),
@@ -656,13 +656,22 @@ def home_page(plans, executions):
         f"<p>{len(plans)} shown · Plans and execution results are kept separate</p></div>"
     )
     if not plans:
-        body += (
-            '<div class="empty-state"><div class="empty-icon" aria-hidden="true">▦</div>'
-            "<h3>Your first run starts here</h3><p>Paste a repository URL above to discover "
-            "modules and create a saved plan. Your runs will appear here.</p></div>"
-        )
+        if before is not None:
+            body += (
+                '<div class="empty-state"><h3>No older saved runs</h3>'
+                "<p>This cursor has reached the end of saved history. "
+                "Return to the latest runs to start again.</p></div>"
+            )
+        else:
+            body += (
+                '<div class="empty-state"><div class="empty-icon" aria-hidden="true">▦</div>'
+                "<h3>Your first run starts here</h3><p>Paste a repository URL above to discover "
+                "modules and create a saved plan. Your runs will appear here.</p></div>"
+            )
     else:
         body += (
+            '<p class="help">Search and status filters apply to this page only. '
+            "Page navigation resets filters.</p>"
             '<div class="toolbar"><label>Find a run<input type="search" data-run-search '
             'placeholder="Search repository, commit or suite"></label><label>Latest execution'
             '<select data-run-status aria-label="Latest execution">'
@@ -701,6 +710,13 @@ def home_page(plans, executions):
             '</tbody></table></div><p class="muted" data-run-empty hidden>'
             "No runs match your filters.</p>"
         )
+    if before is not None or next_before is not None:
+        body += '<nav class="run-nav" aria-label="Saved run pages">'
+        if before is not None:
+            body += '<a href="/dashboard/runs">Back to latest runs</a>'
+        if next_before is not None:
+            body += f'<a href="/dashboard/runs?before={next_before}">Older saved runs</a>'
+        body += "</nav>"
     body += (
         '<p class="help">Open a run to review verified outcomes and evidence.</p></section>'
         '<div class="flow-grid"><article class="flow-card"><span>Discover</span>'
