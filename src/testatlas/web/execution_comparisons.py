@@ -5,6 +5,7 @@ from html import escape
 from urllib.parse import urlencode
 
 from testatlas.web.evidence_inventory import artifact_links, evidence_inventory
+from testatlas.web.execution_report import report_link
 from testatlas.web.workspace import document, table_region_open
 
 LABELS = {
@@ -78,6 +79,7 @@ def _comparison_body(
         f"{str(attempt.cleanup_confirmed).lower()}.</p><p>{escape(report.summary)}</p>"
         f'<p><a href="{api_root}/explanation">Private JSON explanation</a></p>'
     )
+    html += report_link(plan.run_id, attempt.attempt_id)
     if attempt.restricted_evidence:
         html += "<p>Credential-protected attempt: raw captures were omitted.</p>"
     html += (

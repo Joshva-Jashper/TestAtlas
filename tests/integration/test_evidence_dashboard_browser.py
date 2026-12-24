@@ -324,3 +324,49 @@ def test_issue_errors_do_not_render_response_secrets_or_external_urls(evidence_w
     panel.locator("summary").click()
     expect(panel.locator("[data-issued-link]")).to_be_hidden()
     expect(panel.locator("[data-link-value]")).to_have_value("")
+
+
+def test_execution_report_download_opens_offline_without_network(evidence_workspace, tmp_path):
+    page, guest, app, attempt, root, base, body, urls, expect = evidence_workspace
+    store = app.state.run_plan_store
+    plan = store.get(attempt.run_id)
+    hostile_title = (
+        '<script src="https://example.invalid/report.js">window.reportInjected=1</script>'
+    )
+    plan = plan.model_copy(
+        update={
+            "run_id": uuid4(),
+            "tests": tuple(case.model_copy(update={"title": hostile_title}) for case in plan.tests),
+        }
+    )
+    attempt = attempt.model_copy(update={"run_id": plan.run_id, "attempt_id": uuid4()})
+    store.save(plan)
+    store.save_execution(attempt)
+    root = f"/dashboard/runs/{plan.run_id}"
+    endpoint = f"/api/v1/runs/{attempt.run_id}/executions/{attempt.attempt_id}/report"
+    assert guest.get(base + endpoint).status == 401
+    for route in (root, root + f"/executions/{attempt.attempt_id}"):
+        page.goto(base + route)
+        with page.expect_download() as pending:
+            page.get_by_role("link", name="Download execution report", exact=True).click()
+        download = pending.value
+        assert download.suggested_filename == (
+            f"testatlas-{attempt.run_id}-{attempt.attempt_id}.html"
+        )
+        destination = tmp_path / download.suggested_filename
+        download.save_as(destination)
+        text = destination.read_text()
+        assert body.decode() not in text and "grant=" not in text
+        offline = page.context.new_page()
+        requests = []
+        offline.on("request", lambda request, captured=requests: captured.append(request.url))
+        offline.goto(destination.as_uri())
+        expect(offline.get_by_role("heading", name="TestAtlas execution report")).to_be_visible()
+        expect(offline.locator("dd").filter(has_text=str(attempt.attempt_id))).to_have_count(1)
+        expect(offline.get_by_role("table", name="Recorded evidence metadata")).to_be_visible()
+        expect(offline.get_by_text(hostile_title, exact=True)).to_have_count(len(plan.tests))
+        assert offline.evaluate("() => window.reportInjected === undefined")
+        assert offline.locator("script,img,link,iframe").count() == 0
+        assert not [url for url in requests if url.startswith(("http:", "https:"))]
+        assert offline.evaluate("() => document.styleSheets.length") == 1
+        offline.close()

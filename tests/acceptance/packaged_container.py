@@ -312,6 +312,27 @@ def verify_results(client, plan, name, job, output, probe):
         and page.headers["cache-control"] == "no-store",
     )
     selected = root + "/executions/" + attempt["attempt_id"]
+    exported = client.get(selected + "/report")
+    probe.check(
+        name + "_offline_execution_report",
+        exported.status_code == 200
+        and exported.headers["content-disposition"].startswith("attachment;")
+        and exported.headers["cache-control"] == "no-store"
+        and attempt["attempt_id"] in exported.text
+        and expected_status in exported.text
+        and all(item["sha256"] in exported.text for item in attempt["artifacts"])
+        and "grant=" not in exported.text
+        and "<script" not in exported.text,
+    )
+    probe.check(
+        name + "_private_execution_report",
+        client.get(selected + "/report", auth=None).status_code == 401,
+    )
+    if name == "known_defect":
+        probe.check(
+            "known_defect_in_offline_report",
+            "The JSON response did not satisfy the selected shape/response check." in exported.text,
+        )
     explanation = client.get(selected + "/explanation")
     probe.check(
         name + "_explanation",

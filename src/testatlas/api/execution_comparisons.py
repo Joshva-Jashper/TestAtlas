@@ -5,12 +5,15 @@ import sqlite3
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
 
 from testatlas.api.runs import _get, _page, _store, require_run_access
 from testatlas.domain.execution_comparison import ExecutionComparison
 from testatlas.services.execution_comparisons import compare_executions, reference
+from testatlas.services.execution_report import execution_report
 from testatlas.services.failure_explanations import build_failure_report
 from testatlas.web.execution_comparisons import comparison_document
+from testatlas.web.execution_report import REPORT_CSP, report_document
 
 router = APIRouter(tags=["execution history"], dependencies=[Depends(require_run_access)])
 
@@ -132,4 +135,26 @@ async def execution_snapshot(
             baseline_purged=bool(baseline_purged),
             links_configured=request.app.state.artifact_grants is not None,
         )
+    )
+
+
+@router.get("/api/v1/runs/{run_id}/executions/{attempt_id}/report")
+async def download_execution_report(run_id: UUID, attempt_id: UUID, request: Request):
+    try:
+        report = await asyncio.to_thread(execution_report, _store(request).path, run_id, attempt_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, "Stored execution identity requires review.") from exc
+    except (sqlite3.Error, OSError) as exc:
+        raise HTTPException(503, "Execution report unavailable. Refresh to retry.") from exc
+    return HTMLResponse(
+        report_document(report),
+        headers={
+            "Content-Disposition": f'attachment; filename="testatlas-{run_id}-{attempt_id}.html"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": REPORT_CSP + "; frame-ancestors 'none'",
+        },
     )

@@ -395,6 +395,20 @@ def controlled_workflow(probe, work):
             and "No evidence files were recorded for this attempt" in snapshot.text
             and snapshot.headers["cache-control"] == "no-store",
         )
+        exported = client.get(
+            root + "/executions/" + attempt.json()["attempt_id"] + "/report", auth=OWNER
+        )
+        probe.check(
+            "installed_offline_execution_report",
+            exported.status_code == 200
+            and exported.headers["content-disposition"].startswith("attachment;")
+            and exported.headers["cache-control"] == "no-store"
+            and attempt.json()["attempt_id"] in exported.text
+            and "execution_not_configured" in exported.text
+            and "not recorded" in exported.text
+            and 'http-equiv="Content-Security-Policy"' in exported.text
+            and "<script" not in exported.text,
+        )
     backup = work / "snapshot.sqlite3"
     restored = work / "restored.sqlite3"
     doctor_args = [sys.executable, "-I", "-m", "testatlas.sandbox.doctor"]
