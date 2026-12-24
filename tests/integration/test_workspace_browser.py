@@ -185,7 +185,7 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                 playwright.expect(graph).to_be_focused()
                 page.keyboard.press("ArrowRight")
                 page.wait_for_function(
-                    "document.querySelector('[aria-label=\"UI and API module results\"]')"
+                    "() => document.querySelector('[aria-label=\"UI and API module results\"]')"
                     ".scrollLeft > 0"
                 )
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -310,7 +310,7 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
                 page.route(history_route, hold_history)
                 more.focus()
                 page.keyboard.press("Enter")
-                page.wait_for_function("window.testHistoryHeld === true")
+                page.wait_for_function("() => window.testHistoryHeld === true")
                 module_search = page.get_by_label("Find a module")
                 module_search.focus()
                 pending[0].fulfill(status=200, json=tail)
