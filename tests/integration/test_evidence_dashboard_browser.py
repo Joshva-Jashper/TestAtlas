@@ -375,7 +375,7 @@ def test_execution_report_download_opens_offline_without_network(evidence_worksp
     for status, content in ((503, "private-report-error"), (200, "x" * (2 * 1024 * 1024 + 1))):
         page.route(
             "**" + endpoint,
-            lambda route, code=status, body=content: route.fulfill(
+            lambda route, _request, code=status, body=content: route.fulfill(
                 status=code, content_type="text/html", body=body
             ),
         )
