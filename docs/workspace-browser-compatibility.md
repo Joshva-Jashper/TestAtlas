@@ -55,6 +55,9 @@ Full screen-reader accessibility, real-device behavior, native Safari and deploy
 specific configuration/security acceptance remain separate release gates.
 
 
-The report link explicitly requests an HTML download with the attempt-scoped filename,
-so the latest and historical reports download in WebKit as well as Chromium/Firefox.
-The response attachment headers and restrictive offline CSP remain unchanged.
+Report links use authenticated same-origin fetch with a 2 MiB streaming ceiling and
+15-second request timeout, then request a Blob download using the exact attempt-scoped
+filename. Errors show a fixed retry message without rendering response HTML. This
+avoids relying on native HTML attachment navigation in WebKit. The response attachment
+headers and restrictive offline CSP remain unchanged. Without JavaScript the native
+attachment link remains available; browser behavior for that fallback can differ.

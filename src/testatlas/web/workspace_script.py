@@ -3,11 +3,13 @@
 from testatlas.web.evidence_links import SCRIPT as EVIDENCE_SCRIPT
 from testatlas.web.evidence_storage import SCRIPT as STORAGE_SCRIPT
 from testatlas.web.private_access import SCRIPT as PRIVATE_ACCESS_SCRIPT
+from testatlas.web.report_download import SCRIPT as REPORT_DOWNLOAD_SCRIPT
 
 SCRIPT = (
     PRIVATE_ACCESS_SCRIPT
     + EVIDENCE_SCRIPT
     + STORAGE_SCRIPT
+    + REPORT_DOWNLOAD_SCRIPT
     + r"""document.addEventListener("DOMContentLoaded", () => {
   const intake = document.querySelector("[data-repository-intake]");
   if (intake) {
