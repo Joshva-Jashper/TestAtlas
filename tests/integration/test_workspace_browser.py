@@ -21,7 +21,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
+def test_repository_intake_filters_setup_queue_mobile_and_errors(
+    tmp_path, launch_dashboard_browser
+):
     playwright = pytest.importorskip("playwright.sync_api")
     sha = "a" * 40
     paths = ("app/page.tsx", "app/api/users/route.ts", "src/components/ProductCard.tsx")
@@ -73,7 +75,7 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
             time.sleep(0.05)
         assert server.started
         with playwright.sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_dashboard_browser(p)
             try:
                 context = browser.new_context(
                     http_credentials={"username": "testatlas", "password": "x" * 32},
@@ -417,7 +419,9 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(tmp_path):
         listener.close()
 
 
-def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_urls(tmp_path):
+def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_urls(
+    tmp_path, launch_dashboard_browser
+):
     import json
     from hashlib import sha256
     from pathlib import Path
@@ -502,7 +506,7 @@ def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_ur
             link = issued.json()["download_url"]
         token = link.split("#grant=", 1)[1]
         with playwright.sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_dashboard_browser(p)
             try:
                 context = browser.new_context(accept_downloads=True)  # No owner credentials.
                 page = context.new_page()

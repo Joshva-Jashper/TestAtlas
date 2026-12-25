@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def evidence_workspace(tmp_path):
+def evidence_workspace(tmp_path, launch_dashboard_browser):
     playwright = pytest.importorskip("playwright.sync_api")
     app = create_app(
         settings=Settings(
@@ -95,7 +95,7 @@ def evidence_workspace(tmp_path):
             + artifacts[0].artifact_id
         )
         with playwright.sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_dashboard_browser(p)
             owner = browser.new_context(
                 http_credentials={"username": "testatlas", "password": "x" * 32}
             )

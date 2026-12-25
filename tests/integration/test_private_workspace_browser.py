@@ -32,7 +32,7 @@ SHA = "a" * 40
 
 
 @pytest.fixture
-def workspace(tmp_path):
+def workspace(tmp_path, launch_dashboard_browser):
     playwright = pytest.importorskip("playwright.sync_api")
     calls = []
     raw = json.dumps(
@@ -103,7 +103,7 @@ def workspace(tmp_path):
             time.sleep(0.05)
         assert server.started
         with playwright.sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_dashboard_browser(p)
             context = browser.new_context(
                 http_credentials={"username": "testatlas", "password": "x" * 32}
             )

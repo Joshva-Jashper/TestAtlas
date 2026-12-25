@@ -66,7 +66,7 @@ jobs:
         env:
           TESTATLAS_DASHBOARD_BROWSER: "1"
           TESTATLAS_BENCHMARK_OUTPUT: ${{ runner.temp }}/known-defects
-        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_evidence_dashboard_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py tests/integration/test_known_defects_browser.py -q
+        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_evidence_dashboard_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py tests/integration/test_known_defects_browser.py --junitxml=${{ runner.temp }}/workspace-chromium.xml -q
 
       - name: Archive known-defect benchmark and synthetic evidence
         if: always()
@@ -76,6 +76,54 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           path: ${{ runner.temp }}/known-defects
+
+      - name: Archive Chromium workspace and runner results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-chromium
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/workspace-chromium.xml
+
+  workspace-compatibility:
+    name: Workspace (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra dev
+      - name: Install the selected browser engine
+        run: |
+          uv pip install 'playwright==1.64.1'
+          uv run --no-sync playwright install --with-deps ${{ matrix.browser }}
+      - name: Verify the trusted workspace in the selected engine
+        env:
+          TESTATLAS_DASHBOARD_BROWSER: "1"
+        run: >-
+          uv run --no-sync pytest
+          tests/integration/test_source_dashboard.py
+          tests/integration/test_workspace_browser.py
+          tests/integration/test_evidence_dashboard_browser.py
+          tests/integration/test_private_workspace_browser.py
+          --testatlas-dashboard-browser=${{ matrix.browser }}
+          --junitxml=${{ runner.temp }}/workspace-${{ matrix.browser }}.xml -q
+      - name: Archive workspace browser results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-${{ matrix.browser }}
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/workspace-${{ matrix.browser }}.xml
 
   installed-wheel:
     name: Installed wheel (Python ${{ matrix.python }})

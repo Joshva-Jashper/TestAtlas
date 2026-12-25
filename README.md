@@ -3,8 +3,9 @@
 **AI-assisted testing for GitHub repositories.** TestAtlas now provides commit-pinned repository
 inspection, saved UI/API smoke suites, experimental isolated Docker execution with stored evidence,
 and [source-backed test proposals with bring-your-own model](docs/source-planning.md). Saved-run
-dashboards show module graphs, verified outcomes, evidence and source review. Private GitHub access,
-broader behavioral test generation and production tenant controls remain outstanding.
+dashboards show module graphs, verified outcomes, evidence and source review. Single-owner private
+GitHub operations use request-only authorization. Broader behavioral test generation, arbitrary
+runtimes and production tenant controls remain outstanding.
 
 ## Open the workspace
 
@@ -84,9 +85,9 @@ highlight observed failures/recoveries while separating changed, missing and amb
 [Express/npm setup](docs/express-setup.md) now supports an explicit port/readiness declaration and
 offline dependency installation alongside the existing Vite profile.
 Express tests may also declare one [ephemeral, exact-version Redis dependency](docs/redis-dependency.md)
+inside the existing application sandbox, with fresh state per execution.
 
 Saved credential-free runs can use the [durable execution queue](docs/execution-queue.md), with a separate worker and dashboard status/cancellation. [Worker contact diagnostics](docs/queue-worker-health.md) explain waiting and cleanup holds.
-inside the existing application sandbox, with fresh state per execution.
 Inferred workflows, deeper diagnosis and
 richer behavior remain future work.
 
@@ -96,8 +97,8 @@ The experimental execution worker keeps that application alive while a second co
 UI/API smoke suites, validates outcomes and bounded evidence, and removes both containers. Saved
 run dashboards show verified results and authenticated evidence downloads. The default API has no
 execution backend configured, and the legacy `/dashboard` still uses an empty result-source default.
-Independent sandbox review, controlled dependency access, distributed scheduling/recovery, private
-repository authorization, and production tenant controls remain outstanding. See the
+Independent sandbox review, controlled dependency access, distributed scheduling/recovery
+and production tenant controls remain outstanding. See the
 [runner threat model](docs/runner-threat-model.md) and [execution guide](docs/execution-worker.md).
 
 
@@ -206,3 +207,8 @@ The dedicated [worker inspector](docs/worker-doctor.md) checks configuration, pr
 [Executed-evidence recovery acceptance](docs/database-backup.md#controlled-executed-evidence-acceptance) checks installed backup/restore of real results and evidence, preserved pending jobs without replay, and external evidence-link signing-key rotation.
 
 [Workspace keyboard interaction](docs/workspace-keyboard.md) supports skip-target focus, named scrollable tables, history-page focus handoff and deliberate status refresh while preserving the user’s place.
+
+
+The [workspace compatibility checks](docs/workspace-browser-compatibility.md) cover the
+trusted frontend in Chromium, Firefox and WebKit. Dedicated application-container
+execution remains Chromium-only; engine checks do not certify Safari or real devices.

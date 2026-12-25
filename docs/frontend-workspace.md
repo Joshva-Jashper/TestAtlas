@@ -117,3 +117,12 @@ real private intake/source analysis/compilation, setup and execution blockers, s
 credentials, safe error rendering, combined inspection request/redirect and busy-draft recovery,
 credential-free cancellation and 390px layouts. Worker-response interception tests UI routing;
 the dedicated private Docker fixtures verify actual isolated checkout, inspection and execution.
+
+
+## Browser compatibility checks
+
+The [workspace compatibility suite](workspace-browser-compatibility.md) exercises
+repository/private/BYOK workflows, keyboard and narrow-view interactions, evidence
+controls and offline reports in Chromium, Firefox and WebKit on Linux. CI archives
+engine/version and scenario results. This does not extend the application-container
+runner beyond Chromium or replace real-device, Safari or screen-reader acceptance.

@@ -29,7 +29,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
+def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path, launch_dashboard_browser):
     from pydantic_ai.models.test import TestModel
 
     playwright = pytest.importorskip("playwright.sync_api")
@@ -103,7 +103,7 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path):
             time.sleep(0.05)
         assert server.started
         with playwright.sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_dashboard_browser(p)
             try:
                 context = browser.new_context(
                     http_credentials={"username": "testatlas", "password": token}
