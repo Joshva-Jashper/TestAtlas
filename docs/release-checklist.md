@@ -147,3 +147,11 @@ latest or historical attempts, including outcome observations and original evide
 metadata. They preserve missing outcomes, cleanup holds and retention state without
 exporting raw captures or temporary links. Metadata still requires review before
 sharing; this is not a public redaction service or a production sandbox sign-off.
+
+## Deployment health semantics
+
+[API readiness](api-readiness.md) separates public process liveness from owner-only
+readability of the existing private storage. Missing/locked/incompatible storage
+returns an unavailable observation without initialization or repair. Fresh-wheel
+HTTP and packaged Docker checks cover these semantics; deployment-specific write,
+capacity, network, TLS, worker and independent sandbox acceptance remain open.

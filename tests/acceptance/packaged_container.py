@@ -311,6 +311,14 @@ def verify_results(client, plan, name, job, output, probe):
         and "Test execution: " + expected_status in page.text
         and page.headers["cache-control"] == "no-store",
     )
+    readiness = client.get("/health/ready")
+    probe.check(
+        name + "_storage_readiness_after_execution",
+        readiness.status_code == 200
+        and readiness.json()["status"] == "ready"
+        and readiness.json()["execution_verified"] is False
+        and client.get("/health/ready", auth=None).status_code == 401,
+    )
     selected = root + "/executions/" + attempt["attempt_id"]
     exported = client.get(selected + "/report")
     probe.check(
@@ -488,6 +496,11 @@ def workflow(args, helper, probe, work, output, report):
         api_server(restarted, probe, label="restarted_http") as base,
         httpx.Client(base_url=base, auth=helper.OWNER, trust_env=False, timeout=20) as client,
     ):
+        probe.check(
+            "storage_readiness_after_restart",
+            client.get("/health/ready").status_code == 200
+            and client.get("/health/ready").json()["execution_verified"] is False,
+        )
         for result in report["scenarios"]:
             name, attempt = result["scenario"], result["execution"]
             root = "/api/v1/runs/" + attempt["run_id"]

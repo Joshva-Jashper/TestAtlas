@@ -877,6 +877,10 @@ def guide_page():
         '<section class="panel" id="workers"><h2>Workers and recovery</h2>'
         "<p>Execution is disabled until a dedicated isolated backend is configured. "
         "An unconfigured request records a blocker instead of running on the API host.</p>"
+        "<p>Deployment probes: public <code>/health/live</code> checks the API process. "
+        'Owner-authenticated <a href="/health/ready">API storage readiness</a> checks '
+        "existing private storage without writes or repairs. It does not verify test execution, "
+        "worker admission or full database integrity.</p>"
         "<p>Run the configured execution worker with <code>--queue</code> to consume saved "
         "credential-free jobs. The worker and API share a private local SQLite database.</p>"
         "<p>For an interrupted attempt, stop all workers, preview cleanup with "

@@ -16,7 +16,8 @@ current `>=3.12,<3.14` package declaration. Each job:
 4. Starts the actual `testatlas.main:app` Uvicorn entry point on loopback, checks
    liveness, owner authentication, the empty dashboard and keyboard skip target, authenticated workspace
    diagnostics, saved-run pagination, the evidence storage page and JavaScript assets,
-   then shuts the process down.
+   then makes its synthetic database unavailable to verify private readiness `503`,
+   independent liveness and no storage recreation, and shuts the process down.
 5. Uses bounded, controlled GitHub metadata through the installed app factory to
    verify pinned Vite setup inference, UI/API source proposals, reviewed compilation,
    bundle identity and exported Python syntax. No GitHub credentials or AI keys are

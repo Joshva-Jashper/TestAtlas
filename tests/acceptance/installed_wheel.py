@@ -122,6 +122,18 @@ def http_bootstrap(probe, work):
                 probe.check(
                     "http_owner_authentication", client.get("/dashboard/runs").status_code == 401
                 )
+                probe.check(
+                    "http_private_readiness", client.get("/health/ready").status_code == 401
+                )
+                readiness = client.get("/health/ready", auth=OWNER)
+                probe.check(
+                    "http_storage_readiness",
+                    readiness.status_code == 200
+                    and readiness.json()["status"] == "ready"
+                    and readiness.json()["execution_verified"] is False
+                    and readiness.json()["admission_guaranteed"] is False
+                    and readiness.headers["cache-control"] == "no-store",
+                )
                 page = client.get("/dashboard/runs", auth=OWNER)
                 probe.check(
                     "packaged_empty_dashboard",
@@ -163,6 +175,20 @@ def http_bootstrap(probe, work):
                         and "DOMContentLoaded" in asset.text
                         and asset.headers["cache-control"] == "no-store",
                     )
+                database = work / "http.sqlite3"
+                database.rename(work / "http-unavailable.sqlite3")
+                unavailable = client.get("/health/ready", auth=OWNER)
+                probe.check(
+                    "http_missing_storage_not_ready",
+                    unavailable.status_code == 503
+                    and unavailable.json()["reason_code"] == "storage_unavailable"
+                    and unavailable.headers["cache-control"] == "no-store"
+                    and not database.exists(),
+                )
+                probe.check(
+                    "http_storage_failure_does_not_fail_liveness",
+                    client.get("/health/live").json() == {"status": "ok"},
+                )
         finally:
             if process.poll() is None:
                 process.terminate()
