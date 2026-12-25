@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 from uuid import UUID, uuid4
 
 import pytest
@@ -290,8 +291,10 @@ def test_private_inspection_cancelled_during_checkout_cannot_import_evidence(tmp
 
     app, parent, _, _ = configured_app(tmp_path)
     cancelled = []
+    checkout_started = threading.Event()
 
     async def waiting(request):
+        checkout_started.set()
         try:
             await asyncio.Event().wait()
         finally:
@@ -304,6 +307,7 @@ def test_private_inspection_cancelled_during_checkout_cannot_import_evidence(tmp
             f"/api/v1/runs/{parent.run_id}/private-browser-discovery", auth=AUTH, json=PAYLOAD
         )
         assert response.status_code == 202
+        assert checkout_started.wait(10), "Checkout did not start before cancellation"
         root = "/api/v1/runs/" + response.json()["plan"]["run_id"]
         assert client.post(root + "/executions/cancel", auth=AUTH).status_code == 200
         result = client.get(root + "/executions/latest", auth=AUTH).json()

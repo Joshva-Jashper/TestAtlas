@@ -164,3 +164,11 @@ same eleven trusted-workspace scenarios in Firefox and WebKit alongside Chromium
 with actual engine/version results archived in CI. This narrows the cross-browser
 workflow gap. Native Safari, real-device and full accessibility/deployment acceptance
 remain open; generated application runners remain Chromium-only.
+
+## Verified deployment handoff
+
+[API release bundles](release-bundles.md) package the exact wheel, locked runtime
+requirements, manifest/verifier and revision-pinned installation/recovery instructions.
+Fresh-wheel CI installs those verified files on Python 3.12/3.13. This closes the
+manual wheel/requirements handoff gap without activating a service or claiming
+production readiness, cross-version migration or independent artifact authorship.
