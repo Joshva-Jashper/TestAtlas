@@ -149,17 +149,25 @@ jobs:
         run: |
           uv build --python "${{ matrix.python }}" --wheel --out-dir dist
           uv export --locked --no-dev --no-emit-project --format requirements.txt > "$RUNNER_TEMP/runtime-requirements.txt"
+      - name: Build and verify the deployable release bundle
+        run: |
+          python tools/release_bundle.py build --wheel dist/*.whl \
+            --requirements "$RUNNER_TEMP/runtime-requirements.txt" --readme deploy/README.md \
+            --source-commit "$GITHUB_SHA" --output "$RUNNER_TEMP/testatlas-release.zip"
+          python tools/release_bundle.py unpack --archive "$RUNNER_TEMP/testatlas-release.zip" \
+            --destination "$RUNNER_TEMP/release-files" --expected-source "$GITHUB_SHA"
       - name: Install runtime-only wheel environment
         run: |
           uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/installed-runtime"
-          uv pip install --python "$RUNNER_TEMP/installed-runtime/bin/python" --require-hashes -r "$RUNNER_TEMP/runtime-requirements.txt"
-          uv pip install --python "$RUNNER_TEMP/installed-runtime/bin/python" --no-deps dist/*.whl
+          uv pip install --python "$RUNNER_TEMP/installed-runtime/bin/python" --require-hashes -r "$RUNNER_TEMP/release-files/requirements-runtime.txt"
+          uv pip install --python "$RUNNER_TEMP/installed-runtime/bin/python" --no-deps "$RUNNER_TEMP"/release-files/*.whl
           uv pip check --python "$RUNNER_TEMP/installed-runtime/bin/python"
       - name: Verify packaged API, controlled workflow and recovery
         working-directory: ${{ runner.temp }}
         run: |
           "$RUNNER_TEMP/installed-runtime/bin/python" -I "$GITHUB_WORKSPACE/tests/acceptance/installed_wheel.py" \
-            --wheel "$GITHUB_WORKSPACE"/dist/*.whl \
+            --wheel "$RUNNER_TEMP"/release-files/*.whl \
+            --release-directory "$RUNNER_TEMP/release-files" \
             --source-commit "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/installed-wheel-report.json"
       - name: Archive wheel and acceptance provenance
@@ -173,3 +181,4 @@ jobs:
             dist/*.whl
             ${{ runner.temp }}/runtime-requirements.txt
             ${{ runner.temp }}/installed-wheel-report.json
+            ${{ runner.temp }}/testatlas-release.zip

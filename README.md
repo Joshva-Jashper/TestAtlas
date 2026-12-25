@@ -212,3 +212,8 @@ The dedicated [worker inspector](docs/worker-doctor.md) checks configuration, pr
 The [workspace compatibility checks](docs/workspace-browser-compatibility.md) cover the
 trusted frontend in Chromium, Firefox and WebKit. Dedicated application-container
 execution remains Chromium-only; engine checks do not certify Safari or real devices.
+
+For an API deployment handoff, [verified release bundles](docs/release-bundles.md)
+include the exact wheel, hash-locked runtime requirements, standalone verifier and
+revision-pinned install/recovery instructions. CI installs from these verified files;
+activation and independent production security/deployment review remain manual gates.

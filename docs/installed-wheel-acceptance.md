@@ -81,3 +81,12 @@ exact checkout commit through `--source-commit`; local runs default to
 and does not read an operator `.env`. Generated databases are temporary and the
 report contains only acceptance metadata. It is a test harness, not an installer,
 worker launcher or recovery approval command.
+
+## Deployable candidate bundle
+
+Each job now builds and verifies a [release bundle](release-bundles.md), unpacks it
+to a new private directory and installs its hash-locked requirements and exact wheel.
+The isolated acceptance probe invokes the copied standalone verifier and binds the
+installed distribution metadata and source/proof identity to that bundle. The ZIP
+is included in the same fourteen-day artifact. It is an API deployment candidate,
+not an automatic release, database backup or offline dependency wheelhouse.

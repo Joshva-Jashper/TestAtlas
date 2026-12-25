@@ -76,6 +76,51 @@ def package_origin(probe, wheel):
     return len(files)
 
 
+def release_provenance(probe, directory, wheel, source):
+    checked = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(directory / "release.py"),
+            "verify",
+            "--directory",
+            str(directory),
+            "--expected-source",
+            source,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    result = json.loads(checked.stdout)
+    probe.check(
+        "standalone_release_verification",
+        checked.returncode == 0
+        and result["status"] == "verified"
+        and result["source_commit"] == source
+        and result["payload_files_verified"] == 4
+        and result["authorship_verified"] is False,
+    )
+    manifest_bytes = (directory / "release.json").read_bytes()
+    manifest = json.loads(manifest_bytes)
+    probe.check("installed_wheel_from_verified_bundle", wheel.parent == directory)
+    probe.check(
+        "installed_distribution_matches_release",
+        importlib.metadata.version("testatlas") == manifest["version"]
+        and importlib.metadata.metadata("testatlas")["Requires-Python"]
+        == manifest["requires_python"]
+        and hashlib.sha256(wheel.read_bytes()).hexdigest()
+        == manifest["files"][wheel.name]["sha256"],
+    )
+    return {
+        "source_commit": manifest["source_commit"],
+        "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+        "requirements_sha256": manifest["files"]["requirements-runtime.txt"]["sha256"],
+        "payload_files_verified": len(manifest["files"]),
+    }
+
+
 def http_bootstrap(probe, work):
     import httpx
 
@@ -513,9 +558,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--release-directory", type=Path)
     parser.add_argument("--source-commit", default="local_unrecorded")
     args = parser.parse_args()
     wheel, output = args.wheel.resolve(), args.output.resolve()
+    if args.release_directory:
+        args.release_directory = args.release_directory.resolve()
     probe = Probe()
     report = {
         "status": "failed",
@@ -537,6 +585,10 @@ def main():
             report["wheel_sha256"] = hashlib.sha256(wheel.read_bytes()).hexdigest()
             report["package_files_verified"] = package_origin(probe, wheel)
             report["version"] = importlib.metadata.version("testatlas")
+            if args.release_directory:
+                report["release"] = release_provenance(
+                    probe, args.release_directory.resolve(), wheel, args.source_commit
+                )
             http_bootstrap(probe, work)
             controlled_workflow(probe, work)
         report["status"] = "passed"
