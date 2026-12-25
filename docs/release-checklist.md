@@ -155,3 +155,12 @@ readability of the existing private storage. Missing/locked/incompatible storage
 returns an unavailable observation without initialization or repair. Fresh-wheel
 HTTP and packaged Docker checks cover these semantics; deployment-specific write,
 capacity, network, TLS, worker and independent sandbox acceptance remain open.
+
+
+## Workspace engine coverage
+
+[Workspace browser compatibility](workspace-browser-compatibility.md) adds the
+same eleven trusted-workspace scenarios in Firefox and WebKit alongside Chromium,
+with actual engine/version results archived in CI. This narrows the cross-browser
+workflow gap. Native Safari, real-device and full accessibility/deployment acceptance
+remain open; generated application runners remain Chromium-only.

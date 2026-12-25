@@ -37,3 +37,11 @@ The dashboard Chromium check downloads and opens the file offline. Installed-whe
 and packaged real-container acceptance exercise blocked, healthy and known-defect
 exports from the shipped package. These checks do not close the independent
 production sandbox/security or full accessibility acceptance gates.
+
+
+Workspace downloads use a bounded same-origin fetch (2 MiB, 15 seconds) and a temporary
+Blob URL, which is revoked after download initiation. Responses and errors are not
+rendered into the workspace. Failures show a fixed retry message and re-enable the
+link. The owner-only attachment endpoint and offline meta CSP are unchanged. Direct
+HTTP clients can still download the attachment; native link fallback without JavaScript
+may behave differently across browsers.

@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def evidence_workspace(tmp_path):
+def evidence_workspace(tmp_path, launch_dashboard_browser):
     playwright = pytest.importorskip("playwright.sync_api")
     app = create_app(
         settings=Settings(
@@ -95,7 +95,7 @@ def evidence_workspace(tmp_path):
             + artifacts[0].artifact_id
         )
         with playwright.sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = launch_dashboard_browser(p)
             owner = browser.new_context(
                 http_credentials={"username": "testatlas", "password": "x" * 32}
             )
@@ -349,6 +349,7 @@ def test_execution_report_download_opens_offline_without_network(evidence_worksp
         page.goto(base + route)
         with page.expect_download() as pending:
             page.get_by_role("link", name="Download execution report", exact=True).click()
+            expect(page.locator("[data-report-status]")).to_have_text("Report download started.")
         download = pending.value
         assert download.suggested_filename == (
             f"testatlas-{attempt.run_id}-{attempt.attempt_id}.html"
@@ -370,3 +371,20 @@ def test_execution_report_download_opens_offline_without_network(evidence_worksp
         assert not [url for url in requests if url.startswith(("http:", "https:"))]
         assert offline.evaluate("() => document.styleSheets.length") == 1
         offline.close()
+        expect(page.locator("[data-report-status]")).to_have_text("Report download started.")
+    for status, content in ((503, "private-report-error"), (200, "x" * (2 * 1024 * 1024 + 1))):
+        page.route(
+            "**" + endpoint,
+            lambda route, _request, code=status, body=content: route.fulfill(
+                status=code, content_type="text/html", body=body
+            ),
+        )
+        page.get_by_role("link", name="Download execution report", exact=True).click()
+        expect(page.locator("[data-report-status]")).to_have_text(
+            "Report download unavailable. Refresh and try again."
+        )
+        assert "private-report-error" not in page.locator("body").inner_text()
+        expect(page.get_by_role("link", name="Download execution report")).not_to_have_attribute(
+            "aria-disabled", "true"
+        )
+        page.unroute("**" + endpoint)

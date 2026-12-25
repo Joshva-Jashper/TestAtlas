@@ -7,8 +7,10 @@ REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; fo
 
 def report_link(run_id, attempt_id):
     return (
-        f'<p><a href="/api/v1/runs/{run_id}/executions/{attempt_id}/report">'
-        "Download execution report</a></p><p>Metadata only. Review private names, titles and "
+        f'<p><a data-execution-report href="/api/v1/runs/{run_id}/executions/{attempt_id}/report" '
+        f'download="testatlas-{run_id}-{attempt_id}.html">'
+        'Download execution report</a> <span data-report-status role="status" aria-live="polite">'
+        "</span></p><p>Metadata only. Review private names, titles and "
         "paths before sharing; raw captures, test input values and temporary links are omitted.</p>"
     )
 
