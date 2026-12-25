@@ -53,3 +53,8 @@ the TestAtlas runtime wheel.
 
 Full screen-reader accessibility, real-device behavior, native Safari and deployment-
 specific configuration/security acceptance remain separate release gates.
+
+
+The report link explicitly requests an HTML download with the attempt-scoped filename,
+so the latest and historical reports download in WebKit as well as Chromium/Firefox.
+The response attachment headers and restrictive offline CSP remain unchanged.

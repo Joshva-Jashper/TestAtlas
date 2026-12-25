@@ -43,12 +43,13 @@ def test_authenticated_exact_attempt_attachment_and_dashboard_links(tmp_path):
         assert attempts[0].artifacts[0].sha256 in response.text
         assert "PNG" not in response.text
         assert "test input values" in response.text or "input values" in response.text
-        for page in (
-            f"/dashboard/runs/{plan.run_id}",
-            f"/dashboard/runs/{plan.run_id}/executions/{attempts[0].attempt_id}",
+        for page, selected in (
+            (f"/dashboard/runs/{plan.run_id}", attempts[-1]),
+            (f"/dashboard/runs/{plan.run_id}/executions/{attempts[0].attempt_id}", attempts[0]),
         ):
             html = client.get(page, auth=AUTH).text
             assert "Download execution report" in html
+            assert f'download="testatlas-{plan.run_id}-{selected.attempt_id}.html"' in html
         assert sha256(client.app.state.run_plan_store.path.read_bytes()).hexdigest() == before
         missing = path.replace(str(attempts[0].attempt_id), str(uuid4()))
         assert client.get(missing, auth=AUTH).status_code == 404
