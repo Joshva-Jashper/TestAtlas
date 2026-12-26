@@ -23,6 +23,7 @@ from testatlas.api.private_repositories import router as private_repository_rout
 from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
 from testatlas.api.source_plans import router as source_plans_router
+from testatlas.api.tenant_reads import router as tenant_reads_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.services.artifact_grants import ArtifactGrants
@@ -51,6 +52,8 @@ def create_app(
     execution_backend=None,
     source_test_agent=None,
     failure_test_agent=None,
+    tenant_identity_verifier=None,
+    tenant_postgres_connection_factory=None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
 
@@ -108,6 +111,9 @@ def create_app(
     app.state.candidate_test_agent = candidate_test_agent
     app.state.source_test_agent = source_test_agent
     app.state.failure_test_agent = failure_test_agent
+    app.state.tenant_identity_verifier = tenant_identity_verifier
+    app.state.tenant_postgres_connection_factory = tenant_postgres_connection_factory
+
     from testatlas.ai.byok import provider_registry
 
     app.state.provider_registry = provider_registry(app_settings.ai_compatible_endpoints)
@@ -179,6 +185,7 @@ def create_app(
     app.include_router(comparison_router)
     app.include_router(failure_router)
     app.include_router(health_router)
+    app.include_router(tenant_reads_router)
     app.include_router(runs_router)
     app.include_router(private_repository_router)
     app.include_router(evidence_download_router)
@@ -189,6 +196,7 @@ def create_app(
         if request.url.path.startswith(
             (
                 "/api/v1/runs",
+                "/api/v2/",
                 "/dashboard",
                 "/api/v1/evidence-downloads",
                 "/api/v1/evidence-storage",
@@ -199,6 +207,8 @@ def create_app(
         ):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path.startswith("/api/v2/"):
+            response.headers.add_vary_header("Authorization")
         return response
 
     app.include_router(dashboard_router)
