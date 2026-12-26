@@ -81,3 +81,8 @@ under isolated Python and bind installed package metadata/provenance to the bund
 The broader browser and dedicated Docker/recovery checks continue independently.
 This narrows API packaging/deployment handoff; clean-host worker setup and independent
 production deployment/security acceptance remain open.
+
+Before a release decision, use the [candidate reviewer](release-candidate-review.md)
+to bind the verified bundles to the same-revision browser, known-defect, container and
+recovery evidence. The resulting index keeps independent operational/security review
+and release authorization pending.

@@ -217,3 +217,8 @@ For an API deployment handoff, [verified release bundles](docs/release-bundles.m
 include the exact wheel, hash-locked runtime requirements, standalone verifier and
 revision-pinned install/recovery instructions. CI installs from these verified files;
 activation and independent production security/deployment review remain manual gates.
+
+The [release candidate reviewer](docs/release-candidate-review.md) checks same-revision
+bundles, browser results, known-defect calibration and container/recovery evidence
+into one private index. It preserves known misses and pending operator/security gates;
+release approval and activation remain explicit decisions.

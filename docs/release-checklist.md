@@ -172,3 +172,11 @@ requirements, manifest/verifier and revision-pinned installation/recovery instru
 Fresh-wheel CI installs those verified files on Python 3.12/3.13. This closes the
 manual wheel/requirements handoff gap without activating a service or claiming
 production readiness, cross-version migration or independent artifact authorship.
+
+## Same-revision candidate evidence
+
+The [release-review command](release-candidate-review.md) checks install bundles,
+three-engine workspace reports, known-defect calibration, real execution captures
+and recovery proofs against one source revision and records their identities together.
+A passing index preserves the known benchmark miss and every operator/security gate;
+it never authorizes a release or deploys the application.
