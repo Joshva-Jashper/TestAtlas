@@ -32,3 +32,15 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612260001_owner_foundation.sql
       - name: Exercise owner policies as unprivileged roles
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/owner_policies.sql
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - name: Install adapter test environment
+        run: |
+          uv sync --locked --extra dev
+          uv pip install 'psycopg[binary]==3.2.10'
+      - name: Exercise PostgreSQL saved-plan adapter
+        env:
+          TESTATLAS_POSTGRES_TESTS: '1'
+        run: uv run --no-sync pytest tests/integration/test_postgres_runs.py -q

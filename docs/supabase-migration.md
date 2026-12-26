@@ -29,6 +29,20 @@ the future API must explicitly enforce ownership on every privileged operation.
 
 ## Required next slices
 
+The staged `PostgresRunStore` now implements immutable saved-plan insertion, exact
+reads and stable cursor pagination with explicit owner predicates, even on privileged
+connections. It requires a trusted UUID owner and a fresh psycopg-style connection
+factory; callers must obtain that owner from verified identity, never a request body.
+Reads verify stored plan IDs/timestamps and pagination uses a read-only repeatable-read
+snapshot. The disposable PostgreSQL workflow exercises persistence, cross-owner reads
+and cursors, equal-timestamp ordering, duplicate inserts and corrupt metadata.
+
+This is not yet a replacement for `RunPlanStore`: HTTP routes, worker state, evidence
+and child records still use SQLite. The application gains no PostgreSQL connection
+setting or driver dependency in this slice; the pinned driver is installed only by
+the integration-test job. Adapter activation requires those remaining components and
+verified authentication, followed by a reviewed import.
+
 The `PostgreSQL owner policy tests` workflow now provides a disposable PostgreSQL
 16 harness. It creates test-only `auth.users`, `auth.uid()`, `anon` and
 `authenticated` stand-ins, applies the actual migration and runs transactional SQL
