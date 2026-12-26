@@ -1,0 +1,52 @@
+# Supabase and multi-user release work
+
+The first release scope now includes PostgreSQL storage, registration/login,
+Google/GitHub OAuth and isolated per-user workspaces. These are prerequisites for
+release, not deferred post-release features. Existing SQLite operation remains active
+until migration and isolation acceptance are complete.
+
+## First schema slice
+
+`supabase/migrations/202612260001_owner_foundation.sql` stages two new tables without
+renaming or importing the SQLite tables. Profiles reference the Supabase Auth user
+primary key and contain display data only. Runs have an explicit owner, a stable
+UUID, timestamp, JSON payload identity constraint and owner-first pagination index.
+Account deletion is restricted while records exist, pending an explicit data-deletion
+and active-worker cleanup design.
+
+RLS permits authenticated users to read only their own records. Users can create
+their own display profile and edit its display name, but cannot change its identity
+or timestamp. Anonymous roles receive no table privileges. Authenticated clients
+cannot create, modify or delete saved runs; the API must validate and persist those
+through a separate trusted path. No automatic signup trigger, account activation,
+service-role credential or new public endpoint is introduced here.
+
+This migration has not been applied to a connected Supabase project. No PostgreSQL
+server or Supabase credentials are available in the current workspace, so SQL
+execution and RLS behavior are **not tested** here. Do not enable multi-user access
+based on this schema alone. Table owners and privileged service roles can bypass RLS;
+the future API must explicitly enforce ownership on every privileged operation.
+
+## Required next slices
+
+1. Exercise migrations in disposable PostgreSQL/Supabase environments. Prove user A,
+   user B and signed-out behavior, including forbidden writes and owner reassignment.
+2. Add the PostgreSQL storage adapter and transaction/locking equivalents for runs,
+   source analysis, jobs, worker leases, results, retention and sharing metadata.
+3. Extend owner binding to every child record and evidence download. Workers must
+   receive trusted tenant scope; browser-submitted owner IDs are not authoritative.
+4. Implement reviewed SQLite export/import with an explicit destination owner,
+   preserved IDs/checksums/counts, dry-run verification and rollback. Never assign
+   old single-owner records to whichever user signs in first.
+5. Integrate Supabase Auth: email verification, sign-in/out, recovery, session expiry
+   and verified bearer identity. Add Google/GitHub OAuth with reviewed redirect URLs.
+   GitHub sign-in and private-repository authorization remain separate permissions.
+6. Test cross-user access for pages, APIs, exports, jobs, captures, history, reports,
+   temporary links and recovery before changing the deployment default.
+
+Existing backup tools only understand SQLite. They are not PostgreSQL backup or
+cross-version migration tools. Supabase storage for captures, production backups,
+deployment configuration and operator recovery require their own acceptance.
+
+References: [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)
+and [Auth user data](https://supabase.com/docs/guides/auth/managing-user-data).
