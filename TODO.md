@@ -67,6 +67,9 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 ## Current progress
 
+- [x] Compile explicit scalar OpenAPI response constants into bounded exact-value
+  checks, preserving nullable values, contract provenance and reviewed comparisons.
+
 - [x] Reviewed OpenAPI scalar GET query parameters with bounded synthesis, inherited overrides, evidence binding, safe runner encoding and changed-definition comparison handling.
 
 - [x] Responsive frontend workspace for built features: repository intake, saved runs/filters, full module inventory and UI/API graphs, reviewed planning/BYOK, setup/execution/queue controls, evidence/screenshots, paginated history/baseline picker, worker diagnostics and read-only recovery audit.

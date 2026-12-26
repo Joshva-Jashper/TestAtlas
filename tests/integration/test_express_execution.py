@@ -217,6 +217,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                                                                     "minimum": 1,
                                                                     "maximum": 1,
                                                                     "enum": [1],
+                                                                    "const": 1,
                                                                 },
                                                                 "state": {
                                                                     "type": "string",

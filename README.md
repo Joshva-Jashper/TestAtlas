@@ -121,7 +121,9 @@ Reviewed API responses now support homogeneous array item schemas and explicit
 length bounds, with exact indexed failure evidence. See [array contracts](docs/array-contracts.md).
 
 Reviewed API scalar responses support bounded allowed-value enums, string lengths
-and inclusive numeric ranges. See [scalar contracts](docs/scalar-contracts.md).
+and inclusive numeric ranges. Explicit scalar `const` declarations also compile
+into [exact-value checks](docs/constant-contracts.md).
+See [scalar contracts](docs/scalar-contracts.md).
 
 Operators can preview and apply [exact-attempt evidence retention](docs/evidence-retention.md)
 with an age policy, reviewed digest and atomic purge audit. Execution outcomes and
