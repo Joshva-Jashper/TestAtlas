@@ -65,6 +65,7 @@ def _shape(raw, depth=0, budget=None):
         "minItems",
         "maxItems",
         "enum",
+        "const",
         "minLength",
         "maxLength",
         "minimum",
@@ -139,6 +140,14 @@ def _shape(raw, depth=0, budget=None):
             if value is None:
                 raise CompilationBlocked("Scalar constraints cannot be null.")
             result[target] = value
+    if "const" in raw:
+        # Validate every declared rule before narrowing an enum to an exact value.
+        # Reuse the bounded singleton-enum representation in saved/exported plans.
+        declared = ResponseShape.model_validate(result)
+        exact = ResponseShape.model_validate({**result, "enum": [raw["const"]]})
+        if declared.enum is not None and exact.enum[0] not in declared.enum:
+            raise CompilationBlocked("Constant conflicts with the declared enum.")
+        result["enum"] = exact.enum
     return result
 
 

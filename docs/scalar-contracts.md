@@ -16,6 +16,9 @@ inside object properties and array items:
 
 Supported constraints:
 
+- `const`: one explicit scalar value, normalized to a singleton enum with the same
+  budgets. See [exact API response values](constant-contracts.md) for nullable
+  constants and declarations combining enum, length and range constraints.
 - `enum`: one to sixteen unique scalar choices, each matching the declared string,
   number, integer, boolean or null type. String choices are printable, at most 128
   characters; numeric choices are finite and within ±1e12. The ASCII-serialized

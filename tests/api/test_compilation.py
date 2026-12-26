@@ -147,7 +147,13 @@ def test_schema_review_and_unsupported_blocker_render_safely(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize(
-    "schema", [{"type": "string", "nullable": True}, {"type": ["string", "null"]}]
+    "schema",
+    [
+        {"type": "string", "nullable": True},
+        {"type": ["string", "null"]},
+        {"type": ["string", "null"], "const": None},
+        {"type": "string", "nullable": True, "const": "<script>"},
+    ],
 )
 def test_nullable_field_is_shown_in_review_and_preserved_in_compiled_plan(
     tmp_path, monkeypatch, schema
@@ -188,3 +194,12 @@ def test_nullable_field_is_shown_in_review_and_preserved_in_compiled_plan(
         saved = response.json()
         assert saved["tests"][0]["response_shape"]["required"] == ["note"]
         assert saved["tests"][0]["response_shape"]["properties"]["note"]["nullable"] is True
+        if "const" in schema:
+            assert preview["cases"][0]["test"]["response_shape"]["properties"]["note"]["enum"] == [
+                schema["const"]
+            ]
+            assert saved["tests"][0]["response_shape"]["properties"]["note"]["enum"] == [
+                schema["const"]
+            ]
+            page = client.get(root.replace("/api/v1", "/dashboard"), auth=AUTH)
+            assert "<script>" not in page.text

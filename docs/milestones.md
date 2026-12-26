@@ -2,6 +2,13 @@
 
 These are acceptance milestones, not equal percentages of engineering effort.
 
+## Exact API response values
+
+Explicit scalar OpenAPI `const` declarations now compile into bounded singleton
+enum checks in reviewed plans. Nullable constants, nested fields, source binding,
+portable execution and definition comparisons share existing contracts. Conflicts
+block compilation. See [constant-contracts.md](constant-contracts.md).
+
 ## 1. Saved plans and executable smoke exports — implemented
 
 - Create a public-repository run plan from one exact commit.

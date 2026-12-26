@@ -275,7 +275,7 @@ def test_exported_contract_suite_uses_playwright_and_reports_shape_status_and_pa
         server.server_close()
 
 
-def test_exported_object_contracts_reject_unknown_keys_without_reporting_them(tmp_path):
+def test_exported_object_and_constant_contracts_report_only_reviewed_paths(tmp_path):
     pytest.importorskip("playwright.sync_api")
     closed = {
         "type": "object",
@@ -283,7 +283,16 @@ def test_exported_object_contracts_reject_unknown_keys_without_reporting_them(tm
         "required": ["id"],
         "additionalProperties": False,
     }
+    exact_total = {
+        "type": "object",
+        "required": ["total"],
+        "properties": {"total": {"type": "integer", "const": 42}},
+    }
     schemas = {
+        "/constant-good": exact_total,
+        "/constant-wrong": exact_total,
+        "/constant-null": {"type": ["string", "null"], "const": None},
+        "/constant-not-null": {"type": ["string", "null"], "const": None},
         "/object-good": closed,
         "/object-extra": closed,
         "/object-short": {"type": "object", "minProperties": 2},
@@ -301,6 +310,10 @@ def test_exported_object_contracts_reject_unknown_keys_without_reporting_them(tm
         },
     }
     bodies = {
+        "/constant-good": {"total": 42},
+        "/constant-wrong": {"total": 41},
+        "/constant-null": None,
+        "/constant-not-null": "sensitive-extra-value",
         "/object-good": {"id": 1},
         "/object-extra": {"id": 1, "sensitive-extra-key": "sensitive-extra-value"},
         "/object-short": {"id": 1},
@@ -370,9 +383,11 @@ def test_exported_object_contracts_reject_unknown_keys_without_reporting_them(tm
             timeout=60,
         )
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "4 failed, 3 passed" in result.stdout
+        assert "6 failed, 5 passed" in result.stdout
         assert "sensitive-extra-" not in result.stdout + result.stderr
         expected = {
+            "/constant-wrong": "$/total:enum",
+            "/constant-not-null": "$:enum",
             "/object-extra": "$:additional_properties",
             "/object-short": "$:min_properties",
             "/object-long": "$:max_properties",
