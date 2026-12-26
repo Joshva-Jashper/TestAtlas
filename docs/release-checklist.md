@@ -19,6 +19,10 @@ repository or business workflow is supported.
 
 ## Acceptance gates still to close
 
+The [fresh API environment record](acceptance/local-api-8d15a9a.md) documents a real
+runtime-only installation/probe on the existing workspace. It narrows the API handoff
+gap but does not close clean-host worker or deployment acceptance.
+
 Use the ordered [clean-host acceptance runbook](clean-host-acceptance.md) to gather
 host-specific evidence. The runbook itself does not close any gate below.
 
