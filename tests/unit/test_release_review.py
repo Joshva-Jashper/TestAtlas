@@ -115,7 +115,15 @@ def evidence(tmp_path, inputs):
                 "matches_oracle": True,
                 "actual_failed_roles": failed,
                 "expected_failed_roles": failed,
-                "business_oracle": 42 if index == 0 else (41 if index == 9 else None),
+                "business_oracle": (
+                    {
+                        "reference_total": 42,
+                        "observed_total": 42 if index == 0 else 41,
+                        "total_asserted_by_generated_suite": False,
+                    }
+                    if index in (0, 9)
+                    else None
+                ),
                 "plan_sha256": plan_sha,
                 "artifacts": [artifact],
                 "outcomes": [
@@ -322,6 +330,7 @@ def test_all_proofs_verified_but_operator_gates_never_approved(tmp_path, evidenc
         "browser_source",
         "browser_case",
         "benchmark_miss",
+        "benchmark_claimed_assertion",
         "benchmark_suite",
         "benchmark_bytes",
         "container_wheel",
@@ -369,6 +378,13 @@ def test_inconsistent_or_missing_proofs_block_without_success_output(tmp_path, e
         xml.write(browser)
     elif fault == "benchmark_miss":
         change(bench, lambda d: d["summary"].update(known_blind_spots_missed=0))
+    elif fault == "benchmark_claimed_assertion":
+        change(
+            bench,
+            lambda d: d["variants"][-1]["business_oracle"].update(
+                total_asserted_by_generated_suite=True
+            ),
+        )
     elif fault == "benchmark_suite":
         change(bench, lambda d: d["variants"][0].update(plan_sha256="f" * 64))
     elif fault == "benchmark_bytes":

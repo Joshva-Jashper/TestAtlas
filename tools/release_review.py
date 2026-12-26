@@ -278,7 +278,13 @@ def benchmark(root, source):
             require(
                 not failed
                 and variant["business_oracle"]
-                == (42 if variant["classification"] == "healthy_reference" else 41),
+                == {
+                    "reference_total": 42,
+                    "observed_total": 42
+                    if variant["classification"] == "healthy_reference"
+                    else 41,
+                    "total_asserted_by_generated_suite": False,
+                },
                 "benchmark_oracle_mismatch",
             )
         for item in variant["artifacts"]:
