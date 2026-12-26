@@ -90,3 +90,7 @@ archiving that JSON does not itself publish or deploy the candidate.
 
 Collection command references: [GitHub CLI API](https://cli.github.com/manual/gh_api)
 and [workflow artifact download](https://cli.github.com/manual/gh_run_download).
+
+Execution-check totals can include the same named check applied to separate scenarios.
+The container index records total check evaluations and distinct labels separately;
+each scenario's outcomes and evidence still require their own complete proof.

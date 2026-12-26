@@ -320,8 +320,7 @@ def container(root, source, wheel_sha, package_files):
     require(
         isinstance(report["checks"], list)
         and bool(report["checks"])
-        and all(isinstance(item, str) for item in report["checks"])
-        and len(set(report["checks"])) == len(report["checks"]),
+        and all(isinstance(item, str) for item in report["checks"]),
         "container_checks_incomplete",
     )
     require(
@@ -414,6 +413,7 @@ def container(root, source, wheel_sha, package_files):
     )
     return {
         "checks": len(report["checks"]),
+        "distinct_check_labels": len(set(report["checks"])),
         "verified_artifacts": count,
         "report_sha256": sha(raw),
         "configuration_sha256": sha(canonical(report["configuration"])),

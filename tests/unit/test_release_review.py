@@ -214,7 +214,12 @@ def evidence(tmp_path, inputs):
             "production_security_acceptance": False,
             "wheel_sha256": wheel_sha,
             "package_files_verified": 1,
-            "checks": ["fixture"],
+            "checks": [
+                "queued_attempt_claimed",
+                "queued_attempt_claimed",
+                "queue_consumer_idle_after_attempt",
+                "queue_consumer_idle_after_attempt",
+            ],
             "configuration": {key: {"fixture": True} for key in ("security", "limits", "runner")},
             "scenarios": scenarios,
             "recovery": {
@@ -286,6 +291,8 @@ def test_all_proofs_verified_but_operator_gates_never_approved(tmp_path, evidenc
     assert report["benchmark"]["summary"]["known_blind_spots_missed"] == 1
     assert report["benchmark"]["verified_artifacts"] == 10
     assert report["container"]["verified_artifacts"] == 4
+    assert report["container"]["checks"] == 4
+    assert report["container"]["distinct_check_labels"] == 2
     assert "do-not-copy" not in json.dumps(report)
     output = tmp_path / "review.json"
     result = subprocess.run(command(evidence, output), capture_output=True, text=True, check=True)
