@@ -19,6 +19,9 @@ repository or business workflow is supported.
 
 ## Acceptance gates still to close
 
+Use the ordered [clean-host acceptance runbook](clean-host-acceptance.md) to gather
+host-specific evidence. The runbook itself does not close any gate below.
+
 - [ ] Verify a fresh installation and the documented worker/cache/security-profile
   setup on a clean supported host.
 - [ ] Review the whole repository-to-results workflow for unsupported prerequisites,
