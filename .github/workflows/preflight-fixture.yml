@@ -42,9 +42,17 @@ jobs:
           PYINFO
       - name: Load controlled-fixture security profiles
         run: |
-          curl --fail --silent --show-error --location \
-            https://raw.githubusercontent.com/moby/profiles/a0fa70805f742f7da15b367770d802ea2a86c68b/seccomp/default.json \
-            -o "$RUNNER_TEMP/testatlas-seccomp.json"
+          python3 - <<'PYPROFILE'
+          import hashlib, os
+          from pathlib import Path
+          data = Path('tests/fixtures/moby-profiles/default.json').read_bytes()
+          expected = '3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406'
+          if hashlib.sha256(data).hexdigest() != expected:
+              raise SystemExit('Pinned fixture seccomp checksum mismatch')
+          target = Path(os.environ['RUNNER_TEMP']) / 'testatlas-seccomp.json'
+          target.write_bytes(data)
+          target.chmod(0o600)
+          PYPROFILE
           sudo apparmor_parser -r tests/fixtures/preflight.apparmor
           echo "TESTATLAS_DOCKER_SECCOMP=$RUNNER_TEMP/testatlas-seccomp.json" >> "$GITHUB_ENV"
       - name: Resolve trusted fixture image to an immutable digest

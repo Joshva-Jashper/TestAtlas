@@ -94,3 +94,8 @@ and [workflow artifact download](https://cli.github.com/manual/gh_run_download).
 Execution-check totals can include the same named check applied to separate scenarios.
 The container index records total check evaluations and distinct labels separately;
 each scenario's outcomes and evidence still require their own complete proof.
+
+The dedicated CI fixture uses a checksum-verified, unchanged vendored copy of its
+already-pinned upstream seccomp profile, with license/provenance beside it. This
+removes the raw-file HTTP download from setup. Profile updates remain explicit
+reviewed changes; the review command never substitutes or weakens sandbox profiles.
