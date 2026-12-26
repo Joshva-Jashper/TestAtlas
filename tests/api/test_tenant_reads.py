@@ -72,7 +72,7 @@ def test_verified_identity_does_not_enable_unconfigured_storage(tmp_path):
         assert response.json() == {"user_id": USER}
         assert response.headers["cache-control"] == "no-store"
         assert client.get("/api/v2/runs", headers=headers).status_code == 503
-        assert client.post("/api/v2/runs", headers=headers, json={}).status_code == 405
+        assert client.post("/api/v2/runs", headers=headers, json={}).status_code == 503
         response = client.get(
             "/api/v2/me",
             headers=[("authorization", "Bearer fixture-token"), ("authorization", "Bearer other")],
