@@ -21,10 +21,13 @@ cannot create, modify or delete saved runs; the API must validate and persist th
 through a separate trusted path. No automatic signup trigger, account activation,
 service-role credential or new public endpoint is introduced here.
 
-This migration has not been applied to a connected Supabase project. No PostgreSQL
-server or Supabase credentials are available in the current workspace, so SQL
-execution and RLS behavior are **not tested** here. Do not enable multi-user access
-based on this schema alone. Table owners and privileged service roles can bypass RLS;
+The initial migration was applied to the connected Tokyo development project as
+`20261226142037_testatlas_owner_foundation`. Both tables were empty afterward;
+enabled/forced RLS, owner policies and restricted privileges were inspected, and
+the security advisor reported no findings. No SQLite records were imported.
+Hosted cross-user login and resource-isolation behavior remains unverified.
+Do not enable multi-user access based on this schema alone. Table owners and
+privileged service roles can bypass RLS;
 the future API must explicitly enforce ownership on every privileged operation.
 
 ## Required next slices
