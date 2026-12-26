@@ -134,8 +134,8 @@ async def test_total_deadline_cancels_slow_identity_lookup(monkeypatch):
 
     wait_for = asyncio.wait_for
 
-    async def bounded_wait(awaitable, timeout):
-        assert timeout == 10
+    async def bounded_wait(awaitable, **kwargs):
+        assert kwargs == {"timeout": 10}
         return await wait_for(awaitable, timeout=0.001)
 
     async def slow(_):
