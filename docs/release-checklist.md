@@ -1,5 +1,17 @@
 # Supported-profile release: 31 December 2026
 
+The original date and work order below are historical planning targets. The first
+release scope has since expanded to require Supabase PostgreSQL, registration/login,
+Google/GitHub sign-in and isolated user workspaces. These are pre-release gates,
+not post-release follow-ups; the original supported-profile checks remain necessary
+but are no longer sufficient. See [migration work](supabase-migration.md) and the
+[opt-in tenant read boundary](tenant-read-api.md).
+
+- [ ] Complete owner-scoped storage and verified legacy-data migration/rollback.
+- [ ] Complete registration, verification, login, reset, logout and OAuth flows.
+- [ ] Verify cross-user isolation across APIs, jobs, evidence and recovery.
+- [ ] Validate hosted Supabase integration and disable/separate legacy owner access.
+
 Target a usable end-to-end release for the supported repository profiles. Freeze
 new release features after 28 December; use 29–31 December for packaging, acceptance
 checks and fixes. This is a delivery checklist, not an assertion that every
@@ -152,7 +164,7 @@ external-resource reconciliation or operator recovery-acceptance gates above.
 | Dec 30–31 | Release-candidate verification, blocker fixes and release preparation |
 
 Broader runtimes, arbitrary workflow inference, custom controls, deployed-URL
-intake, multi-tenant accounts and remembered credential vaults remain follow-up
+intake and remembered credential vaults remain follow-up
 scope. Do not describe the supported-profile release as a general production
 service until its separate production gates are verified.
 

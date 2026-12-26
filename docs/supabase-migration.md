@@ -40,8 +40,10 @@ Reads verify stored plan IDs/timestamps and pagination uses a read-only repeatab
 snapshot. The disposable PostgreSQL workflow exercises persistence, cross-owner reads
 and cursors, equal-timestamp ordering, duplicate inserts and corrupt metadata.
 
-This is not yet a replacement for `RunPlanStore`: HTTP routes, worker state, evidence
-and child records still use SQLite. The application gains no PostgreSQL connection
+This is not yet a replacement for `RunPlanStore`: legacy HTTP routes, worker state,
+evidence and child records still use SQLite. The optional [tenant read API](tenant-read-api.md)
+can use explicitly supplied PostgreSQL connections for authenticated plan reads.
+The application gains no PostgreSQL connection
 setting or driver dependency in this slice; the pinned driver is installed only by
 the integration-test job. Adapter activation requires those remaining components and
 verified authentication, followed by a reviewed import.

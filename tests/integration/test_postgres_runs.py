@@ -88,3 +88,60 @@ def test_inconsistent_persisted_metadata_is_rejected(owners):
         store.get(item.run_id)
     with pytest.raises(ValueError):
         store.list_page()
+
+
+def test_tenant_http_reads_bind_verified_owner_and_hide_foreign_ids(owners, tmp_path):
+    import httpx
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from testatlas.config import Settings
+    from testatlas.main import create_app
+    from testatlas.services.supabase_identity import SupabaseIdentityVerifier
+
+    driver, a, b = owners
+    first, second = plan(11), plan(12)
+    PostgresRunStore(driver.connect, a).save(first)
+    PostgresRunStore(driver.connect, b).save(second)
+
+    def user(request):
+        selected = {"Bearer user-a": a, "Bearer user-b": b}.get(request.headers["authorization"])
+        if selected is None:
+            return httpx.Response(401, json={"error": "invalid fixture token"})
+        return httpx.Response(
+            200,
+            json={
+                "id": str(selected),
+                "role": "authenticated",
+                "aud": "authenticated",
+                "is_anonymous": False,
+            },
+        )
+
+    auth = SupabaseIdentityVerifier(
+        "a" * 20, SecretStr("sb_publishable_fixture"), transport=httpx.MockTransport(user)
+    )
+    app = create_app(
+        settings=Settings(run_database_path=tmp_path / "unused.sqlite3"),
+        tenant_identity_verifier=auth,
+        tenant_postgres_connection_factory=driver.connect,
+    )
+    with TestClient(app) as client:
+        for token, own, other in (("user-a", first, second), ("user-b", second, first)):
+            headers = {"authorization": "Bearer " + token}
+            assert client.get("/api/v2/runs", headers=headers).json()["items"] == [
+                own.model_dump(mode="json")
+            ]
+            assert client.get(f"/api/v2/runs/{own.run_id}", headers=headers).status_code == 200
+            assert client.get(f"/api/v2/runs/{other.run_id}", headers=headers).status_code == 404
+            assert (
+                client.get(
+                    "/api/v2/runs", params={"before": str(other.run_id)}, headers=headers
+                ).status_code
+                == 404
+            )
+            response = client.get("/api/v2/runs", params={"owner_id": str(b)}, headers=headers)
+            assert response.json()["items"] == [own.model_dump(mode="json")]
+            assert response.headers["cache-control"] == "no-store"
+            assert client.get("/api/v2/runs?limit=51", headers=headers).status_code == 422
+    assert not (tmp_path / "unused.sqlite3").exists()

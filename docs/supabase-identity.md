@@ -14,7 +14,9 @@ Anonymous and non-authenticated-role user objects are rejected. Accepted users n
 a valid UUID and the authenticated audience. Neither token values nor user metadata
 are returned in the identity record; tokens are not saved to a database or cache.
 
-This component is not wired into routes or current HTTP Basic authentication.
+The optional [tenant read API](tenant-read-api.md) now uses this component when
+explicitly injected during application construction. It remains disabled by default
+and does not replace current HTTP Basic authentication.
 It does not provide registration, login, email-verification enforcement, refresh,
 logout, OAuth redirects, CSRF protection, session revocation or tenant authorization.
 Those flows and resource ownership checks must be implemented before activation.
