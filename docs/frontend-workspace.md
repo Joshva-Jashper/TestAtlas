@@ -76,6 +76,8 @@ use the authenticated artifact endpoint. See [evidence links](evidence-links.md)
   remain in the inventory even when no tests target them.
 - Baseline selectors show supported saved plans for the same repository and the latest 20 executions
   of a chosen plan. Exact IDs remain available for older or explicitly chosen comparisons.
+  Clearing a saved selection clears its IDs; typing exact IDs keeps late picker responses
+  from replacing the manual selection. Loading, empty and failure states are announced.
 - History can load older execution pages from the existing bounded history endpoint.
 - Queue diagnostics and recovery audit are observations. Browser controls cannot apply recovery;
   the existing offline operator process and stopped-worker review are still required.
