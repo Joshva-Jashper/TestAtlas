@@ -29,6 +29,20 @@ the future API must explicitly enforce ownership on every privileged operation.
 
 ## Required next slices
 
+The `PostgreSQL owner policy tests` workflow now provides a disposable PostgreSQL
+16 harness. It creates test-only `auth.users`, `auth.uid()`, `anon` and
+`authenticated` stand-ins, applies the actual migration and runs transactional SQL
+assertions under unprivileged roles. It checks two-user visibility, exact-ID access,
+profile edits, forbidden ownership/timestamp changes, denied run writes, missing
+subjects, anonymous reads, payload constraints and restricted account deletion.
+Assertions fail the job on unexpected SQL errors or unexpected successful writes.
+
+This harness does not implement or verify Supabase Auth/JWT validation. Its subject
+setting is supplied directly by the test runner and must never be treated as a
+browser-controlled identity source in the application. Bootstrap SQL is for an empty
+disposable database only, not a migration for a real Supabase project. Hosted
+Supabase policies and end-to-end authentication still need separate verification.
+
 1. Exercise migrations in disposable PostgreSQL/Supabase environments. Prove user A,
    user B and signed-out behavior, including forbidden writes and owner reassignment.
 2. Add the PostgreSQL storage adapter and transaction/locking equivalents for runs,
