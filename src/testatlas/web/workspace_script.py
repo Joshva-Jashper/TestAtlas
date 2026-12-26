@@ -199,50 +199,131 @@ SCRIPT = (
   if (picker) {
     const runs = picker.querySelector("[data-baseline-run]");
     const attempts = picker.querySelector("[data-baseline-attempt]");
+    const status = picker.querySelector("[data-baseline-status]");
+    const options = picker.querySelector("[data-baseline-options]");
+    const runId = picker.elements.baseline_run_id;
+    const attemptId = picker.elements.baseline_attempt_id;
+    const uuid = value => typeof value === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
     const option = (value, text) => {
       const node = document.createElement("option");
       node.value = value; node.textContent = text; return node;
     };
+    const resetAttempts = text => {
+      attempts.replaceChildren(option("", text));
+      attempts.disabled = true;
+    };
     let sequence = 0;
     runs.addEventListener("change", async () => {
       const requestId = ++sequence;
-      attempts.replaceChildren(option("", "Loading executions…"));
-      attempts.disabled = true;
-      if (!runs.value) {
-        attempts.replaceChildren(option("", "Choose a run first"));
-        return;
-      }
-      picker.elements.baseline_run_id.value = runs.value;
-      picker.elements.baseline_attempt_id.value = "";
+      const selected = runs.value;
+      runId.value = selected;
+      attemptId.value = "";
+      resetAttempts(selected ? "Loading executions…" : "Choose a run first");
+      options.setAttribute("aria-busy", String(Boolean(selected)));
+      status.textContent = selected ? "Loading saved executions…" :
+        "Saved baseline cleared. Choose a run or enter exact IDs below.";
+      if (!selected) return;
       try {
-        const response = await fetch("/api/v1/runs/" + encodeURIComponent(runs.value) +
-          "/executions", {credentials:"same-origin"});
-        if (!response.ok) throw new Error("Could not load executions. Paste exact IDs below.");
+        const response = await fetch("/api/v1/runs/" + encodeURIComponent(selected) +
+          "/executions", {credentials:"same-origin", cache:"no-store"});
+        if (!response.ok) throw new Error("baseline");
         const result = await response.json();
         if (requestId !== sequence) return;
-        const eligible = result.items.filter(item => item.execution.status !== "running" &&
-          item.execution.attempt_id !== picker.dataset.currentAttempt);
-        attempts.replaceChildren(option("", eligible.length ?
+        if (!Array.isArray(result.items) || result.items.length > 20 ||
+            (result.next_before !== null && !uuid(result.next_before))) throw new Error("baseline");
+        const known = new Set();
+        const eligible = [];
+        result.items.forEach(item => {
+          const execution = item.execution;
+          if (!execution || !uuid(execution.attempt_id) || execution.run_id !== selected ||
+              known.has(execution.attempt_id) ||
+              !["running","succeeded","failed","blocked","cancelled","timed_out"].includes(
+                execution.status) || typeof execution.started_at !== "string" ||
+              execution.started_at.length > 64 ||
+              !Number.isFinite(new Date(execution.started_at).getTime())) {
+            throw new Error("baseline");
+          }
+          known.add(execution.attempt_id);
+          if (execution.status !== "running" &&
+              execution.attempt_id !== picker.dataset.currentAttempt) eligible.push(execution);
+        });
+        if (result.next_before !== null &&
+            result.next_before !== result.items.at(-1)?.execution.attempt_id) {
+          throw new Error("baseline");
+        }
+        const fragment = document.createDocumentFragment();
+        fragment.append(option("", eligible.length ?
           "Choose an execution" : "No eligible executions in this page"));
-        eligible.forEach(item => attempts.append(option(item.execution.attempt_id,
-          item.execution.status + " · " + new Date(item.execution.started_at).toLocaleString() +
-          " · " + item.execution.attempt_id.slice(0,8))));
-      } catch (error) {
-        if (requestId === sequence) attempts.replaceChildren(option("", error.message));
-      } finally { if (requestId === sequence) attempts.disabled = false; }
+        eligible.forEach(execution => fragment.append(option(execution.attempt_id,
+          execution.status + " · " + new Date(execution.started_at).toLocaleString() +
+          " · " + execution.attempt_id.slice(0,8))));
+        attempts.replaceChildren(fragment);
+        attempts.disabled = eligible.length === 0;
+        status.textContent = eligible.length ?
+          eligible.length + " eligible execution" + (eligible.length === 1 ? "" : "s") +
+            " loaded. Choose one, or enter exact IDs below." :
+          "No eligible executions in the latest page. Enter exact IDs below.";
+      } catch {
+        if (requestId === sequence) {
+          resetAttempts("Saved executions unavailable");
+          status.textContent =
+            "Saved executions could not be loaded. Choose a run again or enter exact IDs below.";
+        }
+      } finally { if (requestId === sequence) options.setAttribute("aria-busy", "false"); }
     });
     attempts.addEventListener("change", () => {
-      picker.elements.baseline_attempt_id.value = attempts.value;
+      attemptId.value = attempts.value;
+      status.textContent = attempts.value ?
+        "Baseline selected. Compare executions to open the comparison." :
+        "Choose an execution, or enter exact IDs below.";
     });
-    fetch("/api/v1/runs", {credentials:"same-origin"}).then(response => {
-      if (!response.ok) throw new Error("Run list unavailable");
+    [runId, attemptId].forEach(input => input.addEventListener("input", () => {
+      ++sequence;
+      runs.value = "";
+      resetAttempts("Choose a run first");
+      options.setAttribute("aria-busy", "false");
+      status.textContent = "Using exact IDs below. Saved choices cleared.";
+    }));
+    runs.disabled = true;
+    runs.replaceChildren(option("", "Loading saved runs…"));
+    options.setAttribute("aria-busy", "true");
+    status.textContent = "Loading saved runs. Exact IDs below remain available.";
+    fetch("/api/v1/runs", {credentials:"same-origin", cache:"no-store"}).then(response => {
+      if (!response.ok) throw new Error("baseline");
       return response.json();
     }).then(plans => {
-      plans.filter(plan => plan.inventory.repository === picker.dataset.repository &&
-        plan.suite_kind !== "discovery").forEach(plan => runs.append(option(plan.run_id,
-          plan.suite_kind + " · " + plan.inventory.commit_sha.slice(0,8) +
-          " · " + plan.run_id.slice(0,8))));
-    }).catch(() => runs.replaceChildren(option("", "Paste exact IDs below")));
+      if (!Array.isArray(plans) || plans.length > 50) throw new Error("baseline");
+      const known = new Set();
+      const fragment = document.createDocumentFragment();
+      fragment.append(option("", "Choose a saved run"));
+      let count = 0;
+      plans.forEach(plan => {
+        if (!uuid(plan.run_id) || known.has(plan.run_id) ||
+            !["smoke","contract","interaction","discovery"].includes(plan.suite_kind) ||
+            typeof plan.inventory?.repository !== "string" ||
+            plan.inventory.repository.length > 256 ||
+              typeof plan.inventory.commit_sha !== "string" ||
+            !/^[0-9a-f]{40}$/.test(plan.inventory.commit_sha)) throw new Error("baseline");
+        known.add(plan.run_id);
+        if (plan.inventory.repository === picker.dataset.repository &&
+            plan.suite_kind !== "discovery") {
+          fragment.append(option(plan.run_id, plan.suite_kind + " · " +
+            plan.inventory.commit_sha.slice(0,8) + " · " + plan.run_id.slice(0,8)));
+          count++;
+        }
+      });
+      runs.replaceChildren(fragment);
+      runs.disabled = count === 0;
+      if (sequence === 0) status.textContent = count ?
+        "Saved runs loaded. Choose a run, or use the exact IDs below." :
+        "No eligible saved runs in the latest page. Enter exact IDs below.";
+    }).catch(() => {
+      runs.replaceChildren(option("", "Saved runs unavailable"));
+      runs.disabled = true;
+      if (sequence === 0) status.textContent =
+        "Saved runs could not be loaded. Enter exact IDs below or refresh to retry.";
+    }).finally(() => { if (sequence === 0) options.setAttribute("aria-busy", "false"); });
   }
 });"""
 )

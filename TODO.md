@@ -67,6 +67,9 @@ Status follows repository evidence, not intention. Complete items only when the 
 
 ## Current progress
 
+- [x] Comparison picker release review: clear stale baseline IDs, preserve manual
+  edits across pending requests, validate choice lists and announce loading/recovery states.
+
 - [x] Compile explicit scalar OpenAPI response constants into bounded exact-value
   checks, preserving nullable values, contract provenance and reviewed comparisons.
 

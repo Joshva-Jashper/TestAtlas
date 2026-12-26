@@ -56,6 +56,28 @@ Comparing an execution does not reconcile resources or release a worker lease. R
 are not read by comparison; authenticated downloads still perform their existing integrity checks.
 Restricted evidence remains restricted, with no reconstruction of omitted screenshots or traces.
 
+## Baseline selection in the workspace
+
+The saved-run picker lists up to 50 plans and the latest 20 attempts of a selected
+run. Only runs for the same repository and terminal functional executions are
+offered; the currently displayed attempt is excluded. Loading, ready, empty and
+unavailable states have a polite live status associated with the selectors.
+Unavailable choices stay disabled. Exact run/attempt ID fields remain editable,
+including when JavaScript is disabled or the picker request fails.
+
+Choosing a run clears the previous attempt ID. Clearing the run selection clears
+both exact IDs, so the old baseline cannot be submitted accidentally. Editing either
+exact ID switches to manual selection, clears saved choices and invalidates pending
+execution-list responses. Late responses do not replace manual values, move focus
+or announce a stale selection. No comparison is selected or submitted automatically.
+
+Lists are checked before any options are published: bounded counts, unique UUIDs,
+known suite/status values, run scope, timestamps and execution cursor consistency.
+Malformed lists fail as a whole with a fixed recovery message. Server-side
+comparison validation and owner authentication remain authoritative. Browser checks
+exercise these states in Chromium, Firefox and WebKit; they do not constitute a
+screen-reader accessibility certification.
+
 ## Evidence in older attempts
 
 Every selected snapshot includes its complete recorded evidence inventory, including

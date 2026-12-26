@@ -103,13 +103,20 @@ def _comparison_body(
         f'<section class="panel"><h2>Choose baseline</h2><form method="get" action="{root}" '
         f'data-baseline-picker data-repository="{escape(plan.inventory.repository)}" '
         f'data-current-run="{plan.run_id}" data-current-attempt="{attempt.attempt_id}">'
-        '<label>Saved baseline run<select data-baseline-run aria-label="Saved baseline run">'
+        '<div data-baseline-options aria-busy="false">'
+        '<label>Saved baseline run<select data-baseline-run aria-label="Saved baseline run" '
+        'aria-describedby="baseline-picker-help baseline-picker-status" disabled>'
         '<option value="">'
         "Choose a saved run</option></select></label>"
         "<label>Saved baseline execution<select data-baseline-attempt "
-        'aria-label="Saved baseline execution"><option value="">'
-        "Choose a run first</option></select></label>"
-        '<p class="help">Choose a saved execution above, or paste exact IDs below. '
+        'aria-label="Saved baseline execution" '
+        'aria-describedby="baseline-picker-help baseline-picker-status" disabled><option value="">'
+        "Choose a run first</option></select></label></div>"
+        '<p role="status" aria-live="polite" aria-atomic="true" id="baseline-picker-status" '
+        "data-baseline-status>Enter exact IDs below, or use the saved-run picker "
+        "when available.</p>"
+        '<p class="help" id="baseline-picker-help">Choose a saved execution above, '
+        "or paste exact IDs below. "
         "The picker lists the latest 50 plans and 20 executions per selected plan.</p>"
         '<label>Baseline run ID <input name="baseline_run_id" required '
         f'minlength="36" maxlength="36" value="{baseline_run_id or plan.run_id}"></label>'

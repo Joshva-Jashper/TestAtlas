@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import uvicorn
+from baseline_picker_checks import check_baseline_picker
 
 from testatlas.ai.source_planning import build_source_test_agent
 from testatlas.config import Settings
@@ -233,6 +234,7 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path, launch
                 playwright.expect(
                     page.get_by_label("Baseline attempt ID", exact=True)
                 ).to_have_value(str(baseline.attempt_id))
+                check_baseline_picker(page, plan, baseline, current, playwright, token)
                 page.get_by_role("button", name="Compare executions").click()
                 playwright.expect(
                     page.get_by_role("heading", name="Observed changes")

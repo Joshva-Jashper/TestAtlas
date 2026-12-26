@@ -30,6 +30,15 @@ known execution statuses, duplicate IDs and a consistent cursor. All new rows ar
 before insertion; malformed data cannot partly append a page or advance its cursor.
 Errors display a fixed retry message rather than response bodies or parser details.
 
+## Comparison baseline selection
+
+Saved baseline selectors reference a polite, atomic status region describing loading,
+available choices, empty pages and failures. Options remain disabled until a complete
+valid list is available. Exact-ID fields stay enabled as a fallback. Clearing the saved
+run also clears its old IDs; manual edits invalidate pending list responses without
+changing focus or replacing the entered IDs. The normal exact-ID form remains usable
+with scripts disabled. See [execution comparisons](execution-comparisons.md).
+
 ## Live observations and refresh
 
 Idle polling pauses while a request is busy, a key/password is entered, or an interactive

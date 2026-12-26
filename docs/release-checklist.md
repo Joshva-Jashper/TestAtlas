@@ -37,6 +37,15 @@ Hosted execution remains disabled by default. An independent sandbox/security
 review is still a gate for exposing arbitrary untrusted workloads; passing the
 controlled fixtures does not satisfy that production review.
 
+## Comparison selection review
+
+The comparison picker now clears stale IDs when deselected, preserves manual edits
+across late responses and publishes only complete, validated choice lists. Shared
+three-engine checks include empty/error states, malformed scope/IDs/cursors, focus
+preservation and the script-disabled exact-ID form. These targeted fixes narrow the
+frontend workflow gap; the full layout, real-device and accessibility gates remain
+open. See [baseline selection](execution-comparisons.md#baseline-selection-in-the-workspace).
+
 ## Workspace keyboard improvements
 
 [Keyboard interaction](workspace-keyboard.md) adds a focusable skip target and named
