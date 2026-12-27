@@ -37,7 +37,7 @@ over-limit flag. Exactly-full capacity needs attention even when `over_limit` is
 The optional evidence-sharing flag describes configured signing only; disabled sharing
 does not disable ordinary authenticated artifact downloads or imply worker failure.
 
-Read-only SQLite connections collect queue and capacity snapshots independently.
+Read-only PostgreSQL connections collect queue and capacity snapshots independently.
 They cannot recreate a removed database or silently insert a missing policy row.
 Failures reading required queue/capacity snapshots produce a bounded 503 diagnostics
 error. The worker page additionally needs job/recovery-audit reads; failures there use

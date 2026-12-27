@@ -45,4 +45,4 @@ jobs:
       - name: Exercise PostgreSQL saved-plan adapter
         env:
           TESTATLAS_POSTGRES_TESTS: '1'
-        run: uv run --no-sync pytest tests/integration/test_postgres_runs.py -q
+        run: uv run --no-sync pytest tests/integration/test_postgres_runs.py tests/integration/test_supabase_storage.py -q

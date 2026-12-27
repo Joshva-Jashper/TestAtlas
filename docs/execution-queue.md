@@ -2,7 +2,7 @@
 
 Saved runs can be submitted as durable, credential-free execution jobs. The API saves a request;
 a separate dedicated worker performs checkout and calls the existing isolated execution backend.
-The API process does not execute repository commands. This is a single-machine SQLite queue with
+The API process does not execute repository commands. This is a PostgreSQL queue scoped to one owner with
 one shared execution slot, not a distributed scheduler or a production security approval.
 
 ## Dashboard and API
@@ -33,12 +33,12 @@ immediate executions and preflights share the same worker slot and can delay dis
 
 ## Dedicated worker
 
-Use the same private database file and the same operator-reviewed security/image policies described
+Use the same private Supabase settings, owner UUID and operator-reviewed security/image policies described
 in [the execution worker guide](execution-worker.md). Run on the dedicated Docker worker:
 
 ```sh
 uv run python -m testatlas.sandbox.execution_worker \
-  --database /private/testatlas/runs.sqlite3 \
+  --owner-id AUTH_USER_UUID \
   --queue \
   --policy app-policy.json \
   --seccomp app-seccomp.json \
@@ -51,8 +51,7 @@ uv run python -m testatlas.sandbox.execution_worker \
 ```
 
 `--queue` and `--run-id` are mutually exclusive. Queue mode rejects `--credentials-file`. The worker
-polls once per second. API and worker processes may share this local database under the same private
-OS account. The API receives no Docker socket. Do not put SQLite on a shared network filesystem.
+polls once per second. API and workers share PostgreSQL over authenticated TLS connections. The API receives no Docker socket.
 
 ## Claims, cancellation and restarts
 

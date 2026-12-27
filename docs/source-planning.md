@@ -79,7 +79,7 @@ Deploy behind HTTPS and disable request-body/header logging in infrastructure an
 The service sends selected source evidence, facts and module metadata to the chosen provider
 only after consent. Known token patterns and PEM private-key blocks receive best-effort redaction;
 this is **not a complete secret scanner**. Review excerpts before sharing. Provider retention and
-billing follow the user's provider account. Source evidence and proposals are private SQLite data
+billing follow the user's provider account. Source evidence and proposals are private PostgreSQL data
 under the existing single-owner access token; production tenant isolation and retention remain work.
 
 Model output must cite included evidence from the same source module. A documented expectation

@@ -12,7 +12,7 @@ Missing outcomes remain **not recorded**; blocked, cancelled, timed-out or runni
 attempts do not become successful test results. Failure observations are not proven
 root causes. Assumption-based expectations still require requirement review.
 
-The export reads one read-only SQLite transaction. It does not initialize or repair
+The export reads one read-only PostgreSQL transaction. It does not initialize or repair
 storage, read capture BLOBs, issue grants, call providers, execute tests or change
 retention. Raw captures, full test definitions, literal request/action inputs,
 credential fields and temporary evidence links are excluded. Private repository

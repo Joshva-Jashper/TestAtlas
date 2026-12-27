@@ -8,6 +8,7 @@ from pg_fixtures import dump_store, store_for
 from test_runs import SHA, inventory
 
 from testatlas.domain.setup import RepositorySetupPlan
+from testatlas.services.database_backup import BackupError, copy_database, verify_backup
 from testatlas.services.smoke_suite import build_run_plan
 
 
@@ -15,9 +16,6 @@ def make_plan():
     return build_run_plan(
         uuid4(), inventory(("index.html",)), RepositorySetupPlan(status="ready", commit_sha=SHA)
     )
-
-
-from testatlas.services.database_backup import BackupError, copy_database, verify_backup
 
 
 def test_owner_scoped_roundtrip_and_private_atomic_publication(tmp_path):

@@ -25,7 +25,7 @@ A null cursor means there are no earlier rows in that observation. Limits are
 1–50; the default is 50. The cursor is a saved run UUID, not an execution UUID.
 
 Rows are ordered by their stored creation timestamp and run ID, both descending.
-The cursor lookup and bounded page query share one SQLite read transaction.
+The cursor lookup and bounded page query share one PostgreSQL read transaction.
 Timestamp ties use the ID; newer inserts do not shift the older page boundary.
 Pages are separate observations, not a frozen workspace snapshot. Backdated inserts
 or operator changes can affect later pages. Run IDs and timestamps must match their
@@ -39,7 +39,7 @@ The new page route does not shadow individual run, asset or diagnostic routes.
 
 All pages and APIs require the same single-owner authentication and private no-store
 responses. Reading pages neither contacts GitHub/models/Docker nor creates runs,
-queues work, changes execution results or repairs storage. Read-only SQLite
+queues work, changes execution results or repairs storage. Read-only PostgreSQL
 connections prevent these new readers from recreating a removed database.
 The creation-order index is provisioned only by normal store initialization.
 
@@ -50,4 +50,4 @@ echo stored payloads, database paths or SQL exceptions. The HTML dashboard also
 refuses an execution summary whose run/commit identity does not match its plan.
 
 This adds browsing, not deletion, automatic retention, global search, total workspace
-analytics or multi-user authorization. SQLite remains the MVP database.
+analytics or multi-user authorization. Supabase PostgreSQL is the application database.

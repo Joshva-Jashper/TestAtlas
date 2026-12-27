@@ -117,7 +117,7 @@ that workflow gap; the broader end-to-end and deployment acceptance gates remain
 
 The owner [storage screen](evidence-storage.md#owner-dashboard-controls) exposes usage
 and explicit revision-checked quota updates. It does not purge artifacts or repair
-storage; a stale policy requires a refresh. SQLite remains the MVP persistence layer;
+storage; a stale policy requires a refresh. Supabase PostgreSQL is the persistence layer;
 Supabase migration is deferred until the release is complete.
 
 ## Workspace observations
@@ -146,7 +146,7 @@ independent known-defect validation above remain open.
 
 ## Implemented recovery tooling
 
-Private SQLite create/verify/restore tooling is documented in
+Private PostgreSQL create/verify/restore tooling is documented in
 [database backup and recovery](database-backup.md). It preserves worker holds and audits,
 requires stopped-worker assertions and restores only into a new file. Its tests cover
 actual owner downloads after recovery, committed WAL contents, checksum/permission

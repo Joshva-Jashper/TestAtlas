@@ -57,7 +57,9 @@ def _read(source, deadline):
     raw = source.read_bytes()
     _check(deadline)
     data = json.loads(raw)
-    if data.get("version") != 1 or set(data.get("tables", {})) != set(TABLES):
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise BackupError("unsupported_schema")
+    if not isinstance(data.get("tables"), dict) or set(data["tables"]) != set(TABLES):
         raise BackupError("unsupported_schema")
     for entry in data["tables"].values():
         if not isinstance(entry, dict) or set(entry) != {"columns", "rows"}:

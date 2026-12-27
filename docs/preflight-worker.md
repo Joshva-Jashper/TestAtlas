@@ -31,7 +31,7 @@ rather than invoking Docker or running commands locally. `create_app` accepts a 
 controlled testing or a future remote-worker adapter. Do not give the internet-facing API Docker
 privileges. The standalone worker below is the path for dedicated-worker experiments.
 
-Attempts survive restarts. SQLite enforces at most one running preflight across processes sharing
+Attempts survive restarts. PostgreSQL enforces at most one running preflight across processes sharing
 the database. An interrupted running attempt is not silently retried: it requires operator
 reconciliation, because another workload could still exist. Any terminal attempt with unconfirmed cleanup also blocks new
 work until an operator verifies/removes the orphan and reconciles the saved record. This version is a single-worker local
@@ -82,7 +82,7 @@ have restrictive defaults; do not override them. No credentials belong in this f
 
 ```bash
 uv run python -m testatlas.sandbox.worker \
-  --database /private/testatlas/runs.sqlite3 \
+  --owner-id AUTH_USER_UUID \
   --run-id SAVED_RUN_UUID \
   --policy /private/testatlas/worker-policy.json \
   --seccomp /private/testatlas/seccomp.json \

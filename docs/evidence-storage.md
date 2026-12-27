@@ -2,13 +2,13 @@
 
 TestAtlas limits the total stored artifact payload bytes in its run database. The
 initial limit is **1 GiB**, with an owner-configurable range of **1 MiB to 1 TiB**.
-The policy is persisted in SQLite and shared by API/worker processes using that
+The policy is persisted in PostgreSQL and shared by API/worker processes using that
 database. Restarting or constructing another store does not reset it. Upgrade all
 processes that write execution evidence so each uses quota enforcement.
 
 This quota covers the `evidence.content` BLOBs: screenshots, traces, observations
 and report files across all attempts. It is independent of the runner's per-attempt
-artifact budget. It does not bound SQLite page/WAL overhead, plans, metadata,
+artifact budget. It does not bound PostgreSQL page/WAL overhead, plans, metadata,
 source analysis, audit records, backups or the physical database file size.
 
 ## Owner API
@@ -47,11 +47,11 @@ evidence remains downloadable and existing execution history remains available.
 New artifact commits that exceed capacity are blocked until the owner raises the
 limit or uses the reviewed [retention procedure](evidence-retention.md) for eligible
 old evidence. A purge immediately frees logical capacity for subsequent commits;
-SQLite may retain the freed physical pages for reuse.
+PostgreSQL may retain the freed physical pages for reuse.
 
 ## Atomic enforcement and execution results
 
-Each artifact bundle is checked under the same SQLite write transaction that saves
+Each artifact bundle is checked under the same PostgreSQL write transaction that saves
 its execution outcome, artifact files and queue status. The check uses actual
 incoming byte lengths and current stored bytes, not supplied artifact size claims.
 Concurrent writers cannot both spend the same remaining capacity. An exact-limit
@@ -116,4 +116,4 @@ backup cleanup and operator reconciliation remain their separate explicit proced
 
 An unavailable/corrupt capacity snapshot returns a bounded 503 page without creating or
 repairing the database/policy. The page and updates require ordinary owner authentication
-and use private `no-store` responses. Supabase migration remains outside this SQLite MVP.
+and use private `no-store` responses. Supabase PostgreSQL persists these owner-scoped records.
