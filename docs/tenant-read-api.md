@@ -7,6 +7,7 @@ The application now has a separate `/api/v2` boundary:
 | `GET /api/v2/me` | Server-verified Supabase user UUID only |
 | `GET /api/v2/runs?limit=50&before=UUID` | That user's PostgreSQL saved-plan page and next cursor |
 | `GET /api/v2/runs/{run_id}` | That user's exact saved plan; unknown and foreign IDs both return 404 |
+| `GET /api/v2/runs/{run_id}/bundle` | Owner-authorized pytest/Playwright ZIP for that exact plan |
 | `POST /api/v2/runs` | Create an owner-scoped plan from a public GitHub URL |
 
 These routes are disabled by default. Trusted application construction can supply
@@ -44,6 +45,30 @@ connection fails after a commit, its acknowledgement can be uncertain; creation 
 not idempotent and has no automatic retry. Inspect the owner's run list before
 explicitly resubmitting after an ambiguous failure. No tenant execution, source
 planning, private intake or migration endpoint is added here.
+
+## Local bundle downloads
+
+The bundle endpoint uses the same owner-bound PostgreSQL lookup as plan reads before
+calling the existing platform-owned exporter. It requires tenant read configuration,
+not the separate plan-creation flag. Missing and foreign IDs both return
+404, without an attachment. Export failures or ZIPs over 8 MiB return a fixed 503
+instead of a download. The size check limits returned content, not peak generation
+memory. Downloads use a run-UUID attachment filename, ZIP content type, no-sniff,
+no-store, no-referrer and Authorization variance. No temporary sharing link or
+unauthenticated download path is issued.
+
+The archive contains the exact saved `plan.json`, generated pytest/Playwright files,
+requirements and local run instructions. Request authentication tokens are not part
+of the archive. Repository names, module paths and reviewed definitions may still be
+private; this is an authorized export, not an anonymization service. Downloading
+does not execute tests or certify that expectations are complete or passing.
+Follow the included guide in an authorized local test environment. The downloaded
+suite does not upload results to TestAtlas.
+
+API checks cover headers, exact plan identity, generated Python syntax, token omission,
+authentication, missing plans and export/size errors. The PostgreSQL HTTP scenarios
+exercise both owners, foreign/unknown denial and create-to-download identity through
+real storage. Legacy SQLite bundle routes are unchanged.
 
 The legacy dashboard and `/api/v1` remain on single-owner SQLite. Login/registration,
 OAuth, refresh/logout, email-verification policy, evidence/download ownership and

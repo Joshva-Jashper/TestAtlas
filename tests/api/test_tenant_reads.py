@@ -1,4 +1,7 @@
-from uuid import UUID
+import io
+import json
+import zipfile
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -21,7 +24,12 @@ def verifier(handler):
 def test_tenant_endpoints_disabled_without_activation(tmp_path):
     app = create_app(settings=Settings(run_database_path=tmp_path / "unused.sqlite3"))
     with TestClient(app) as client:
-        for path in ("/api/v2/me", "/api/v2/runs", f"/api/v2/runs/{USER}"):
+        for path in (
+            "/api/v2/me",
+            "/api/v2/runs",
+            f"/api/v2/runs/{USER}",
+            f"/api/v2/runs/{USER}/bundle",
+        ):
             response = client.get(path)
             assert response.status_code == 503
             assert response.headers["cache-control"] == "no-store"
@@ -115,3 +123,105 @@ def test_upstream_and_storage_errors_do_not_expose_details(tmp_path):
         for path in ("/api/v2/runs", f"/api/v2/runs/{UUID(USER)}"):
             response = client.get(path, headers={"authorization": "Bearer fixture"})
             assert response.status_code == 503 and "private-database-password" not in response.text
+
+
+@pytest.fixture
+def tenant_bundle(tmp_path, monkeypatch):
+    from testatlas.domain.modules import discover_repository_modules
+    from testatlas.domain.repository import GitHubRepositoryRef
+    from testatlas.domain.setup import RepositorySetupPlan
+    from testatlas.services.postgres_runs import PostgresRunStore
+    from testatlas.services.smoke_suite import build_run_plan
+
+    plan = build_run_plan(
+        uuid4(),
+        discover_repository_modules(
+            GitHubRepositoryRef("example", "fixture"), "a" * 40, ("index.html",)
+        ),
+        RepositorySetupPlan(status="ready", commit_sha="a" * 40),
+    )
+    calls = []
+
+    def get(store, run_id):
+        calls.append((store.owner_id, run_id))
+        return plan if run_id == plan.run_id else None
+
+    monkeypatch.setattr(PostgresRunStore, "get", get)
+    auth = verifier(
+        lambda _: httpx.Response(
+            200,
+            json={
+                "id": USER,
+                "role": "authenticated",
+                "aud": "authenticated",
+                "is_anonymous": False,
+            },
+        )
+    )
+    app = create_app(
+        settings=Settings(run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"),
+        tenant_identity_verifier=auth,
+        tenant_postgres_connection_factory=lambda: None,
+    )
+    with TestClient(app) as client:
+        yield client, plan, calls
+    assert not (tmp_path / "unused.sqlite3").exists()
+
+
+def test_tenant_bundle_is_exact_owned_plan_and_private_attachment(tenant_bundle):
+    client, plan, calls = tenant_bundle
+    response = client.get(
+        f"/api/v2/runs/{plan.run_id}/bundle",
+        headers={"authorization": "Bearer tenant-session-token-123"},
+    )
+    assert response.status_code == 200
+    assert calls == [(UUID(USER), plan.run_id)]
+    assert response.headers["content-type"] == "application/zip"
+    assert (
+        response.headers["content-disposition"]
+        == f'attachment; filename="testatlas-{plan.run_id}.zip"'
+    )
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "Authorization" in response.headers["vary"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert json.loads(archive.read("plan.json")) == plan.model_dump(mode="json")
+        compile(archive.read("test_smoke.py"), "test_smoke.py", "exec")
+        assert b"tenant-session-token-123" not in b"".join(
+            archive.read(name) for name in archive.namelist()
+        )
+
+
+@pytest.mark.parametrize("headers", [{}, {"authorization": "Basic eDp5"}])
+def test_unauthenticated_bundle_never_reads_storage(tenant_bundle, headers):
+    client, plan, calls = tenant_bundle
+    assert client.get(f"/api/v2/runs/{plan.run_id}/bundle", headers=headers).status_code == 401
+    assert not calls
+
+
+def test_missing_bundle_is_not_an_attachment(tenant_bundle):
+    client, _, _ = tenant_bundle
+    response = client.get(
+        f"/api/v2/runs/{uuid4()}/bundle", headers={"authorization": "Bearer fixture"}
+    )
+    assert response.status_code == 404 and "content-disposition" not in response.headers
+
+
+@pytest.mark.parametrize("mode", ["exception", "oversized"])
+def test_failed_or_oversized_export_does_not_return_zip(tenant_bundle, monkeypatch, mode):
+    from testatlas.api import tenant_reads
+
+    client, plan, _ = tenant_bundle
+
+    def export(_):
+        if mode == "exception":
+            raise ValueError("private-export-detail")
+        return b"x" * (8 * 1024 * 1024 + 1)
+
+    monkeypatch.setattr(tenant_reads, "export_smoke_bundle", export)
+    response = client.get(
+        f"/api/v2/runs/{plan.run_id}/bundle", headers={"authorization": "Bearer fixture"}
+    )
+    assert response.status_code == 503 and "private-export-detail" not in response.text
+    assert "content-disposition" not in response.headers

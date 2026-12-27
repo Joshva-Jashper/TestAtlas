@@ -1,6 +1,9 @@
 """Real PostgreSQL tests; privileged connections also exercise explicit owner filters."""
 
+import io
+import json
 import os
+import zipfile
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -134,6 +137,16 @@ def test_tenant_http_reads_bind_verified_owner_and_hide_foreign_ids(owners, tmp_
             ]
             assert client.get(f"/api/v2/runs/{own.run_id}", headers=headers).status_code == 200
             assert client.get(f"/api/v2/runs/{other.run_id}", headers=headers).status_code == 404
+            exported = client.get(f"/api/v2/runs/{own.run_id}/bundle", headers=headers)
+            assert exported.status_code == 200
+            assert exported.headers["cache-control"] == "no-store"
+            with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+                assert json.loads(archive.read("plan.json")) == own.model_dump(mode="json")
+            denied = client.get(f"/api/v2/runs/{other.run_id}/bundle", headers=headers)
+            unknown = client.get(f"/api/v2/runs/{uuid4()}/bundle", headers=headers)
+            assert denied.status_code == unknown.status_code == 404
+            assert denied.json() == unknown.json()
+            assert "content-disposition" not in denied.headers
             assert (
                 client.get(
                     "/api/v2/runs", params={"before": str(other.run_id)}, headers=headers
@@ -224,6 +237,10 @@ def test_tenant_public_intake_persists_only_for_verified_owner(owners, tmp_path)
             assert response.status_code == 201, response.text
             run_id = UUID(response.json()["run_id"])
             created.append(run_id)
+            exported = client.get(f"/api/v2/runs/{run_id}/bundle", headers=headers)
+            assert exported.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+                assert json.loads(archive.read("plan.json")) == response.json()
             assert (
                 PostgresRunStore(driver.connect, owner).get(run_id).model_dump(mode="json")
                 == response.json()
