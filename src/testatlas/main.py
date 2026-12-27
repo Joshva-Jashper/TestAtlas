@@ -57,6 +57,19 @@ def create_app(
     tenant_plan_creation_enabled: bool = False,
 ) -> FastAPI:
     app_settings = settings or get_settings()
+    from testatlas.services.tenant_runtime import build_tenant_runtime
+
+    configured_verifier, configured_factory = build_tenant_runtime(app_settings)
+    if configured_verifier is not None and (
+        tenant_identity_verifier is not None
+        or tenant_postgres_connection_factory is not None
+        or tenant_plan_creation_enabled is True
+    ):
+        raise ValueError("Tenant runtime configuration cannot mix with injected tenant components.")
+    if configured_verifier is not None:
+        tenant_identity_verifier = configured_verifier
+        tenant_postgres_connection_factory = configured_factory
+        tenant_plan_creation_enabled = app_settings.tenant_plan_creation_enabled
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
