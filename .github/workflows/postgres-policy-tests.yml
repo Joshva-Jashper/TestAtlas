@@ -30,7 +30,7 @@ jobs:
       - name: Create disposable Auth stand-in
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
       - name: Apply staged owner schema
-        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612260001_owner_foundation.sql
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226142037_testatlas_owner_foundation.sql
       - name: Exercise owner policies as unprivileged roles
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/owner_policies.sql
       - uses: actions/setup-python@v5
@@ -41,7 +41,11 @@ jobs:
         run: |
           uv sync --locked --extra dev --extra postgres
       - name: Apply complete application storage migration
-        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227084512_supabase_only_runtime.sql
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090615_supabase_only_runtime.sql
+      - name: Apply owner-policy initialization optimization
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090658_owner_policy_initplans.sql
+      - name: Apply scalar owner initialization
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090822_owner_policy_scalar_initplans.sql
       - name: Verify complete runtime isolation policies
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_policies.sql
       - name: Exercise PostgreSQL saved-plan adapter
