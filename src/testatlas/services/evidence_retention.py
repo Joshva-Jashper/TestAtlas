@@ -114,7 +114,7 @@ class EvidenceRetention:
         if not re.fullmatch(r"[0-9a-f]{64}", expected_digest or ""):
             raise RetentionRejected("reviewed_digest_required")
         with self.store._connect() as db:
-            # Overwrite freed cells in the live SQLite database; backups are outside this operation.
+            # Delete current evidence rows atomically; historical pages and backups are separate.
 
             preview = self._preview(db, attempt_id, minimum_age_days)
             if not secrets.compare_digest(preview["proof_digest"], expected_digest):

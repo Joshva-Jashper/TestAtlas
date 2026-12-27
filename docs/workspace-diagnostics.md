@@ -43,7 +43,7 @@ Failures reading required queue/capacity snapshots produce a bounded 503 diagnos
 error. The worker page additionally needs job/recovery-audit reads; failures there use
 the same fixed 503 explanation. This is not a comprehensive database integrity audit
 and does not repair storage.
-Normal application startup retains its existing schema initialization behavior.
+Application startup never creates or repairs schema. Migrations provision tables; startup only inserts a missing owner storage-policy row.
 
 ## Recovery actions
 

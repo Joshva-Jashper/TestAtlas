@@ -52,6 +52,9 @@ def trace_queries(store, monkeypatch):
         def __init__(self, db):
             self.db = db
 
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+
         def execute(self, query, *args, **kwargs):
             statements.append(str(query))
             return self.db.execute(query, *args, **kwargs)
@@ -74,6 +77,9 @@ def rejecting_factory(store, fragment):
     class Proxy:
         def __init__(self, db):
             self.db = db
+
+        def __getattr__(self, name):
+            return getattr(self.db, name)
 
         def execute(self, query, *args, **kwargs):
             if fragment in str(query):

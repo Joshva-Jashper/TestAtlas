@@ -25,7 +25,7 @@ class RunPlanStore:
 
     @contextmanager
     def _connect(self, *, readonly=False):
-        with self.connection_factory() as db:
+        with self.connection_factory() as db, db.transaction():
             if readonly:
                 db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             db.execute("SET LOCAL ROLE testatlas_app")

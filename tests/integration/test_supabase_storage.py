@@ -57,3 +57,19 @@ def test_role_and_owner_binding_do_not_leak_after_rollback(tmp_path):
             None,
             "",
         )
+
+
+def test_autocommit_factory_still_binds_role_and_owner_to_one_transaction(tmp_path):
+    import os
+
+    from testatlas.services.run_store import RunPlanStore
+
+    owner = store_for(tmp_path / "autocommit").owner_id
+    store = RunPlanStore(
+        lambda: psycopg.connect(os.environ["TESTATLAS_TEST_DATABASE_URL"], autocommit=True), owner
+    )
+    attempt = str(uuid4())
+    with store._connect() as db:
+        db.execute("INSERT INTO evidence VALUES (%s,%s,%s)", (attempt, "artifact", b"bound-owner"))
+    assert store.read_artifact(attempt, "artifact") == b"bound-owner"
+    assert store_for(tmp_path / "other").read_artifact(attempt, "artifact") is None
