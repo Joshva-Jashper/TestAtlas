@@ -224,3 +224,5 @@ The [release candidate reviewer](docs/release-candidate-review.md) checks same-r
 bundles, browser results, known-defect calibration and container/recovery evidence
 into one private index. It preserves known misses and pending operator/security gates;
 release approval and activation remain explicit decisions.
+
+Account entry is available at `/login` and `/register` when Supabase Auth and PostgreSQL are configured. See [personal account setup](docs/account-workspace.md) for email confirmation, tab-only sessions and current workspace scope.

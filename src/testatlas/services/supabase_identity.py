@@ -1,4 +1,4 @@
-"""Staged server-validated Supabase identity; no HTTP-route or session activation."""
+"""Online Supabase user identity verification; authorization never uses editable metadata."""
 
 import asyncio
 import json

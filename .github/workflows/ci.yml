@@ -50,6 +50,16 @@ jobs:
       - name: Install locked development dependencies
         run: uv sync --locked --extra dev
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Verify locked account bundle
+        run: |
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          npm run --prefix frontend build
+          git diff --exit-code -- src/testatlas/web/assets/
       - name: Check formatting
         run: uv run --locked ruff format --check .
 
@@ -100,7 +110,7 @@ jobs:
         env:
           TESTATLAS_DASHBOARD_BROWSER: "1"
           TESTATLAS_BENCHMARK_OUTPUT: ${{ runner.temp }}/known-defects
-        run: uv run --no-sync pytest tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_evidence_dashboard_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py tests/integration/test_known_defects_browser.py --junitxml=${{ runner.temp }}/workspace-chromium.xml -q
+        run: uv run --no-sync pytest tests/integration/test_account_browser.py tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_evidence_dashboard_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py tests/integration/test_known_defects_browser.py --junitxml=${{ runner.temp }}/workspace-chromium.xml -q
 
       - name: Archive known-defect benchmark and synthetic evidence
         if: always()
@@ -161,6 +171,7 @@ jobs:
           TESTATLAS_DASHBOARD_BROWSER: "1"
         run: >-
           uv run --no-sync pytest
+          tests/integration/test_account_browser.py
           tests/integration/test_source_dashboard.py
           tests/integration/test_workspace_browser.py
           tests/integration/test_evidence_dashboard_browser.py
