@@ -145,3 +145,97 @@ def test_tenant_http_reads_bind_verified_owner_and_hide_foreign_ids(owners, tmp_
             assert response.headers["cache-control"] == "no-store"
             assert client.get("/api/v2/runs?limit=51", headers=headers).status_code == 422
     assert not (tmp_path / "unused.sqlite3").exists()
+
+
+def test_tenant_public_intake_persists_only_for_verified_owner(owners, tmp_path):
+    import httpx
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from testatlas.config import Settings
+    from testatlas.main import create_app
+    from testatlas.services.supabase_identity import SupabaseIdentityVerifier
+
+    driver, a, b = owners
+    mode = {"failed": False}
+
+    def github(request):
+        if mode["failed"]:
+            return httpx.Response(500)
+        path = request.url.path
+        if path == "/repos/example/fixture":
+            return httpx.Response(
+                200,
+                json=dict(
+                    id=1,
+                    name="fixture",
+                    full_name="example/fixture",
+                    html_url="https://github.com/example/fixture",
+                    default_branch="main",
+                    private=False,
+                    size=1,
+                ),
+            )
+        if path.endswith("/commits"):
+            return httpx.Response(200, json=[{"sha": "a" * 40}])
+        if path.endswith("/contents"):
+            return httpx.Response(200, json=[])
+        if "/git/trees/" in path:
+            return httpx.Response(
+                200,
+                json={
+                    "sha": "a" * 40,
+                    "truncated": False,
+                    "tree": [{"path": "index.html", "mode": "100644", "type": "blob"}],
+                },
+            )
+        return httpx.Response(404)
+
+    def user(request):
+        selected = {"Bearer user-a": a, "Bearer user-b": b}.get(request.headers["authorization"])
+        if selected is None:
+            return httpx.Response(401)
+        return httpx.Response(
+            200,
+            json={
+                "id": str(selected),
+                "role": "authenticated",
+                "aud": "authenticated",
+                "is_anonymous": False,
+            },
+        )
+
+    auth = SupabaseIdentityVerifier(
+        "a" * 20, SecretStr("sb_publishable_fixture"), transport=httpx.MockTransport(user)
+    )
+    app = create_app(
+        settings=Settings(run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"),
+        github_transport=httpx.MockTransport(github),
+        tenant_identity_verifier=auth,
+        tenant_postgres_connection_factory=driver.connect,
+        tenant_plan_creation_enabled=True,
+    )
+    body = {"repository_url": "https://github.com/example/fixture"}
+    with TestClient(app) as client:
+        created = []
+        for token, owner in (("user-a", a), ("user-b", b)):
+            headers = {"authorization": "Bearer " + token}
+            response = client.post("/api/v2/runs", json=body, headers=headers)
+            assert response.status_code == 201, response.text
+            run_id = UUID(response.json()["run_id"])
+            created.append(run_id)
+            assert (
+                PostgresRunStore(driver.connect, owner).get(run_id).model_dump(mode="json")
+                == response.json()
+            )
+            denied = client.post("/api/v2/runs", json={**body, "owner_id": str(b)}, headers=headers)
+            assert denied.status_code == 422
+        assert created[0] != created[1]
+        assert PostgresRunStore(driver.connect, b).get(created[0]) is None
+        assert PostgresRunStore(driver.connect, a).get(created[1]) is None
+        mode["failed"] = True
+        failed = client.post("/api/v2/runs", json=body, headers={"authorization": "Bearer user-a"})
+        assert failed.status_code == 502
+        assert len(PostgresRunStore(driver.connect, a).list_recent()) == 1
+        assert len(PostgresRunStore(driver.connect, b).list_recent()) == 1
+    assert not (tmp_path / "unused.sqlite3").exists()

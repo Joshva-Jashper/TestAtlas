@@ -1,12 +1,13 @@
-# Opt-in tenant identity and saved-plan reads
+# Opt-in tenant identity and saved plans
 
-The application now has a separate read-only `/api/v2` boundary:
+The application now has a separate `/api/v2` boundary:
 
 | Endpoint | Result |
 | --- | --- |
 | `GET /api/v2/me` | Server-verified Supabase user UUID only |
 | `GET /api/v2/runs?limit=50&before=UUID` | That user's PostgreSQL saved-plan page and next cursor |
 | `GET /api/v2/runs/{run_id}` | That user's exact saved plan; unknown and foreign IDs both return 404 |
+| `POST /api/v2/runs` | Create an owner-scoped plan from a public GitHub URL |
 
 These routes are disabled by default. Trusted application construction can supply
 `tenant_identity_verifier` and `tenant_postgres_connection_factory` to `create_app`.
@@ -25,8 +26,24 @@ Auth-server-verified UUID. Cross-owner cursors return the same 404 as unknown cu
 Storage errors return fixed messages rather than database exception details. Responses,
 including validation/authentication failures, use no-store/no-referrer and vary by
 Authorization. Invalid page limits/UUIDs retain normal bounded validation errors.
-Only read operations exist; there is no tenant plan creation, execution or migration
-endpoint in this slice.
+The creation body accepts only `repository_url`.
+Creation additionally requires explicit `tenant_plan_creation_enabled=True` during
+trusted app construction; supplying read-only configuration never enables writes.
+The server validates the URL,
+resolves a pinned commit, reads bounded setup/tree metadata and builds its own smoke
+plan before saving it through the authenticated owner's PostgreSQL store. Request
+owner IDs, provider/GitHub credentials and arbitrary plan definitions are rejected.
+Private repositories remain unsupported on this intake path. Repository failures
+and planning deadlines do not save a partial plan; blocked setup profiles remain
+reviewable saved plans, not successful execution. Cross-origin browser changes are
+rejected. No repository scripts, model calls or workers run during creation.
+
+Creation returns 201 only after the database transaction completes. Connection
+factories must configure appropriate database connection/query timeouts. If a
+connection fails after a commit, its acknowledgement can be uncertain; creation is
+not idempotent and has no automatic retry. Inspect the owner's run list before
+explicitly resubmitting after an ambiguous failure. No tenant execution, source
+planning, private intake or migration endpoint is added here.
 
 The legacy dashboard and `/api/v1` remain on single-owner SQLite. Login/registration,
 OAuth, refresh/logout, email-verification policy, evidence/download ownership and

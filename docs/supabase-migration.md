@@ -41,8 +41,9 @@ snapshot. The disposable PostgreSQL workflow exercises persistence, cross-owner 
 and cursors, equal-timestamp ordering, duplicate inserts and corrupt metadata.
 
 This is not yet a replacement for `RunPlanStore`: legacy HTTP routes, worker state,
-evidence and child records still use SQLite. The optional [tenant read API](tenant-read-api.md)
-can use explicitly supplied PostgreSQL connections for authenticated plan reads.
+evidence and child records still use SQLite. The optional [tenant plan API](tenant-read-api.md)
+can use explicitly supplied PostgreSQL connections for authenticated plan reads and
+separately enabled public-repository intake.
 The application gains no PostgreSQL connection
 setting or driver dependency in this slice; the pinned driver is installed only by
 the integration-test job. Adapter activation requires those remaining components and

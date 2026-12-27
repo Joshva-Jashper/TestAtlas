@@ -1,21 +1,33 @@
-"""Opt-in tenant identity and read-only PostgreSQL plans, separate from legacy routes."""
+"""Opt-in tenant identity and owner-scoped PostgreSQL plans, separate from legacy routes."""
 
 import asyncio
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import SecretStr
 
+from testatlas.api.schemas import RepositoryInspectRequest
+from testatlas.domain.modules import discover_repository_modules
+from testatlas.domain.repository import parse_github_repository_url
+from testatlas.domain.run_plan import SavedRunPlan
+from testatlas.services.github_metadata import (
+    GitHubRateLimited,
+    GitHubUpstreamUnavailable,
+    RepositoryUnavailable,
+)
 from testatlas.services.postgres_runs import PostgresRunStore
+from testatlas.services.setup_inference import infer_repository_setup
+from testatlas.services.smoke_suite import build_run_plan
 from testatlas.services.supabase_identity import (
     AuthenticationRejected,
     IdentityUnavailable,
     SupabaseIdentity,
 )
+from testatlas.services.worker_tasks import durable_write
 
-router = APIRouter(prefix="/api/v2", tags=["tenant reads"])
+router = APIRouter(prefix="/api/v2", tags=["tenant plans"])
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -73,4 +85,43 @@ async def run(run_id: UUID, plans: Annotated[PostgresRunStore, Depends(store)]):
         raise HTTPException(503, "Tenant storage unavailable.") from None
     if plan is None:
         raise HTTPException(404, "Run not found.")
+    return plan
+
+
+@router.post("/runs", response_model=SavedRunPlan, status_code=201)
+async def create_run(
+    payload: RepositoryInspectRequest,
+    request: Request,
+    plans: Annotated[PostgresRunStore, Depends(store)],
+):
+    if not request.app.state.tenant_plan_creation_enabled:
+        raise HTTPException(503, "Tenant plan creation is not enabled.")
+    origin = request.headers.get("origin")
+    if (origin is not None and origin != str(request.base_url).rstrip("/")) or (
+        request.headers.get("sec-fetch-site") == "cross-site"
+    ):
+        raise HTTPException(403, "Cross-origin tenant changes are not allowed.")
+    client = request.app.state.github_metadata_client
+    try:
+        repository = parse_github_repository_url(payload.repository_url)
+        async with asyncio.timeout(request.app.state.github_total_timeout_seconds):
+            metadata = await client.inspect(repository)
+            snapshot = await client.inspect_setup(repository, metadata.default_branch)
+            paths = await client.list_commit_files(repository, snapshot.commit_sha)
+        inventory = discover_repository_modules(repository, snapshot.commit_sha, paths)
+        plan = build_run_plan(uuid4(), inventory, infer_repository_setup(snapshot))
+    except ValueError:
+        raise HTTPException(422, "Repository URL or plan is unsupported.") from None
+    except RepositoryUnavailable:
+        raise HTTPException(404, "Public repository unavailable.") from None
+    except GitHubRateLimited:
+        raise HTTPException(503, "Repository service rate limited.") from None
+    except GitHubUpstreamUnavailable:
+        raise HTTPException(502, "Repository service unavailable.") from None
+    except TimeoutError:
+        raise HTTPException(504, "Repository planning exceeded the time limit.") from None
+    try:
+        await durable_write(plans.save, plan)
+    except Exception:
+        raise HTTPException(503, "Tenant storage unavailable.") from None
     return plan

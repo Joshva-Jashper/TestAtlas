@@ -54,6 +54,7 @@ def create_app(
     failure_test_agent=None,
     tenant_identity_verifier=None,
     tenant_postgres_connection_factory=None,
+    tenant_plan_creation_enabled: bool = False,
 ) -> FastAPI:
     app_settings = settings or get_settings()
 
@@ -113,6 +114,7 @@ def create_app(
     app.state.failure_test_agent = failure_test_agent
     app.state.tenant_identity_verifier = tenant_identity_verifier
     app.state.tenant_postgres_connection_factory = tenant_postgres_connection_factory
+    app.state.tenant_plan_creation_enabled = tenant_plan_creation_enabled is True
 
     from testatlas.ai.byok import provider_registry
 
@@ -151,6 +153,8 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def private_request_errors(request: Request, exc: RequestValidationError):
+        if request.method == "POST" and request.url.path.startswith("/api/v2/"):
+            return JSONResponse(status_code=422, content={"detail": "Invalid tenant request."})
         # Never echo request inputs, especially a BYOK credential, in validation responses.
         if request.method == "POST" and request.url.path.endswith(("/executions", "/jobs")):
             # Dynamic credential-map keys and unknown-field locations are also untrusted inputs.
