@@ -15,6 +15,7 @@ from testatlas.ai.provider_config import (
     build_configured_candidate_test_agent,
     close_configured_candidate_test_agent,
 )
+from testatlas.api.accounts import router as accounts_router
 from testatlas.api.evidence_downloads import router as evidence_download_router
 from testatlas.api.execution_comparisons import router as comparison_router
 from testatlas.api.failure_explanations import router as failure_router
@@ -129,6 +130,14 @@ def create_app(
     app.state.candidate_test_agent = candidate_test_agent
     app.state.source_test_agent = source_test_agent
     app.state.failure_test_agent = failure_test_agent
+    app.state.account_public_config = (
+        {
+            "url": f"https://{app_settings.tenant_project_ref}.supabase.co",
+            "publishable_key": app_settings.tenant_publishable_key.get_secret_value(),
+        }
+        if app_settings.tenant_project_ref is not None
+        else None
+    )
     app.state.tenant_identity_verifier = tenant_identity_verifier
     app.state.tenant_postgres_connection_factory = tenant_postgres_connection_factory
     app.state.tenant_plan_creation_enabled = tenant_plan_creation_enabled is True
@@ -140,7 +149,15 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     async def workspace_home():
-        return RedirectResponse("/dashboard/runs", headers={"Cache-Control": "no-store"})
+        destination = (
+            "/account"
+            if (
+                app.state.account_public_config is not None
+                and app.state.tenant_postgres_connection_factory is not None
+            )
+            else "/dashboard/runs"
+        )
+        return RedirectResponse(destination, headers={"Cache-Control": "no-store"})
 
     @app.exception_handler(StarletteHTTPException)
     async def workspace_errors(request: Request, exc: StarletteHTTPException):
@@ -201,6 +218,7 @@ def create_app(
         errors = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors})
 
+    app.include_router(accounts_router)
     app.include_router(repositories_router)
     app.include_router(source_plans_router)
     app.include_router(comparison_router)
