@@ -5,6 +5,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import SecretStr
 
@@ -19,7 +20,7 @@ from testatlas.services.github_metadata import (
 )
 from testatlas.services.postgres_runs import PostgresRunStore
 from testatlas.services.setup_inference import infer_repository_setup
-from testatlas.services.smoke_suite import build_run_plan
+from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 from testatlas.services.supabase_identity import (
     AuthenticationRejected,
     IdentityUnavailable,
@@ -86,6 +87,25 @@ async def run(run_id: UUID, plans: Annotated[PostgresRunStore, Depends(store)]):
     if plan is None:
         raise HTTPException(404, "Run not found.")
     return plan
+
+
+@router.get("/runs/{run_id}/bundle")
+async def bundle(run_id: UUID, plans: Annotated[PostgresRunStore, Depends(store)]):
+    plan = await run(run_id, plans)
+    try:
+        content = await asyncio.to_thread(export_smoke_bundle, plan)
+        if len(content) > 8 * 1024 * 1024:
+            raise ValueError("Bundle exceeds the tenant download limit.")
+    except Exception:
+        raise HTTPException(503, "Tenant bundle unavailable.") from None
+    return Response(
+        content,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="testatlas-{run_id}.zip"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/runs", response_model=SavedRunPlan, status_code=201)
