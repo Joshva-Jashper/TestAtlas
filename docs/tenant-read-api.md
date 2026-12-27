@@ -10,10 +10,12 @@ The application now has a separate `/api/v2` boundary:
 | `GET /api/v2/runs/{run_id}/bundle` | Owner-authorized pytest/Playwright ZIP for that exact plan |
 | `POST /api/v2/runs` | Create an owner-scoped plan from a public GitHub URL |
 
-These routes are disabled by default. Trusted application construction can supply
+These routes are disabled by default. [Development runtime settings](supabase-runtime.md)
+can configure Auth and PostgreSQL without a custom entry point. Alternatively,
+trusted application construction can supply
 `tenant_identity_verifier` and `tenant_postgres_connection_factory` to `create_app`.
 The first uses the staged Supabase verifier; the second supplies fresh transactional
-PostgreSQL connections. There are no new environment settings or saved credentials.
+PostgreSQL connections. Configured and injected tenant components cannot be mixed.
 Supplying only a verifier enables identity lookup but leaves plan storage unavailable.
 Do not expose this partial integration as a complete multi-user deployment.
 

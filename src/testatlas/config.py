@@ -32,6 +32,19 @@ class Settings(BaseSettings):
     ai_provider: Literal["openai"] | None = None
     ai_model: str | None = Field(default=None, min_length=1, max_length=100)
     openai_api_key: SecretStr | None = Field(default=None, repr=False)
+    tenant_project_ref: str | None = None
+    tenant_publishable_key: SecretStr | None = Field(default=None, repr=False)
+    tenant_database_host: str | None = None
+    tenant_database_password: SecretStr | None = Field(default=None, repr=False)
+    tenant_database_ca: Path | None = None
+    tenant_plan_creation_enabled: bool = False
+
+    @model_validator(mode="after")
+    def tenant_configuration(self):
+        from testatlas.services.tenant_runtime import validate_tenant_settings
+
+        validate_tenant_settings(self)
+        return self
 
     @field_validator("ai_compatible_endpoints")
     @classmethod

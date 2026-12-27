@@ -44,10 +44,10 @@ This is not yet a replacement for `RunPlanStore`: legacy HTTP routes, worker sta
 evidence and child records still use SQLite. The optional [tenant plan API](tenant-read-api.md)
 can use explicitly supplied PostgreSQL connections for authenticated plan reads and
 separately enabled public-repository intake.
-The application gains no PostgreSQL connection
-setting or driver dependency in this slice; the pinned driver is installed only by
-the integration-test job. Adapter activation requires those remaining components and
-verified authentication, followed by a reviewed import.
+The [development runtime](supabase-runtime.md) now supports opt-in private connection
+settings and a locked optional PostgreSQL driver. This does not activate legacy
+routes, migrate records or complete the remaining child-record/authentication work.
+Production activation still requires those components and a reviewed import.
 
 The `PostgreSQL owner policy tests` workflow now provides a disposable PostgreSQL
 16 harness. It creates test-only `auth.users`, `auth.uid()`, `anon` and

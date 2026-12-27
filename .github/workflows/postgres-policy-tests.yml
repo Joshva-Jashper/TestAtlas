@@ -38,8 +38,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install adapter test environment
         run: |
-          uv sync --locked --extra dev
-          uv pip install 'psycopg[binary]==3.2.10'
+          uv sync --locked --extra dev --extra postgres
       - name: Exercise PostgreSQL saved-plan adapter
         env:
           TESTATLAS_POSTGRES_TESTS: '1'
