@@ -13,7 +13,7 @@ router = APIRouter(tags=["health"], dependencies=[Depends(require_run_access)])
 
 @router.get("/health/ready")
 async def ready(request: Request):
-    readable = await asyncio.to_thread(storage_readable, _store(request).path)
+    readable = await asyncio.to_thread(storage_readable, _store(request))
     return JSONResponse(
         {
             "status": "ready" if readable else "not_ready",

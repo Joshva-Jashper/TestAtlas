@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store, owner_for
 from test_execution_results import result_for
 from test_runs import AUTH, BODY, handler
 
@@ -21,7 +22,7 @@ def configured(tmp_path, enabled=True):
         settings=Settings(
             run_access_token=AUTH[1],
             artifact_link_secret=KEY if enabled else None,
-            run_database_path=tmp_path / "runs.sqlite3",
+            workspace_owner_id=owner_for(tmp_path / "workspace"),
         ),
         github_transport=httpx.MockTransport(handler),
     )
@@ -40,7 +41,7 @@ def saved(client, app):
     )
     store.save_execution(result, ((artifact, content),))
     with store._connect() as db:
-        db.execute("UPDATE evidence_retention_clocks SET saved_at=?", (old.isoformat(),))
+        db.execute("UPDATE evidence_retention_clocks SET saved_at=%s", (old.isoformat(),))
     base = f"/api/v1/runs/{run_id}/executions/{result.attempt_id}/artifacts/{artifact.artifact_id}"
     return store, result, artifact, content, base
 
@@ -131,20 +132,20 @@ def test_expiry_metadata_changes_purge_and_corruption_are_enforced(tmp_path):
             import json
 
             db.execute(
-                "UPDATE executions SET payload=? WHERE id=?",
+                "UPDATE executions SET payload=%s WHERE id=%s",
                 (json.dumps(data), str(result.attempt_id)),
             )
         assert redeem().status_code == 401
         with store._connect() as db:
             db.execute(
-                "UPDATE executions SET payload=? WHERE id=?",
+                "UPDATE executions SET payload=%s WHERE id=%s",
                 (result.model_dump_json(), str(result.attempt_id)),
             )
-            db.execute("UPDATE evidence SET content=?", (b"x" * len(content),))
+            db.execute("UPDATE evidence SET content=%s", (b"x" * len(content),))
         assert redeem().status_code == 502
         assert client.post(path + "/link", json={}, auth=AUTH).status_code == 502
         with store._connect() as db:
-            db.execute("UPDATE evidence SET content=?", (content,))
+            db.execute("UPDATE evidence SET content=%s", (content,))
         retention = EvidenceRetention(store)
         preview = retention.preview(result.attempt_id)
         retention.apply(result.attempt_id, preview["proof_digest"])
@@ -220,11 +221,8 @@ def test_owner_can_list_and_revoke_one_link_without_affecting_other_links_or_evi
         assert redeem(client, other).content == content
         assert client.get(path, auth=AUTH).content == content
         assert store.get_execution(attempt.run_id, attempt.attempt_id) == attempt
-        assert (
-            token.encode() not in store.path.read_bytes()
-            and other.encode() not in store.path.read_bytes()
-        )
-        assert KEY.encode() not in store.path.read_bytes()
+        assert token.encode() not in dump_store(store) and other.encode() not in dump_store(store)
+        assert KEY.encode() not in dump_store(store)
         wrong = endpoint.replace(str(attempt.run_id), str(uuid4()))
         assert client.post(wrong, auth=AUTH).status_code == 404
         wrong = endpoint.replace(artifact.artifact_id, "b" * 32)
@@ -286,7 +284,7 @@ def test_missing_or_altered_registration_fails_closed(tmp_path):
         response = client.post(path + "/link", json={}, auth=AUTH)
         token = token_from(response)
         with store._connect() as db:
-            db.execute("UPDATE artifact_links SET claims_sha256=?", ("0" * 64,))
+            db.execute("UPDATE artifact_links SET claims_sha256=%s", ("0" * 64,))
         assert redeem(client, token).status_code == 401
         with store._connect() as db:
             db.execute("DELETE FROM artifact_links")

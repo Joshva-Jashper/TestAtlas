@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store, owner_for
 from test_browser_discovery import dom_artifacts
 from test_execution import evidence_tar, pack
 from test_preflight_backend import request_for
@@ -65,7 +66,9 @@ def configured_app(tmp_path):
     parent = private_plan()
     data, calls, transport = git_fixture(parent)
     app = create_app(
-        settings=Settings(run_access_token=AUTH[1], run_database_path=tmp_path / "runs.db"),
+        settings=Settings(
+            run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "runs.db")
+        ),
         github_transport=transport,
     )
     return app, parent, data, calls
@@ -132,7 +135,7 @@ def test_private_browser_inspection_to_reviewed_tests_keeps_credentials_ephemera
         assert client.get(root + "/executions/latest", auth=AUTH).json()["status"] == "succeeded"
         assert len(calls) == 8  # two distinct authenticated, complete checkouts
         assert TOKEN not in response.text + imported.text + compiled.text
-        assert TOKEN.encode() not in app.state.run_plan_store.path.read_bytes()
+        assert TOKEN.encode() not in dump_store(app.state.run_plan_store)
 
 
 @pytest.mark.parametrize(
@@ -253,9 +256,8 @@ def test_private_discovery_failed_checkout_cannot_be_imported(
         )
         assert report.status_code == 200
         assert report.json()["report"]["run_hypotheses"][0]["hypothesis_id"] == hypothesis
-        assert (
-            TOKEN not in report.text
-            and TOKEN.encode() not in app.state.run_plan_store.path.read_bytes()
+        assert TOKEN not in report.text and TOKEN.encode() not in dump_store(
+            app.state.run_plan_store
         )
 
 

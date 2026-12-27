@@ -4,6 +4,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store, store_for
 from test_runs import AUTH, BODY, handler, settings
 
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
@@ -94,7 +95,7 @@ def test_explanation_and_prioritization_persist_without_credentials(tmp_path):
         assert "Confirm this assumption" in page.text and KEY not in page.text
     with TestClient(app(tmp_path)) as client:
         assert client.get(root, auth=AUTH).json()["ai"] == result.json()
-    assert KEY.encode() not in settings(tmp_path).run_database_path.read_bytes()
+    assert KEY.encode() not in dump_store(store_for(settings(tmp_path).workspace_owner_id))
 
 
 @pytest.mark.parametrize(

@@ -26,7 +26,7 @@ def test_expired_downloads_are_scoped_and_history_remains_intact(tmp_path):
         )
         store.save_execution(result, ((artifact, content),))
         with store._connect() as db:
-            db.execute("UPDATE evidence_retention_clocks SET saved_at=?", (old.isoformat(),))
+            db.execute("UPDATE evidence_retention_clocks SET saved_at=%s", (old.isoformat(),))
         base = f"/api/v1/runs/{run_id}/executions/{result.attempt_id}"
         status = base + "/evidence-status"
         download = base + "/artifacts/" + artifact.artifact_id

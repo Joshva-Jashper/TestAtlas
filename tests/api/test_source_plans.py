@@ -6,6 +6,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store, store_for
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models.test import TestModel
 from test_runs import AUTH, BODY, SHA, handler, settings
@@ -13,7 +14,6 @@ from test_runs import AUTH, BODY, SHA, handler, settings
 from testatlas.ai.source_planning import build_source_test_agent
 from testatlas.domain.source_analysis import SourceAnalysis
 from testatlas.main import create_app
-from testatlas.services.run_store import RunPlanStore
 from testatlas.services.source_analysis import contract_proposals
 
 CONTRACT = json.dumps(
@@ -120,7 +120,7 @@ def test_byok_agent_proposals_omit_key_and_refresh_invalidates_old_batch(tmp_pat
         with pytest.raises(ValueError, match="changed"):
             client.app.state.run_plan_store.save_source_proposals(old)
         assert client.get(root + "/candidates", auth=AUTH).json()["provider"] == "deterministic"
-    assert KEY.encode() not in settings(tmp_path).run_database_path.read_bytes()
+    assert KEY.encode() not in dump_store(store_for(settings(tmp_path).workspace_owner_id))
 
 
 @pytest.mark.parametrize(
@@ -178,7 +178,7 @@ def test_source_endpoints_require_auth_existing_run_and_analysis(tmp_path):
             ).status_code
             == 403
         )
-    store = RunPlanStore(settings(tmp_path).run_database_path)
+    store = store_for(settings(tmp_path).workspace_owner_id)
     store.initialize_analysis()
     assert store.get_source_proposals(uuid4()) is None
 

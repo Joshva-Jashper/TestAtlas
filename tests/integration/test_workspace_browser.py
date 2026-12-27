@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import uvicorn
+from pg_fixtures import owner_for
 
 from testatlas.config import Settings
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
@@ -59,7 +60,9 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(
         return httpx.Response(404)
 
     app = create_app(
-        settings=Settings(run_access_token="x" * 32, run_database_path=tmp_path / "runs.sqlite3"),
+        settings=Settings(
+            run_access_token="x" * 32, workspace_owner_id=owner_for(tmp_path / "workspace")
+        ),
         github_transport=httpx.MockTransport(handler),
     )
     listener = socket.socket()
@@ -101,7 +104,7 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(
                 storage = page.locator("[data-storage-policy]")
                 apply = page.get_by_role("button", name="Apply storage limit", exact=True)
                 apply.click()
-                assert app.state.run_plan_store.path.exists()
+                assert app.state.run_plan_store.owner_id is not None
                 assert page.request.get(base + "/api/v1/evidence-storage").json()["revision"] == 0
                 page.get_by_role("button", name="Use 100 MiB", exact=True).click()
                 playwright.expect(
@@ -438,7 +441,7 @@ def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_ur
         settings=Settings(
             run_access_token="x" * 32,
             artifact_link_secret="s" * 48,
-            run_database_path=tmp_path / "links.sqlite3",
+            workspace_owner_id=owner_for(tmp_path / "links.sqlite3"),
         ),
         github_transport=httpx.MockTransport(lambda request: httpx.Response(404)),
     )

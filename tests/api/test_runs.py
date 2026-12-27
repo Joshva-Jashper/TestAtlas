@@ -6,6 +6,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import owner_for, store_for
 from pydantic import ValidationError
 
 from testatlas.config import Settings
@@ -14,7 +15,6 @@ from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.setup import RepositorySetupPlan
 from testatlas.main import create_app
-from testatlas.services.run_store import RunPlanStore
 from testatlas.services.smoke_suite import build_run_plan, export_smoke_bundle
 
 SHA = "a" * 40
@@ -23,7 +23,7 @@ BODY = {"repository_url": "https://github.com/example/shop"}
 
 
 def settings(tmp_path):
-    return Settings(run_access_token=AUTH[1], run_database_path=tmp_path / "runs.sqlite3")
+    return Settings(run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "workspace"))
 
 
 def handler(request):
@@ -193,7 +193,7 @@ def test_oversized_suite_rejected_without_partial_save(tmp_path):
     inv = inventory([f"app/p{i}/page.tsx" for i in range(201)])
     with pytest.raises(ValueError, match="no partial"):
         build_run_plan(uuid4(), inv, RepositorySetupPlan(status="ready", commit_sha=SHA))
-    assert RunPlanStore(tmp_path / "empty.sqlite3").list_recent() == []
+    assert store_for(tmp_path / "empty.sqlite3").list_recent() == []
 
 
 def test_dashboard_escapes_repository_content(tmp_path):
@@ -202,7 +202,7 @@ def test_dashboard_escapes_repository_content(tmp_path):
         inventory(["app/<script>/page.tsx"]),
         RepositorySetupPlan(status="needs_review", commit_sha=SHA, blockers=("<img src=x>",)),
     )
-    store = RunPlanStore(settings(tmp_path).run_database_path)
+    store = store_for(settings(tmp_path).workspace_owner_id)
     store.save(plan)
     with TestClient(make_app(tmp_path)) as client:
         page = client.get(f"/dashboard/runs/{plan.run_id}", auth=AUTH)

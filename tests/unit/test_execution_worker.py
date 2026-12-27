@@ -4,13 +4,13 @@ import subprocess
 import sys
 
 import pytest
+from pg_fixtures import owner_for, store_for
 from test_execution import FixtureExecution, mixed_plan
 from test_preflight_backend import request_for
 from test_preflight_service import FixtureSource
 
 from testatlas.sandbox import execution_worker as worker
 from testatlas.services.execution import ExecutionService
-from testatlas.services.run_store import RunPlanStore
 
 
 @pytest.mark.asyncio
@@ -19,8 +19,8 @@ async def test_worker_persists_verified_results_and_prints_summary(
     tmp_path, monkeypatch, capsys, with_credentials
 ):
     plan = mixed_plan()
-    path = tmp_path / "runs.sqlite3"
-    RunPlanStore(path).save(plan)
+    path = tmp_path / "workspace"
+    store_for(path).save(plan)
     request = request_for()
     policy, runner = tmp_path / "app.json", tmp_path / "runner.json"
     policy.write_text(
@@ -64,7 +64,7 @@ async def test_worker_persists_verified_results_and_prints_summary(
         lambda *a, **kw: ExecutionService(*a, source=FixtureSource(), **kw),
     )
     args = argparse.Namespace(
-        database=path,
+        owner_id=owner_for(path),
         run_id=plan.run_id,
         policy=policy,
         runner_policy=runner,
@@ -111,7 +111,7 @@ async def test_worker_persists_verified_results_and_prints_summary(
     policy.write_text('{"bad":"policy"}')
     with pytest.raises(ValueError, match="exactly"):
         await worker.run(args)
-    args.database = tmp_path / "missing.sqlite3"
+    args.owner_id = owner_for(tmp_path / "missing-owner")
     with pytest.raises(ValueError, match="does not exist"):
         await worker.run(args)
 
@@ -149,8 +149,8 @@ async def test_worker_queue_mode_consumes_saved_job_and_rejects_credentials(tmp_
             }
         )
     )
-    path = tmp_path / "runs.sqlite3"
-    store = RunPlanStore(path)
+    path = tmp_path / "workspace"
+    store = store_for(path)
     plan = mixed_plan()
     store.save(plan)
     job = ExecutionJobStore(store).enqueue(plan)
@@ -171,7 +171,7 @@ async def test_worker_queue_mode_consumes_saved_job_and_rejects_credentials(tmp_
 
     monkeypatch.setattr(worker, "ExecutionQueueWorker", Once)
     args = argparse.Namespace(
-        database=path,
+        owner_id=owner_for(path),
         run_id=None,
         queue=True,
         policy=policy,

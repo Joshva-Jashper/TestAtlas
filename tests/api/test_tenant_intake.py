@@ -4,6 +4,7 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import owner_for
 from pydantic import SecretStr
 from test_runs import handler
 
@@ -50,7 +51,9 @@ def intake(tmp_path, monkeypatch):
         ),
     )
     app = create_app(
-        settings=Settings(run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"),
+        settings=Settings(
+            run_access_token=None, workspace_owner_id=owner_for(tmp_path / "unused-workspace")
+        ),
         github_transport=httpx.MockTransport(github),
         tenant_identity_verifier=auth,
         tenant_postgres_connection_factory=lambda: None,
@@ -61,7 +64,7 @@ def intake(tmp_path, monkeypatch):
     )
     with TestClient(app) as client:
         yield client, saved, requests, mode
-    assert not (tmp_path / "unused.sqlite3").exists()
+    assert not (tmp_path / "unused-workspace").exists()
 
 
 def test_public_plan_is_derived_server_side_and_owned_by_verified_identity(intake):

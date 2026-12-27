@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store, owner_for
 
 from testatlas.config import Settings
 from testatlas.domain.dom_discovery import BrowserDiscoveryRequest
@@ -92,7 +93,9 @@ def app_for(tmp_path):
         )
 
     app = create_app(
-        settings=Settings(run_access_token=AUTH[1], run_database_path=tmp_path / "private.sqlite3"),
+        settings=Settings(
+            run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "private.sqlite3")
+        ),
         github_transport=httpx.MockTransport(handle),
     )
     return app, calls, state
@@ -158,7 +161,7 @@ def test_private_intake_analysis_compilation_and_exports_never_store_the_github_
             manifest = archive.read("plan.json")
             assert b'"repository_access": "private"' in manifest
             assert TOKEN.encode() not in b"".join(archive.read(n) for n in archive.namelist())
-        assert TOKEN.encode() not in store.path.read_bytes()
+        assert TOKEN.encode() not in dump_store(store)
         assert client.get(base).status_code == 401
 
 
@@ -239,7 +242,7 @@ def test_revoked_credentials_and_echoed_source_never_replace_saved_analysis(tmp_
         response = client.post(base + "/private-analysis", json=ACCESS, auth=AUTH)
         assert response.status_code == 502 and TOKEN not in response.text
         assert client.get(base + "/analysis", auth=AUTH).json() == original.json()
-        assert TOKEN.encode() not in app.state.run_plan_store.path.read_bytes()
+        assert TOKEN.encode() not in dump_store(app.state.run_plan_store)
 
 
 def test_private_entrypoint_rejects_public_metadata_and_anonymous_client_rejects_private(tmp_path):
@@ -251,7 +254,9 @@ def test_private_entrypoint_rejects_public_metadata_and_anonymous_client_rejects
             == 409
         )
     app2 = create_app(
-        settings=Settings(run_access_token=AUTH[1], run_database_path=tmp_path / "other.sqlite3"),
+        settings=Settings(
+            run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "other.sqlite3")
+        ),
         github_transport=httpx.MockTransport(
             lambda request: httpx.Response(
                 200,
@@ -302,7 +307,7 @@ def test_private_runtime_endpoints_authentication_consent_and_token_redaction(tm
         response = client.post(path, json=ACCESS, auth=AUTH)
         assert response.status_code == 202 and TOKEN not in response.text
         assert response.headers["cache-control"] == "no-store"
-        assert TOKEN.encode() not in app.state.run_plan_store.path.read_bytes()
+        assert TOKEN.encode() not in dump_store(app.state.run_plan_store)
 
 
 def test_checkout_token_cannot_be_forwarded_as_test_credentials(tmp_path):

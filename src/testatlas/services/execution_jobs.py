@@ -1,4 +1,4 @@
-"""Bounded SQLite queue. No credentials, expiry-based lease stealing or automatic replay."""
+"""Bounded PostgreSQL queue. No credentials, expiry-based lease stealing or automatic replay."""
 
 import asyncio
 from datetime import UTC, datetime
@@ -37,14 +37,14 @@ class ExecutionJobStore:
         digest = sha256(plan.model_dump_json().encode()).hexdigest()
         job_id = uuid4()
         with self.store._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
             saved = db.execute(
-                "SELECT payload FROM run_plans WHERE id = ?", (str(plan.run_id),)
+                "SELECT payload FROM run_plans WHERE id = %s", (str(plan.run_id),)
             ).fetchone()
             if saved is None or sha256(saved[0].encode()).hexdigest() != digest:
                 raise ValueError("Saved plan changed before enqueue.")
             existing = db.execute(
-                "SELECT id FROM execution_jobs WHERE run_id = ? AND status IN ('queued','running')",
+                "SELECT id FROM execution_jobs WHERE run_id = %s "
+                "AND status IN ('queued','running')",
                 (str(plan.run_id),),
             ).fetchone()
             if existing:
@@ -56,7 +56,7 @@ class ExecutionJobStore:
                 if count >= 100:
                     raise QueueFull("Execution queue is full.")
                 db.execute(
-                    "INSERT INTO execution_jobs VALUES (?, ?, ?, ?, ?, 'queued', NULL, 0)",
+                    "INSERT INTO execution_jobs VALUES (%s, %s, %s, %s, %s, 'queued', NULL, 0)",
                     (
                         str(job_id),
                         str(plan.run_id),
@@ -72,7 +72,7 @@ class ExecutionJobStore:
             row = db.execute(
                 "SELECT j.id,j.run_id,j.commit_sha,j.created_at,j.status,j.attempt_id,"
                 "j.cancel_requested,e.payload FROM execution_jobs j LEFT JOIN executions e "
-                "ON e.id=j.attempt_id AND e.run_id=j.run_id WHERE j.run_id=? AND j.id=?",
+                "ON e.id=j.attempt_id AND e.run_id=j.run_id WHERE j.run_id=%s AND j.id=%s",
                 (str(run_id), str(job_id)),
             ).fetchone()
         if row is None:
@@ -105,7 +105,7 @@ class ExecutionJobStore:
     def list_recent(self, run_id):
         with self.store._connect() as db:
             rows = db.execute(
-                "SELECT id FROM execution_jobs WHERE run_id=? "
+                "SELECT id FROM execution_jobs WHERE run_id=%s "
                 "ORDER BY created_at DESC,id DESC LIMIT 20",
                 (str(run_id),),
             ).fetchall()
@@ -114,7 +114,7 @@ class ExecutionJobStore:
     def pending(self):
         with self.store._connect() as db:
             rows = db.execute(
-                "SELECT j.id,j.run_id,json_extract(p.payload,'$.inventory.repository') "
+                "SELECT j.id,j.run_id,(p.payload::jsonb #>> '{inventory,repository}') "
                 "FROM execution_jobs j JOIN run_plans p ON p.id=j.run_id "
                 "WHERE j.status IN ('queued','running') ORDER BY j.created_at,j.id LIMIT 100"
             ).fetchall()
@@ -132,7 +132,7 @@ class ExecutionJobStore:
         with self.store._connect() as db:
             db.execute(
                 "UPDATE execution_jobs SET cancel_requested=1, status=CASE WHEN status='queued' "
-                "THEN 'cancelled' ELSE status END WHERE run_id=? AND id=? "
+                "THEN 'cancelled' ELSE status END WHERE run_id=%s AND id=%s "
                 "AND status IN ('queued','running')",
                 (str(run_id), str(job_id)),
             )
@@ -149,16 +149,15 @@ class ExecutionJobStore:
         ):
             raise ValueError("Queue attempt does not match this saved plan.")
         with self.store._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT run_id,commit_sha,plan_sha256 FROM execution_jobs WHERE id=? "
+                "SELECT run_id,commit_sha,plan_sha256 FROM execution_jobs WHERE id=%s "
                 "AND status='queued' AND cancel_requested=0",
                 (str(job_id),),
             ).fetchone()
             if row is None:
                 raise PreflightBusy("Queue request is no longer pending.")
             saved = db.execute(
-                "SELECT payload FROM run_plans WHERE id=?", (str(plan.run_id),)
+                "SELECT payload FROM run_plans WHERE id=%s", (str(plan.run_id),)
             ).fetchone()
             if (
                 row[0] != str(plan.run_id)
@@ -168,9 +167,9 @@ class ExecutionJobStore:
                 or row[2] != sha256(saved[0].encode()).hexdigest()
             ):
                 raise ValueError("Queued plan identity changed.")
-            db.execute("INSERT INTO worker_lease VALUES (1, ?)", (str(attempt.attempt_id),))
+            db.execute("INSERT INTO worker_lease VALUES (1, %s)", (str(attempt.attempt_id),))
             db.execute(
-                "INSERT INTO executions VALUES (?, ?, ?, ?)",
+                "INSERT INTO executions VALUES (%s, %s, %s, %s)",
                 (
                     str(attempt.attempt_id),
                     str(attempt.run_id),
@@ -179,7 +178,7 @@ class ExecutionJobStore:
                 ),
             )
             db.execute(
-                "UPDATE execution_jobs SET status='running',attempt_id=? WHERE id=?",
+                "UPDATE execution_jobs SET status='running',attempt_id=%s WHERE id=%s",
                 (str(attempt.attempt_id), str(job_id)),
             )
 

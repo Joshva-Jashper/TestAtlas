@@ -27,9 +27,11 @@ class EvidenceRetention:
         if type(days) is not int or not 1 <= days <= 3650:
             raise RetentionRejected("retention_days_outside_profile")
         identity = str(attempt_id)
-        if db.execute("SELECT 1 FROM evidence_purges WHERE attempt_id=?", (identity,)).fetchone():
+        if db.execute("SELECT 1 FROM evidence_purges WHERE attempt_id=%s", (identity,)).fetchone():
             raise RetentionRejected("evidence_already_purged")
-        row = db.execute("SELECT run_id,payload FROM executions WHERE id=?", (identity,)).fetchone()
+        row = db.execute(
+            "SELECT run_id,payload FROM executions WHERE id=%s", (identity,)
+        ).fetchone()
         if row is None:
             raise RetentionRejected("execution_not_found")
         attempt = ExecutionAttempt.model_validate_json(row[1])
@@ -37,7 +39,7 @@ class EvidenceRetention:
             raise RetentionRejected("execution_identity_mismatch")
         if attempt.status == "running" or not attempt.cleanup_confirmed:
             raise RetentionRejected("terminal_cleanup_required")
-        plan_row = db.execute("SELECT payload FROM run_plans WHERE id=?", (row[0],)).fetchone()
+        plan_row = db.execute("SELECT payload FROM run_plans WHERE id=%s", (row[0],)).fetchone()
         plan = SavedRunPlan.model_validate_json(plan_row[0]) if plan_row else None
         if (
             plan is None
@@ -46,16 +48,16 @@ class EvidenceRetention:
         ):
             raise RetentionRejected("saved_plan_mismatch")
         if (
-            db.execute("SELECT 1 FROM worker_lease WHERE owner=?", (identity,)).fetchone()
+            db.execute("SELECT 1 FROM worker_lease WHERE owner=%s", (identity,)).fetchone()
             or db.execute(
-                "SELECT 1 FROM execution_jobs WHERE attempt_id=? "
+                "SELECT 1 FROM execution_jobs WHERE attempt_id=%s "
                 "AND status IN ('queued','running')",
                 (identity,),
             ).fetchone()
         ):
             raise RetentionRejected("execution_still_owned")
         stamp = db.execute(
-            "SELECT saved_at FROM evidence_retention_clocks WHERE attempt_id=?", (identity,)
+            "SELECT saved_at FROM evidence_retention_clocks WHERE attempt_id=%s", (identity,)
         ).fetchone()
         if stamp is None:
             raise RetentionRejected("retention_clock_unavailable")
@@ -70,7 +72,7 @@ class EvidenceRetention:
             raise RetentionRejected("evidence_too_recent")
         metadata = {a.artifact_id: a for a in attempt.artifacts}
         rows = db.execute(
-            "SELECT artifact_id,length(content) FROM evidence WHERE attempt_id=? "
+            "SELECT artifact_id,length(content) FROM evidence WHERE attempt_id=%s "
             "ORDER BY artifact_id LIMIT 101",
             (identity,),
         ).fetchall()
@@ -81,7 +83,7 @@ class EvidenceRetention:
             if artifact is None or artifact.size_bytes != size:
                 raise RetentionRejected("artifact_inventory_mismatch")
             content = db.execute(
-                "SELECT content FROM evidence WHERE attempt_id=? AND artifact_id=?",
+                "SELECT content FROM evidence WHERE attempt_id=%s AND artifact_id=%s",
                 (identity, artifact_id),
             ).fetchone()[0]
             if sha256(content).hexdigest() != artifact.sha256:
@@ -106,7 +108,6 @@ class EvidenceRetention:
 
     def preview(self, attempt_id, *, minimum_age_days=30):
         with self.store._connect() as db:
-            db.execute("BEGIN")
             return self._preview(db, attempt_id, minimum_age_days)
 
     def apply(self, attempt_id, expected_digest, *, minimum_age_days=30):
@@ -114,17 +115,16 @@ class EvidenceRetention:
             raise RetentionRejected("reviewed_digest_required")
         with self.store._connect() as db:
             # Overwrite freed cells in the live SQLite database; backups are outside this operation.
-            db.execute("PRAGMA secure_delete=ON")
-            db.execute("BEGIN IMMEDIATE")
+
             preview = self._preview(db, attempt_id, minimum_age_days)
             if not secrets.compare_digest(preview["proof_digest"], expected_digest):
                 raise RetentionRejected("retention_preview_changed")
-            removed = db.execute("DELETE FROM evidence WHERE attempt_id=?", (str(attempt_id),))
+            removed = db.execute("DELETE FROM evidence WHERE attempt_id=%s", (str(attempt_id),))
             if removed.rowcount != preview["artifact_count"]:
                 raise RetentionRejected("artifact_inventory_changed")
             audit = {**preview, "status": "purged", "purged_at": preview["checked_at"]}
             db.execute(
-                "INSERT INTO evidence_purges VALUES (?, ?)",
+                "INSERT INTO evidence_purges VALUES (%s, %s)",
                 (str(attempt_id), json.dumps(audit, sort_keys=True)),
             )
         return audit

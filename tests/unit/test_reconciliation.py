@@ -1,9 +1,10 @@
 import json
-import sqlite3
 from datetime import datetime
 from uuid import uuid4
 
+import psycopg
 import pytest
+from pg_fixtures import store_for
 from test_execution import FixtureExecution, configured, mixed_plan
 from test_execution_jobs import attempt_for
 from test_preflight_service import make_plan
@@ -75,7 +76,7 @@ def held(tmp_path, *, preflight=False):
     records = ReconciliationStore(service.store)
     records.bind(attempt.attempt_id, "fixture-daemon", 30)
     with service.store._connect() as db:
-        db.execute("UPDATE sandbox_bindings SET not_before=?", ("2020-01-01T00:00:00+00:00",))
+        db.execute("UPDATE sandbox_bindings SET not_before=%s", ("2020-01-01T00:00:00+00:00",))
     cli = InventoryCLI(attempt.attempt_id)
     return service, plan, attempt, records, cli, Reconciler(service.store, cli)
 
@@ -105,7 +106,7 @@ async def test_preview_then_apply_verifies_absence_and_atomically_audits_and_unl
         assert ExecutionJobStore(service.store).list_recent(plan.run_id)[0].status == "failed"
         with service.store._connect() as db:
             stamp = db.execute(
-                "SELECT saved_at FROM evidence_retention_clocks WHERE attempt_id=?",
+                "SELECT saved_at FROM evidence_retention_clocks WHERE attempt_id=%s",
                 (str(attempt.attempt_id),),
             ).fetchone()[0]
         assert datetime.fromisoformat(stamp) >= result.events[-1].occurred_at
@@ -152,7 +153,7 @@ async def test_ineligible_preview_never_removes_anything_or_clears_lease(
         item.pop("State")
     if scenario == "deadline":
         with service.store._connect() as db:
-            db.execute("UPDATE sandbox_bindings SET not_before=?", ("2999-01-01T00:00:00+00:00",))
+            db.execute("UPDATE sandbox_bindings SET not_before=%s", ("2999-01-01T00:00:00+00:00",))
     if scenario == "contact":
         QueueHealthStore(service.store).record(uuid4())
     if scenario == "extra":
@@ -184,7 +185,7 @@ async def test_apply_failure_retains_hold_and_never_commits_success(tmp_path, mo
                 "CREATE TRIGGER reject_audit BEFORE INSERT ON reconciliations "
                 "BEGIN SELECT RAISE(ABORT,'fixture'); END"
             )
-    with pytest.raises((ReconciliationRejected, sqlite3.IntegrityError)):
+    with pytest.raises((ReconciliationRejected, psycopg.IntegrityError)):
         await recovery.apply(
             attempt.attempt_id,
             "" if mode == "review" else preview["proof_digest"],
@@ -276,7 +277,7 @@ async def test_cli_preview_apply_and_safe_error_reporting(tmp_path, monkeypatch,
     service, plan, attempt, records, cli, recovery = held(tmp_path)
     monkeypatch.setattr(command, "DockerCLI", lambda: cli)
     args = argparse.Namespace(
-        database=service.store.path,
+        owner_id=service.store.owner_id,
         attempt_id=attempt.attempt_id,
         apply=False,
         expected_digest=None,
@@ -350,7 +351,6 @@ async def test_preflight_binds_daemon_before_repository_setup(tmp_path):
     from test_preflight_service import FixtureBackend, FixtureSource
 
     from testatlas.services.preflight import PreflightService, WorkerPolicy
-    from testatlas.services.run_store import RunPlanStore
 
     class Backend(FixtureBackend):
         async def daemon_identity(self):
@@ -359,7 +359,7 @@ async def test_preflight_binds_daemon_before_repository_setup(tmp_path):
     backend = Backend()
     backend.wait = True
     req = request_for()
-    store = RunPlanStore(tmp_path / "preflight.sqlite3")
+    store = store_for(tmp_path / "preflight.sqlite3")
     plan = make_plan()
     store.save(plan)
     service = PreflightService(

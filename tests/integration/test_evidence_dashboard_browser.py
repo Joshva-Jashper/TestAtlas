@@ -11,6 +11,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import uvicorn
+from pg_fixtures import owner_for
 
 from testatlas.config import Settings
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent, StoredArtifact
@@ -34,7 +35,7 @@ def evidence_workspace(tmp_path, launch_dashboard_browser):
         settings=Settings(
             run_access_token="x" * 32,
             artifact_link_secret="s" * 48,
-            run_database_path=tmp_path / "evidence.sqlite3",
+            workspace_owner_id=owner_for(tmp_path / "evidence.sqlite3"),
         ),
         github_transport=httpx.MockTransport(lambda request: httpx.Response(404)),
     )
@@ -89,7 +90,7 @@ def evidence_workspace(tmp_path, launch_dashboard_browser):
         store.save(plan)
         store.save_execution(attempt, tuple((artifact, body) for artifact in artifacts))
         with store._connect() as db:
-            db.execute("UPDATE evidence_retention_clocks SET saved_at=?", (old.isoformat(),))
+            db.execute("UPDATE evidence_retention_clocks SET saved_at=%s", (old.isoformat(),))
         root = (
             f"/api/v1/runs/{plan.run_id}/executions/{attempt.attempt_id}/artifacts/"
             + artifacts[0].artifact_id

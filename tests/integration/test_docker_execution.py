@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from pg_fixtures import owner_for, store_for
 from test_docker_setup import assert_removed, fixture
 
 from testatlas.domain.modules import discover_repository_modules
@@ -142,10 +143,9 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
     from testatlas.config import Settings
     from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
     from testatlas.main import create_app
-    from testatlas.services.run_store import RunPlanStore
 
     database = tmp_path / "results.sqlite3"
-    store = RunPlanStore(database)
+    store = store_for(database)
     store.save(plan)
     store.initialize_executions()
     attempt = ExecutionAttempt(
@@ -162,7 +162,9 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
     store.save_execution(attempt, bundle.artifacts)
     token = "controlled-fixture-access-token-123456789"
     with TestClient(
-        create_app(settings=Settings(run_database_path=database, run_access_token=token))
+        create_app(
+            settings=Settings(workspace_owner_id=owner_for(database), run_access_token=token)
+        )
     ) as client:
         auth = ("testatlas", token)
         page = client.get(f"/dashboard/runs/{plan.run_id}", auth=auth)

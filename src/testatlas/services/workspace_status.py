@@ -1,8 +1,5 @@
 """Read-only workspace observations. No schema repair, leases, network or worker calls."""
 
-import sqlite3
-from pathlib import Path
-
 from testatlas.domain.workspace_status import EvidenceCapacity, WorkspaceStatus
 from testatlas.services.evidence_storage import EvidenceStorage
 from testatlas.services.execution_jobs import ExecutionJobStore
@@ -11,25 +8,23 @@ from testatlas.services.run_store import RunPlanStore
 
 
 class ObservationStore(RunPlanStore):
-    """Only the connection interface used by existing snapshot readers."""
+    def __init__(self, store):
+        super().__init__(store.connection_factory, store.owner_id)
 
-    def __init__(self, path: Path):
-        self.path = path.absolute()
-
-    def _connect(self):
-        return sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=5)
+    def _connect(self, **kwargs):
+        return super()._connect(readonly=True)
 
 
-def read_queue(path):
-    return QueueHealthStore(ObservationStore(path), initialize=False).snapshot()
+def read_queue(store):
+    return QueueHealthStore(ObservationStore(store), initialize=False).snapshot()
 
 
-def read_capacity(path):
-    return EvidenceStorage(ObservationStore(path)).snapshot()
+def read_capacity(store):
+    return EvidenceStorage(ObservationStore(store)).snapshot()
 
 
-def read_dashboard_details(path):
-    store = ObservationStore(path)
+def read_dashboard_details(store):
+    store = ObservationStore(store)
     return store.list_reconciliations(), ExecutionJobStore(store, initialize=False).pending()
 
 

@@ -4,15 +4,16 @@ import argparse
 import asyncio
 import json
 import re
-import sqlite3
 from datetime import UTC, datetime
 from hashlib import sha256
-from pathlib import Path
 from uuid import UUID
 
+import psycopg
+
+from testatlas.config import Settings
 from testatlas.sandbox.process import DockerCLI, ProcessLimit
 from testatlas.services.reconciliation import ReconciliationRejected, ReconciliationStore
-from testatlas.services.run_store import RunPlanStore
+from testatlas.services.tenant_runtime import build_workspace_store
 
 
 class Reconciler:
@@ -135,7 +136,7 @@ class Reconciler:
 
 
 async def run(args):
-    reconciler = Reconciler(RunPlanStore(args.database))
+    reconciler = Reconciler(build_workspace_store(Settings(), owner_id=args.owner_id))
     try:
         if args.apply:
             result = await reconciler.apply(
@@ -148,7 +149,7 @@ async def run(args):
     except ReconciliationRejected as exc:
         print(json.dumps({"status": "blocked", "reason": str(exc)}))
         return 1
-    except (ProcessLimit, OSError, ValueError, sqlite3.Error):
+    except (ProcessLimit, OSError, ValueError, psycopg.Error):
         # No daemon output, traces, credential values or repository data in CLI errors.
         print(json.dumps({"status": "blocked", "reason": "reconciliation_not_verified"}))
         return 1
@@ -156,7 +157,7 @@ async def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Preview/apply offline attempt reconciliation")
-    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--owner-id", type=UUID, required=True)
     parser.add_argument("--attempt-id", type=UUID, required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument(

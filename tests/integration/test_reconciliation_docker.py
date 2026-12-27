@@ -4,12 +4,12 @@ import os
 from uuid import uuid4
 
 import pytest
+from pg_fixtures import store_for
 from test_docker_setup import fixture
 
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
 from testatlas.sandbox.reconcile import Reconciler
 from testatlas.services.reconciliation import ReconciliationRejected, ReconciliationStore
-from testatlas.services.run_store import RunPlanStore
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("TESTATLAS_DOCKER_FIXTURE_IMAGE"),
@@ -24,7 +24,7 @@ async def test_real_recovery_verifies_original_daemon_and_never_removes_live_con
 ):
     live = mode == "live"
     setup, request, _ = await fixture(tmp_path)
-    store = RunPlanStore(tmp_path / "recovery.sqlite3")
+    store = store_for(tmp_path / "recovery.sqlite3")
     store.initialize_executions()
     attempt = ExecutionAttempt(
         attempt_id=uuid4(),
@@ -38,7 +38,7 @@ async def test_real_recovery_verifies_original_daemon_and_never_removes_live_con
     records.bind(attempt.attempt_id, await setup.daemon_identity(), 30)
     # This fixture represents a crashed, past-deadline attempt, without waiting for a real crash.
     with store._connect() as db:
-        db.execute("UPDATE sandbox_bindings SET not_before=?", ("2020-01-01T00:00:00+00:00",))
+        db.execute("UPDATE sandbox_bindings SET not_before=%s", ("2020-01-01T00:00:00+00:00",))
     name = f"testatlas-setup-{attempt.attempt_id.hex}"
     created = await setup.cli.call(
         "create",

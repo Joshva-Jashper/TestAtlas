@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import sqlite3
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID, uuid4
+
+import psycopg
 
 from testatlas.domain.preflight import PreflightAttempt, PreflightEvent
 from testatlas.domain.run_plan import SavedRunPlan
@@ -85,7 +86,7 @@ class PreflightService:
                 except Exception:
                     await durable_write(self.store.release_worker, attempt.attempt_id)
                     raise
-            except sqlite3.IntegrityError as exc:
+            except psycopg.IntegrityError as exc:
                 raise PreflightBusy("Another worker owns an active preflight.") from exc
             task = asyncio.create_task(self._run(plan, attempt, private_source))
             self.tasks[plan.run_id] = task

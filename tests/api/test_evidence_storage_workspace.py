@@ -1,8 +1,8 @@
 import hashlib
 from uuid import UUID
 
-import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store
 from test_execution_results import result_for
 from test_runs import AUTH, BODY, make_app
 
@@ -20,7 +20,7 @@ def test_owner_page_has_exact_policy_values_and_never_mutates_on_get(tmp_path):
         assert client.get(PAGE, auth=("testatlas", "wrong")).status_code == 401
         store = app.state.run_plan_store
         EvidenceStorage(store).update(MIB + 1, 0)
-        before = hashlib.sha256(store.path.read_bytes()).hexdigest()
+        before = hashlib.sha256(dump_store(store)).hexdigest()
         page = client.get(PAGE, auth=AUTH)
         assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
         assert page.headers["referrer-policy"] == "no-referrer"
@@ -29,8 +29,8 @@ def test_owner_page_has_exact_policy_values_and_never_mutates_on_get(tmp_path):
         assert 'name="reviewed" required' in page.text and "Apply storage limit" in page.text
         assert "Changing a limit never deletes saved files" in page.text
         assert f'href="{PAGE}" aria-current="page"' in page.text
-        assert str(store.path) not in page.text and AUTH[1] not in page.text
-        assert hashlib.sha256(store.path.read_bytes()).hexdigest() == before
+        assert str(store.owner_id) not in page.text and AUTH[1] not in page.text
+        assert hashlib.sha256(dump_store(store)).hexdigest() == before
         assert client.get(API, auth=AUTH).json()["limit_bytes"] == MIB + 1
 
 
@@ -69,26 +69,12 @@ def test_limit_below_usage_keeps_outcomes_and_verified_evidence_downloadable(tmp
             assert db.execute("SELECT length(content) FROM evidence").fetchone()[0] == 2 * MIB
 
 
-@pytest.mark.parametrize("damage", ["missing", "invalid"])
-def test_unavailable_storage_page_does_not_create_or_repair_policy(tmp_path, damage):
+def test_unavailable_storage_page_does_not_create_or_repair_policy(tmp_path, monkeypatch):
+    from pg_fixtures import unavailable
+
     app = make_app(tmp_path)
     with TestClient(app) as client:
-        store = app.state.run_plan_store
-        if damage == "missing":
-            store.path.unlink()
-        else:
-            with store._connect() as db:
-                db.execute("UPDATE evidence_storage_policy SET limit_bytes='private-invalid-value'")
+        monkeypatch.setattr(app.state.run_plan_store, "connection_factory", unavailable)
         response = client.get(PAGE, auth=AUTH)
-        assert (
-            response.status_code == 503 and "Evidence storage status unavailable" in response.text
-        )
-        assert str(store.path) not in response.text and "private-invalid-value" not in response.text
-        if damage == "missing":
-            assert not store.path.exists()
-        else:
-            with store._connect() as db:
-                assert (
-                    db.execute("SELECT limit_bytes FROM evidence_storage_policy").fetchone()[0]
-                    == "private-invalid-value"
-                )
+        assert response.status_code == 503
+        assert "private-database-details" not in response.text

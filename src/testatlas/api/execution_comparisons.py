@@ -1,9 +1,9 @@
 """Authenticated bounded history and explicit execution snapshot comparisons."""
 
 import asyncio
-import sqlite3
 from uuid import UUID
 
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
@@ -119,7 +119,7 @@ async def execution_snapshot(
             if comparison is not None
             else None
         )
-    except (sqlite3.Error, OSError, ValueError, TypeError):
+    except (psycopg.Error, OSError, ValueError, TypeError):
         raise HTTPException(
             503, "Evidence retention status unavailable. Refresh to retry."
         ) from None
@@ -141,12 +141,12 @@ async def execution_snapshot(
 @router.get("/api/v1/runs/{run_id}/executions/{attempt_id}/report")
 async def download_execution_report(run_id: UUID, attempt_id: UUID, request: Request):
     try:
-        report = await asyncio.to_thread(execution_report, _store(request).path, run_id, attempt_id)
+        report = await asyncio.to_thread(execution_report, _store(request), run_id, attempt_id)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, "Stored execution identity requires review.") from exc
-    except (sqlite3.Error, OSError) as exc:
+    except (psycopg.Error, OSError) as exc:
         raise HTTPException(503, "Execution report unavailable. Refresh to retry.") from exc
     return HTMLResponse(
         report_document(report),

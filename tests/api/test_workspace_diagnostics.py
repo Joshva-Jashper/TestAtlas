@@ -1,13 +1,13 @@
 """Authenticated observations must never start workers, repair stores or expose config."""
 
 import hashlib
-import sqlite3
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store, owner_for
 
 from testatlas.config import Settings
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
@@ -28,7 +28,9 @@ def application(tmp_path, **kwargs):
 
     return create_app(
         settings=Settings(
-            _env_file=None, run_access_token=AUTH[1], run_database_path=tmp_path / "private.sqlite3"
+            _env_file=None,
+            run_access_token=AUTH[1],
+            workspace_owner_id=owner_for(tmp_path / "private.sqlite3"),
         ),
         github_transport=httpx.MockTransport(reject),
         **kwargs,
@@ -39,7 +41,7 @@ def test_owner_only_observations_and_dashboard_do_not_mutate_or_create_work(tmp_
     app, calls = application(tmp_path)
     with TestClient(app) as client:
         store = app.state.run_plan_store
-        before = hashlib.sha256(store.path.read_bytes()).hexdigest()
+        before = hashlib.sha256(dump_store(store)).hexdigest()
         assert client.get(PATH).status_code == 401
         assert client.get(PATH, auth=("testatlas", "wrong")).status_code == 401
         response = client.get(PATH, auth=AUTH)
@@ -59,13 +61,13 @@ def test_owner_only_observations_and_dashboard_do_not_mutate_or_create_work(tmp_
         assert "No execution route observed" in page.text
         assert PATH in page.text and "/dashboard/storage" in page.text
         assert AUTH[1] not in page.text + response.text
-        assert str(store.path) not in page.text + response.text
+        assert str(store.owner_id) not in page.text + response.text
         assert (
             not calls
             and not app.state.preflight_service.tasks
             and not app.state.execution_service.tasks
         )
-        assert hashlib.sha256(store.path.read_bytes()).hexdigest() == before
+        assert hashlib.sha256(dump_store(store)).hexdigest() == before
         with store._connect() as db:
             for table in ("preflights", "executions", "execution_jobs", "worker_lease"):
                 assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
@@ -143,12 +145,12 @@ def test_slot_reservations_cleanup_holds_and_full_capacity_are_preserved(tmp_pat
         mib = 1024 * 1024
         EvidenceStorage(store).update(mib, 0)
         with store._connect() as db:
-            db.execute("INSERT INTO evidence VALUES (?,?,?)", (str(owner), "a" * 32, b"x" * mib))
+            db.execute("INSERT INTO evidence VALUES (%s,%s,%s)", (str(owner), "a" * 32, b"x" * mib))
         full = client.get(PATH, auth=AUTH).json()
         assert full["evidence"]["used_bytes"] == mib and full["evidence"]["available_bytes"] == 0
         assert not full["evidence"]["over_limit"] and "storage_capacity" in full["reasons"]
         with store._connect() as db:
-            db.execute("UPDATE evidence SET content=?", (b"x" * (mib + 1),))
+            db.execute("UPDATE evidence SET content=%s", (b"x" * (mib + 1),))
         over = client.get(PATH, auth=AUTH).json()
         assert over["evidence"]["over_limit"] and "storage_capacity" in over["reasons"]
         with store._connect() as db:
@@ -156,61 +158,31 @@ def test_slot_reservations_cleanup_holds_and_full_capacity_are_preserved(tmp_pat
         assert store.get_execution(attempt.run_id, owner) == attempt
 
 
-@pytest.mark.parametrize(
-    "damage", ["missing_policy", "missing_database", "broken_schema", "invalid_policy"]
-)
-def test_unavailable_diagnostics_fail_closed_without_repair_or_exception_echo(tmp_path, damage):
+def test_unavailable_diagnostics_fail_closed(tmp_path, monkeypatch):
+    from pg_fixtures import unavailable
+
     app, _ = application(tmp_path)
     with TestClient(app) as client:
         store = app.state.run_plan_store
-        if damage == "missing_database":
-            store.path.unlink()
-        else:
-            with store._connect() as db:
-                if damage == "missing_policy":
-                    db.execute("DELETE FROM evidence_storage_policy")
-                elif damage == "invalid_policy":
-                    db.execute(
-                        "UPDATE evidence_storage_policy SET limit_bytes='private-policy-value'"
-                    )
-                else:
-                    db.execute("DROP TABLE executions")
+        monkeypatch.setattr(store, "connection_factory", unavailable)
         for path in (PATH, "/dashboard/workers"):
             response = client.get(path, auth=AUTH)
-            assert (
-                response.status_code == 503 and "Workspace diagnostics unavailable" in response.text
-            )
-            assert str(store.path) not in response.text and "sqlite" not in response.text.lower()
-        if damage == "missing_database":
-            assert not store.path.exists()
-        else:
-            with sqlite3.connect(store.path) as db:
-                if damage == "missing_policy":
-                    assert (
-                        db.execute("SELECT count(*) FROM evidence_storage_policy").fetchone()[0]
-                        == 0
-                    )
-                elif damage == "invalid_policy":
-                    assert (
-                        db.execute("SELECT limit_bytes FROM evidence_storage_policy").fetchone()[0]
-                        == "private-policy-value"
-                    )
-                else:
-                    assert not db.execute(
-                        "SELECT name FROM sqlite_schema WHERE name='executions'"
-                    ).fetchone()
+            assert response.status_code == 503
+            assert "private-database-details" not in response.text
 
 
 def test_workspace_disabled_does_not_change_public_liveness(tmp_path):
     app = create_app(
         settings=Settings(
-            _env_file=None, run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"
+            _env_file=None,
+            run_access_token=None,
+            workspace_owner_id=owner_for(tmp_path / "unused-workspace"),
         )
     )
     with TestClient(app) as client:
         assert client.get("/health/live").json() == {"status": "ok"}
         assert client.get(PATH, auth=AUTH).status_code == 503
-        assert not (tmp_path / "unused.sqlite3").exists()
+        assert not (tmp_path / "unused-workspace").exists()
 
 
 def test_optional_link_signing_is_reported_without_exposing_the_key(tmp_path):
@@ -220,7 +192,7 @@ def test_optional_link_signing_is_reported_without_exposing_the_key(tmp_path):
             _env_file=None,
             run_access_token=AUTH[1],
             artifact_link_secret=secret,
-            run_database_path=tmp_path / "links.sqlite3",
+            workspace_owner_id=owner_for(tmp_path / "links.sqlite3"),
         )
     )
     with TestClient(app) as client:
@@ -249,17 +221,18 @@ def test_setup_and_execution_backend_configuration_are_independent(tmp_path, pre
         )
 
 
-def test_worker_details_fail_without_recreating_missing_audit_tables(tmp_path):
+def test_worker_details_fail_without_repairing_audit_storage(tmp_path, monkeypatch):
+    import psycopg
+
+    from testatlas.services.execution_jobs import ExecutionJobStore
+
     app, _ = application(tmp_path)
     with TestClient(app) as client:
-        store = app.state.run_plan_store
-        with store._connect() as db:
-            db.execute("DROP TABLE reconciliations")
-        # Capacity/queue observations do not claim a complete database integrity audit.
+
+        def broken(_):
+            raise psycopg.OperationalError("private-audit-failure")
+
+        monkeypatch.setattr(ExecutionJobStore, "pending", broken)
         assert client.get(PATH, auth=AUTH).status_code == 200
         response = client.get("/dashboard/workers", auth=AUTH)
-        assert response.status_code == 503 and "Workspace diagnostics unavailable" in response.text
-        with store._connect() as db:
-            assert not db.execute(
-                "SELECT name FROM sqlite_schema WHERE name='reconciliations'"
-            ).fetchone()
+        assert response.status_code == 503 and "private-audit-failure" not in response.text

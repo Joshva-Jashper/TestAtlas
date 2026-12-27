@@ -4,6 +4,7 @@ from hashlib import sha256
 from threading import Barrier
 
 import pytest
+from pg_fixtures import store_for
 from test_execution import configured, mixed_plan
 from test_execution_comparisons import attempt
 
@@ -19,13 +20,12 @@ from testatlas.services.evidence_storage import (
 )
 from testatlas.services.execution_jobs import ExecutionJobStore, ExecutionQueueWorker
 from testatlas.services.failure_explanations import build_failure_report
-from testatlas.services.run_store import RunPlanStore
 
 MIB = 1024**2
 
 
 def stored_fixture(tmp_path):
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     store.initialize_executions()
     plan = mixed_plan()
     store.save(plan)
@@ -74,7 +74,7 @@ def test_independent_writers_cannot_both_spend_the_same_remaining_capacity(tmp_p
     barrier = Barrier(2)
 
     def commit():
-        separate = RunPlanStore(store.path)
+        separate = store_for(store.owner_id)
         separate.initialize_executions()
         barrier.wait(timeout=5)
         try:
@@ -95,7 +95,7 @@ def test_policy_changes_are_shared_versioned_and_do_not_delete_existing_bytes(tm
     quota = EvidenceStorage(store)
     value = quota.update(MIB, 0)
     assert value["over_limit"] and value["available_bytes"] == 0
-    second = RunPlanStore(store.path)
+    second = store_for(store.owner_id)
     second.initialize_executions()
     assert EvidenceStorage(second).snapshot() == value
     with pytest.raises(StoragePolicyChanged):
@@ -120,7 +120,7 @@ def test_purge_returns_capacity_without_changing_the_policy(tmp_path):
     )
     store.save_execution(value)
     with store._connect() as db:
-        db.execute("UPDATE evidence_retention_clocks SET saved_at=?", (old.isoformat(),))
+        db.execute("UPDATE evidence_retention_clocks SET saved_at=%s", (old.isoformat(),))
     retention = EvidenceRetention(store)
     retention.apply(value.attempt_id, retention.preview(value.attempt_id)["proof_digest"])
     assert quota.snapshot() == {

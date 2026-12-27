@@ -14,6 +14,23 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-test-password
+          POSTGRES_DB: testatlas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TESTATLAS_TEST_DATABASE_URL: postgresql://postgres:disposable-test-password@localhost:5432/testatlas_test
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: disposable-test-password
+      PGDATABASE: testatlas_test
     timeout-minutes: 10
     steps:
       - name: Check out source
@@ -44,6 +61,23 @@ jobs:
 
   dashboard-browser:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-test-password
+          POSTGRES_DB: testatlas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TESTATLAS_TEST_DATABASE_URL: postgresql://postgres:disposable-test-password@localhost:5432/testatlas_test
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: disposable-test-password
+      PGDATABASE: testatlas_test
     timeout-minutes: 10
     steps:
       - name: Check out source
@@ -89,6 +123,23 @@ jobs:
   workspace-compatibility:
     name: Workspace (${{ matrix.browser }})
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-test-password
+          POSTGRES_DB: testatlas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TESTATLAS_TEST_DATABASE_URL: postgresql://postgres:disposable-test-password@localhost:5432/testatlas_test
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: disposable-test-password
+      PGDATABASE: testatlas_test
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -128,6 +179,23 @@ jobs:
   installed-wheel:
     name: Installed wheel (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-test-password
+          POSTGRES_DB: testatlas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TESTATLAS_TEST_DATABASE_URL: postgresql://postgres:disposable-test-password@localhost:5432/testatlas_test
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: disposable-test-password
+      PGDATABASE: testatlas_test
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -145,6 +213,10 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
+      - name: Provision disposable PostgreSQL schema
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
+          for migration in supabase/migrations/*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$migration"; done
       - name: Build wheel and export locked runtime dependencies
         run: |
           uv build --python "${{ matrix.python }}" --wheel --out-dir dist

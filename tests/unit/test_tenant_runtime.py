@@ -54,9 +54,9 @@ def test_invalid_and_partial_configuration_fails_closed(values):
     assert "private-fixture-password" not in str(error.value)
 
 
-def test_legacy_owner_and_configured_tenant_auth_cannot_mix():
-    with pytest.raises(ValueError):
-        Settings(_env_file=None, run_access_token="x" * 32, **AUTH)
+def test_configured_auth_and_explicit_operator_workspace_can_coexist():
+    config = Settings(_env_file=None, run_access_token="x" * 32, **AUTH)
+    assert config.run_access_token is not None
     for environment in ("staging", "production"):
         with pytest.raises(ValueError):
             settings(**AUTH, environment=environment)
@@ -132,7 +132,8 @@ def test_environment_auth_configuration_reaches_identity_endpoint(monkeypatch, t
     monkeypatch.setenv("TESTATLAS_TENANT_PROJECT_REF", REF)
     monkeypatch.setenv("TESTATLAS_TENANT_PUBLISHABLE_KEY", "sb_publishable_fixture")
     config = Settings(
-        _env_file=None, run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"
+        _env_file=None,
+        run_access_token=None,
     )
     app = create_app(settings=config)
 
@@ -157,4 +158,4 @@ def test_environment_auth_configuration_reaches_identity_endpoint(monkeypatch, t
         assert response.json()["user_id"] == "11111111-1111-4111-8111-111111111111"
         assert client.get("/api/v2/runs", headers=headers).status_code == 503
         assert client.get("/api/v1/runs").status_code == 503
-    assert not (tmp_path / "unused.sqlite3").exists()
+    assert not (tmp_path / "unused-workspace").exists()

@@ -1,12 +1,13 @@
 """Historical controls and retention observations stay bound to exact attempts."""
 
-import sqlite3
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store
 from test_evidence_links import configured
 from test_execution_comparisons_api import prepare
 from test_runs import AUTH
@@ -30,14 +31,14 @@ def test_comparisons_label_expiry_per_attempt_and_keep_observations(
         original = client.get(comparison, params=query, auth=AUTH).json()
         old = datetime.now(UTC) - timedelta(days=40)
         with store._connect() as db:
-            db.execute("UPDATE evidence_retention_clocks SET saved_at=?", (old.isoformat(),))
+            db.execute("UPDATE evidence_retention_clocks SET saved_at=%s", (old.isoformat(),))
         retention = EvidenceRetention(store)
         for attempt, purged in ((current, current_purged), (baseline, baseline_purged)):
             if purged:
                 retention.apply(
                     attempt.attempt_id, retention.preview(attempt.attempt_id)["proof_digest"]
                 )
-        before = sha256(store.path.read_bytes()).hexdigest()
+        before = sha256(dump_store(store)).hexdigest()
         path = f"/dashboard/runs/{plan.run_id}/executions/{current.attempt_id}"
         assert client.get(path).status_code == 401
         response = client.get(path, params=query, auth=AUTH)
@@ -58,7 +59,7 @@ def test_comparisons_label_expiry_per_attempt_and_keep_observations(
             assert client.get(download, auth=AUTH).status_code == (410 if purged else 200)
             assert store.get_execution(plan.run_id, attempt.attempt_id) == attempt
         assert client.get(comparison, params=query, auth=AUTH).json() == original
-        assert sha256(store.path.read_bytes()).hexdigest() == before
+        assert sha256(dump_store(store)).hexdigest() == before
 
 
 def test_older_snapshot_controls_never_target_latest_attempt_or_unrelated_run(tmp_path):
@@ -92,7 +93,7 @@ def test_retention_read_failure_does_not_claim_evidence_is_available(tmp_path, m
         marker = "private-retention-path-and-value"
 
         def reject(*args):
-            raise sqlite3.OperationalError(marker)
+            raise psycopg.OperationalError(marker)
 
         monkeypatch.setattr(app.state.run_plan_store, "artifact_purge", reject)
         response = client.get(

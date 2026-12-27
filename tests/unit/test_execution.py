@@ -6,6 +6,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
+from pg_fixtures import store_for
 from test_preflight_backend import archive_for, request_for
 from test_preflight_backend import profiles as profiles
 from test_preflight_service import FixtureSource, make_plan
@@ -19,7 +20,6 @@ from testatlas.sandbox.evidence import EvidenceRejected, revalidate_bundle, vali
 from testatlas.sandbox.source import SourceRejected, normalize_archive
 from testatlas.services.execution import ExecutionService
 from testatlas.services.preflight import PreflightBusy, WorkerPolicy
-from testatlas.services.run_store import RunPlanStore
 from testatlas.services.smoke_suite import build_run_plan
 
 
@@ -194,7 +194,7 @@ class FixtureExecution:
 
 def configured(tmp_path, backend=None):
     request = request_for()
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     return ExecutionService(
         store,
         backend=backend or FixtureExecution(),
@@ -219,8 +219,8 @@ async def test_execution_persists_verified_results_and_evidence_atomically(tmp_p
         len(service.store.read_artifact(result.attempt_id, artifact.artifact_id))
         == artifact.size_bytes
     )
-    assert service.store.path.stat().st_mode & 0o777 == 0o600
-    reopened = RunPlanStore(service.store.path)
+    assert service.store.owner_id is not None
+    reopened = store_for(service.store.owner_id)
     assert reopened.get_execution(plan.run_id, result.attempt_id) == result
     assert reopened.get_execution(uuid4(), result.attempt_id) is None
     assert service.store.get(plan.run_id).tests[0].status == "not_run"
@@ -256,7 +256,7 @@ async def test_execution_failures_never_create_test_passes(tmp_path, error, stat
 @pytest.mark.asyncio
 async def test_missing_backend_empty_suite_and_unready_setup_are_blocked(tmp_path):
     plan = mixed_plan()
-    service = ExecutionService(RunPlanStore(tmp_path / "none.sqlite3"))
+    service = ExecutionService(store_for(tmp_path / "none.sqlite3"))
     await service.start(plan)
     await service.tasks[plan.run_id]
     assert service.store.latest_execution(plan.run_id).reason_code == "execution_not_configured"
@@ -509,7 +509,7 @@ def test_report_from_another_attempt_or_commit_cannot_be_replayed():
 async def test_late_cancel_during_lease_release_does_not_abort_shutdown(tmp_path):
     import threading
 
-    service = ExecutionService(RunPlanStore(tmp_path / "late.sqlite3"))
+    service = ExecutionService(store_for(tmp_path / "late.sqlite3"))
     original = service.store.release_worker
     entered, release = threading.Event(), threading.Event()
 

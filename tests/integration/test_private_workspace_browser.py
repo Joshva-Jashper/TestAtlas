@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import uvicorn
+from pg_fixtures import dump_store, owner_for
 
 from testatlas.config import Settings
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
@@ -88,7 +89,9 @@ def workspace(tmp_path, launch_dashboard_browser):
         )
 
     app = create_app(
-        settings=Settings(run_access_token="x" * 32, run_database_path=tmp_path / "runs.sqlite3"),
+        settings=Settings(
+            run_access_token="x" * 32, workspace_owner_id=owner_for(tmp_path / "workspace")
+        ),
         github_transport=httpx.MockTransport(handle),
     )
     listener = socket.socket()
@@ -113,7 +116,7 @@ def workspace(tmp_path, launch_dashboard_browser):
             try:
                 yield page, base, app, calls, playwright.expect
                 assert not errors
-                assert TOKEN.encode() not in app.state.run_plan_store.path.read_bytes()
+                assert TOKEN.encode() not in dump_store(app.state.run_plan_store)
             finally:
                 browser.close()
     finally:

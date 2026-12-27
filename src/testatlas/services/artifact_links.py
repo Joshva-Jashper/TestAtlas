@@ -6,17 +6,6 @@ import hashlib
 class ArtifactLinkStore:
     def __init__(self, store):
         self.store = store
-        with store._connect() as db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS artifact_links ("
-                "link_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, attempt_id TEXT NOT NULL, "
-                "artifact_id TEXT NOT NULL, claims_sha256 TEXT NOT NULL, "
-                "issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER)"
-            )
-            db.execute(
-                "CREATE INDEX IF NOT EXISTS artifact_links_scope "
-                "ON artifact_links(run_id,attempt_id,artifact_id,issued_at,link_id)"
-            )
 
     @staticmethod
     def claims_digest(claims):
@@ -27,7 +16,7 @@ class ArtifactLinkStore:
             raise ValueError("Only revocable grants may be registered.")
         with self.store._connect() as db:
             db.execute(
-                "INSERT INTO artifact_links VALUES (?,?,?,?,?,?,?,NULL)",
+                "INSERT INTO artifact_links VALUES (%s,%s,%s,%s,%s,%s,%s,NULL)",
                 (
                     claims.nonce,
                     str(claims.run_id),
@@ -42,8 +31,8 @@ class ArtifactLinkStore:
     def active(self, claims):
         with self.store._connect() as db:
             row = db.execute(
-                "SELECT claims_sha256,revoked_at FROM artifact_links WHERE link_id=? "
-                "AND run_id=? AND attempt_id=? AND artifact_id=?",
+                "SELECT claims_sha256,revoked_at FROM artifact_links WHERE link_id=%s "
+                "AND run_id=%s AND attempt_id=%s AND artifact_id=%s",
                 (claims.nonce, str(claims.run_id), str(claims.attempt_id), claims.artifact_id),
             ).fetchone()
         return row is not None and row[1] is None and row[0] == self.claims_digest(claims)
@@ -54,19 +43,19 @@ class ArtifactLinkStore:
             cursor = None
             if before is not None:
                 cursor = db.execute(
-                    "SELECT issued_at,link_id FROM artifact_links WHERE run_id=? "
-                    "AND attempt_id=? AND artifact_id=? AND link_id=?",
+                    "SELECT issued_at,link_id FROM artifact_links WHERE run_id=%s "
+                    "AND attempt_id=%s AND artifact_id=%s AND link_id=%s",
                     (*scope, before),
                 ).fetchone()
                 if cursor is None:
                     raise KeyError("Evidence link not found.")
             query = (
                 "SELECT link_id,issued_at,expires_at,revoked_at FROM artifact_links "
-                "WHERE run_id=? AND attempt_id=? AND artifact_id=?"
+                "WHERE run_id=%s AND attempt_id=%s AND artifact_id=%s"
             )
             args = scope
             if cursor is not None:
-                query += " AND (issued_at,link_id)<(?,?)"
+                query += " AND (issued_at,link_id)<(%s,%s)"
                 args += tuple(cursor)
             rows = db.execute(
                 query + " ORDER BY issued_at DESC,link_id DESC LIMIT 51", args
@@ -91,16 +80,15 @@ class ArtifactLinkStore:
 
     def revoke(self, run_id, attempt_id, artifact_id, link_id, now):
         with self.store._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
             scope = (str(run_id), str(attempt_id), artifact_id, link_id)
             changed = db.execute(
-                "UPDATE artifact_links SET revoked_at=COALESCE(revoked_at,?) WHERE "
-                "run_id=? AND attempt_id=? AND artifact_id=? AND link_id=?",
+                "UPDATE artifact_links SET revoked_at=COALESCE(revoked_at,%s) WHERE "
+                "run_id=%s AND attempt_id=%s AND artifact_id=%s AND link_id=%s",
                 (now, *scope),
             ).rowcount
             if not changed:
                 raise KeyError("Evidence link not found.")
             stamp = db.execute(
-                "SELECT revoked_at FROM artifact_links WHERE link_id=?", (link_id,)
+                "SELECT revoked_at FROM artifact_links WHERE link_id=%s", (link_id,)
             ).fetchone()[0]
         return {"link_id": link_id, "revoked_at": stamp, "status": "revoked"}

@@ -25,7 +25,7 @@ class EvidenceStorage:
         if row is None:
             raise ValueError("Evidence storage policy is unavailable.")
         used, count = db.execute(
-            "SELECT COALESCE(SUM(length(content)),0),COUNT(*) FROM evidence"
+            "SELECT COALESCE(SUM(octet_length(content)),0),COUNT(*) FROM evidence"
         ).fetchone()
         return {
             "limit_bytes": row[0],
@@ -39,7 +39,7 @@ class EvidenceStorage:
     def snapshot(self):
         with self.store._connect() as db:
             # Keep policy and usage in one read snapshot while writers/purges race.
-            db.execute("BEGIN")
+
             return self.read(db)
 
     def update(self, limit_bytes, expected_revision):
@@ -51,10 +51,9 @@ class EvidenceStorage:
         ):
             raise ValueError("Evidence storage policy exceeds the supported profile.")
         with self.store._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
             result = db.execute(
-                "UPDATE evidence_storage_policy SET limit_bytes=?,revision=revision+1 "
-                "WHERE slot=1 AND revision=?",
+                "UPDATE evidence_storage_policy SET limit_bytes=%s,revision=revision+1 "
+                "WHERE slot=1 AND revision=%s",
                 (limit_bytes, expected_revision),
             )
             if not result.rowcount:

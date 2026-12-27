@@ -35,19 +35,18 @@ class QueueHealthStore:
         attempt_id = str(UUID(str(attempt_id))) if attempt_id is not None else None
         now = self.clock()
         with self.store._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
             lease = db.execute("SELECT owner FROM worker_lease WHERE slot=1").fetchone()
             owner = lease[0] if lease else None
             # A completed/cancelled task may have released its slot since the last poll.
             if attempt_id != owner:
                 attempt_id = None
             db.execute(
-                "DELETE FROM queue_worker_contacts WHERE (attempt_id IS NULL OR attempt_id != ?) "
-                "AND (stopped=1 OR last_seen < ?)",
+                "DELETE FROM queue_worker_contacts WHERE (attempt_id IS NULL OR attempt_id != %s) "
+                "AND (stopped=1 OR last_seen < %s)",
                 (owner or "", (now - timedelta(minutes=5)).isoformat()),
             )
             existing = db.execute(
-                "SELECT 1 FROM queue_worker_contacts WHERE worker_id=?", (worker_id,)
+                "SELECT 1 FROM queue_worker_contacts WHERE worker_id=%s", (worker_id,)
             ).fetchone()
             if (
                 existing is None
@@ -56,8 +55,8 @@ class QueueHealthStore:
             ):
                 raise ValueError("Queue consumer contact capacity reached.")
             db.execute(
-                "INSERT INTO queue_worker_contacts VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(worker_id) DO UPDATE SET last_seen=excluded.last_seen, "
+                "INSERT INTO queue_worker_contacts VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT(owner_id,worker_id) DO UPDATE SET last_seen=excluded.last_seen, "
                 "attempt_id=excluded.attempt_id, stopped=excluded.stopped",
                 (worker_id, now.isoformat(), attempt_id, int(stopped)),
             )
@@ -65,7 +64,6 @@ class QueueHealthStore:
     def snapshot(self):
         now = self.clock()
         with self.store._connect() as db:
-            db.execute("BEGIN")
             lease = db.execute("SELECT owner FROM worker_lease WHERE slot=1").fetchone()
             rows = db.execute(
                 "SELECT last_seen,attempt_id,stopped FROM queue_worker_contacts"
@@ -79,10 +77,10 @@ class QueueHealthStore:
             hold = (
                 db.execute(
                     "SELECT 1 FROM preflights WHERE status != 'running' "
-                    "AND json_extract(payload, '$.cleanup_confirmed')=0 "
+                    "AND (payload::jsonb #>> '{cleanup_confirmed}')='false' "
                     "UNION ALL SELECT 1 FROM executions "
-                    "WHERE json_extract(payload, '$.status') != 'running' "
-                    "AND json_extract(payload, '$.cleanup_confirmed')=0 LIMIT 1"
+                    "WHERE (payload::jsonb #>> '{status}') != 'running' "
+                    "AND (payload::jsonb #>> '{cleanup_confirmed}')='false' LIMIT 1"
                 ).fetchone()
                 is not None
             )

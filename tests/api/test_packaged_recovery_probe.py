@@ -30,14 +30,15 @@ def test_recovery_preserves_results_pending_work_and_rotation_without_publishing
 ):
     container, recovery, helper = modules()
     probe = helper.Probe()
-    database = tmp_path / "runs.sqlite3"
+    database = tmp_path / "workspace"
     app = create_app(
         settings=Settings(
             _env_file=None,
             run_access_token=helper.OWNER[1],
-            run_database_path=database,
+            workspace_owner_id=database.owner_id,
             artifact_link_secret=recovery.ORIGINAL_KEY,
         ),
+        workspace_connection_factory=database.connection_factory,
         github_transport=httpx.MockTransport(handler),
     )
     with (

@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import owner_for
 from test_runs import AUTH, make_app
 
 from testatlas.config import Settings
@@ -66,7 +67,9 @@ def test_invalid_quota_requests_have_fixed_errors_and_leave_state_unchanged(tmp_
 def test_quota_api_stays_disabled_without_run_authentication(tmp_path):
     app = create_app(
         settings=Settings(
-            _env_file=None, run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"
+            _env_file=None,
+            run_access_token=None,
+            workspace_owner_id=owner_for(tmp_path / "unused-workspace"),
         )
     )
     with TestClient(app) as client:

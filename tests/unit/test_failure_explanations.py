@@ -2,6 +2,7 @@ import asyncio
 from uuid import uuid4
 
 import pytest
+from pg_fixtures import store_for
 from pydantic_ai.models.test import TestModel
 from test_execution import mixed_plan
 from test_ui_flows import compiled_ui
@@ -11,7 +12,6 @@ from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
 from testatlas.domain.execution import TestOutcome as Outcome
 from testatlas.domain.failure_explanation import FailureSelection, HypothesisRanking, bind_rankings
 from testatlas.services.failure_explanations import build_failure_report, compatible_ranking
-from testatlas.services.run_store import RunPlanStore
 
 
 def failed_attempt(plan=None, **updates):
@@ -197,7 +197,7 @@ def test_model_can_only_prioritize_included_hypotheses_with_observation_evidence
 def test_context_cap_privacy_and_atomic_stale_ranking_rejection(tmp_path):
     plan, attempt, report, selection = report_and_choice()
     ranking = bind_rankings(report, selection, provider="test", model="test")
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     store.initialize_executions()
     store.initialize_failure_rankings()
     with pytest.raises(ValueError):
