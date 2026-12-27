@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import owner_for
 from pydantic import SecretStr
 
 from testatlas.config import Settings
@@ -22,7 +23,7 @@ def verifier(handler):
 
 
 def test_tenant_endpoints_disabled_without_activation(tmp_path):
-    app = create_app(settings=Settings(run_database_path=tmp_path / "unused.sqlite3"))
+    app = create_app(settings=Settings(workspace_owner_id=owner_for(tmp_path / "unused-workspace")))
     with TestClient(app) as client:
         for path in (
             "/api/v2/me",
@@ -35,7 +36,7 @@ def test_tenant_endpoints_disabled_without_activation(tmp_path):
             assert response.headers["cache-control"] == "no-store"
             assert response.headers["referrer-policy"] == "no-referrer"
             assert "Authorization" in response.headers["vary"]
-    assert not (tmp_path / "unused.sqlite3").exists()
+    assert not (tmp_path / "unused-workspace").exists()
 
 
 @pytest.mark.parametrize(
@@ -44,7 +45,9 @@ def test_tenant_endpoints_disabled_without_activation(tmp_path):
 def test_tenant_identity_never_falls_back_to_owner_basic(tmp_path, headers):
     auth = verifier(lambda _: httpx.Response(401, json={"detail": "private upstream text"}))
     app = create_app(
-        settings=Settings(run_access_token="x" * 32, run_database_path=tmp_path / "legacy.sqlite3"),
+        settings=Settings(
+            run_access_token="x" * 32, workspace_owner_id=owner_for(tmp_path / "legacy-workspace")
+        ),
         tenant_identity_verifier=auth,
     )
     with TestClient(app) as client:
@@ -71,7 +74,7 @@ def test_verified_identity_does_not_enable_unconfigured_storage(tmp_path):
         )
     )
     app = create_app(
-        settings=Settings(run_database_path=tmp_path / "unused.sqlite3"),
+        settings=Settings(workspace_owner_id=owner_for(tmp_path / "unused-workspace")),
         tenant_identity_verifier=auth,
     )
     with TestClient(app) as client:
@@ -92,7 +95,7 @@ def test_verified_identity_does_not_enable_unconfigured_storage(tmp_path):
 def test_upstream_and_storage_errors_do_not_expose_details(tmp_path):
     auth = verifier(lambda _: httpx.Response(503, text="private-service-details"))
     app = create_app(
-        settings=Settings(run_database_path=tmp_path / "unused.sqlite3"),
+        settings=Settings(workspace_owner_id=owner_for(tmp_path / "unused-workspace")),
         tenant_identity_verifier=auth,
     )
     with TestClient(app) as client:
@@ -115,7 +118,7 @@ def test_upstream_and_storage_errors_do_not_expose_details(tmp_path):
         raise RuntimeError("private-database-password")
 
     app = create_app(
-        settings=Settings(run_database_path=tmp_path / "unused.sqlite3"),
+        settings=Settings(workspace_owner_id=owner_for(tmp_path / "unused-workspace")),
         tenant_identity_verifier=auth,
         tenant_postgres_connection_factory=broken,
     )
@@ -159,13 +162,15 @@ def tenant_bundle(tmp_path, monkeypatch):
         )
     )
     app = create_app(
-        settings=Settings(run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"),
+        settings=Settings(
+            run_access_token=None, workspace_owner_id=owner_for(tmp_path / "unused-workspace")
+        ),
         tenant_identity_verifier=auth,
         tenant_postgres_connection_factory=lambda: None,
     )
     with TestClient(app) as client:
         yield client, plan, calls
-    assert not (tmp_path / "unused.sqlite3").exists()
+    assert not (tmp_path / "unused-workspace").exists()
 
 
 def test_tenant_bundle_is_exact_owned_plan_and_private_attachment(tenant_bundle):

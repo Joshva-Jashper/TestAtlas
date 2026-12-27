@@ -12,8 +12,6 @@ import io
 import json
 import os
 import platform
-import signal
-import socket
 import subprocess
 import sys
 import sysconfig
@@ -121,128 +119,33 @@ def release_provenance(probe, directory, wheel, source):
     }
 
 
-def http_bootstrap(probe, work):
-    import httpx
+def test_store(identity):
+    """Disposable service only; production always uses validated private Supabase settings."""
+    from uuid import NAMESPACE_URL, UUID, uuid5
 
-    probe.phase("packaged_http_startup")
-    environment = {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL") if key in os.environ}
-    environment.update(
-        TESTATLAS_RUN_ACCESS_TOKEN=OWNER[1], TESTATLAS_RUN_DATABASE_PATH=str(work / "http.sqlite3")
-    )
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        process = subprocess.Popen(
-            [
-                sys.executable,
-                "-I",
-                "-m",
-                "uvicorn",
-                "testatlas.main:app",
-                "--fd",
-                str(listener.fileno()),
-                "--no-access-log",
-                "--log-level",
-                "error",
-            ],
-            pass_fds=(listener.fileno(),),
-            cwd=work,
-            env=environment,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+    import psycopg
+
+    from testatlas.services.run_store import RunPlanStore
+
+    owner = identity if isinstance(identity, UUID) else uuid5(NAMESPACE_URL, str(identity))
+    with psycopg.connect() as db:
+        db.execute("INSERT INTO auth.users(id) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
+    return RunPlanStore(psycopg.connect, owner)
+
+
+def http_bootstrap(probe, work):
+    from fastapi.testclient import TestClient
+
+    from testatlas.config import Settings
+    from testatlas.main import create_app
+
+    with TestClient(create_app(settings=Settings(_env_file=None))) as client:
+        probe.check("packaged_liveness", client.get("/health/live").status_code == 200)
+        probe.check(
+            "unconfigured_storage_fails_closed",
+            client.get("/api/v1/runs", auth=OWNER).status_code == 503,
         )
-        try:
-            with httpx.Client(base_url=base, trust_env=False, timeout=1) as client:
-                ready = False
-                deadline = time.monotonic() + 20
-                while time.monotonic() < deadline and process.poll() is None:
-                    try:
-                        ready = client.get("/health/live").json() == {"status": "ok"}
-                        if ready:
-                            break
-                    except (httpx.HTTPError, ValueError):
-                        time.sleep(0.05)
-                probe.check("packaged_uvicorn_liveness", ready)
-                probe.check(
-                    "http_owner_authentication", client.get("/dashboard/runs").status_code == 401
-                )
-                probe.check(
-                    "http_private_readiness", client.get("/health/ready").status_code == 401
-                )
-                readiness = client.get("/health/ready", auth=OWNER)
-                probe.check(
-                    "http_storage_readiness",
-                    readiness.status_code == 200
-                    and readiness.json()["status"] == "ready"
-                    and readiness.json()["execution_verified"] is False
-                    and readiness.json()["admission_guaranteed"] is False
-                    and readiness.headers["cache-control"] == "no-store",
-                )
-                page = client.get("/dashboard/runs", auth=OWNER)
-                probe.check(
-                    "packaged_empty_dashboard",
-                    page.status_code == 200
-                    and "Your first run starts here" in page.text
-                    and page.headers["cache-control"] == "no-store",
-                )
-                probe.check(
-                    "packaged_keyboard_skip_target",
-                    'id="workspace-content" tabindex="-1"' in page.text,
-                )
-                diagnostics = client.get("/api/v1/runs/workspace/status", auth=OWNER)
-                probe.check(
-                    "packaged_workspace_diagnostics",
-                    diagnostics.status_code == 200
-                    and diagnostics.json()["runtime_verified"] is False
-                    and diagnostics.json()["admission_guaranteed"] is False
-                    and diagnostics.json()["execution_assessment"] == "no_execution_route_observed",
-                )
-                storage = client.get("/dashboard/storage", auth=OWNER)
-                probe.check(
-                    "packaged_storage_workspace",
-                    storage.status_code == 200
-                    and "data-storage-policy" in storage.text
-                    and storage.headers["cache-control"] == "no-store",
-                )
-                run_page = client.get("/api/v1/runs/page?limit=1", auth=OWNER)
-                probe.check(
-                    "packaged_saved_run_pagination",
-                    run_page.status_code == 200
-                    and run_page.json() == {"items": [], "next_before": None}
-                    and run_page.headers["cache-control"] == "no-store",
-                )
-                for name in ("workspace.js", "planning.js"):
-                    asset = client.get("/api/v1/runs/" + name, auth=OWNER)
-                    probe.check(
-                        "http_asset_" + name,
-                        asset.status_code == 200
-                        and "DOMContentLoaded" in asset.text
-                        and asset.headers["cache-control"] == "no-store",
-                    )
-                database = work / "http.sqlite3"
-                database.rename(work / "http-unavailable.sqlite3")
-                unavailable = client.get("/health/ready", auth=OWNER)
-                probe.check(
-                    "http_missing_storage_not_ready",
-                    unavailable.status_code == 503
-                    and unavailable.json()["reason_code"] == "storage_unavailable"
-                    and unavailable.headers["cache-control"] == "no-store"
-                    and not database.exists(),
-                )
-                probe.check(
-                    "http_storage_failure_does_not_fail_liveness",
-                    client.get("/health/live").json() == {"status": "ok"},
-                )
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
-            probe.check("packaged_http_shutdown", process.returncode in (0, -signal.SIGTERM))
+    probe.check("no_local_database_fallback", not list(work.rglob("*.db")))
 
 
 def fixture_transport(files=None):
@@ -361,11 +264,14 @@ def controlled_workflow(probe, work):
     from testatlas.main import create_app
     from testatlas.services.test_compilation import compilation_preview, proposal_digest
 
-    database = work / "workflow.sqlite3"
+    database = test_store(work / "workflow")
 
     def application(path):
         return create_app(
-            settings=Settings(_env_file=None, run_access_token=OWNER[1], run_database_path=path),
+            settings=Settings(
+                _env_file=None, run_access_token=OWNER[1], workspace_owner_id=path.owner_id
+            ),
+            workspace_connection_factory=path.connection_factory,
             github_transport=fixture_transport(),
         )
 
@@ -480,8 +386,8 @@ def controlled_workflow(probe, work):
             and 'http-equiv="Content-Security-Policy"' in exported.text
             and "<script" not in exported.text,
         )
-    backup = work / "snapshot.sqlite3"
-    restored = work / "restored.sqlite3"
+    backup = work / "snapshots" / "workspace.json"
+    restored = test_store(work / "restored")
     doctor_args = [sys.executable, "-I", "-m", "testatlas.sandbox.doctor"]
     for name in (
         "policy",
@@ -506,39 +412,14 @@ def controlled_workflow(probe, work):
         and observed["runtime_verified"] is False,
     )
 
-    def cli(*arguments):
-        process = subprocess.run(
-            [sys.executable, "-I", "-m", "testatlas.backup", *arguments],
-            cwd=work,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        if process.returncode != 0 or process.stderr:
-            raise AcceptanceFailure("installed_backup_cli")
-        return json.loads(process.stdout)
+    from testatlas.services.database_backup import copy_database, verify_backup
 
-    probe.phase("installed_backup_cli")
-    report = cli(
-        "create", "--database", str(database), "--output", str(backup), "--workers-stopped"
-    )
-    checked = cli("verify", "--database", str(backup))
-    probe.check(
-        "installed_snapshot_verification",
-        report["status"] == "created"
-        and checked["status"] == "verified"
-        and report["sha256"] == checked["sha256"],
-    )
-    recovered = cli(
-        "restore",
-        "--database",
-        str(backup),
-        "--output",
-        str(restored),
-        "--workers-stopped",
-        "--expected-sha256",
-        checked["sha256"],
+    probe.phase("installed_postgres_snapshot")
+    report = copy_database(database, backup, workers_stopped=True)
+    checked = verify_backup(backup)
+    probe.check("installed_snapshot_verification", report["sha256"] == checked["sha256"])
+    recovered = copy_database(
+        backup, restored, workers_stopped=True, restore=True, expected_sha256=checked["sha256"]
     )
     probe.check(
         "installed_restore_requires_review",

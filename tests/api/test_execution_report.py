@@ -1,11 +1,11 @@
 """Owner-only offline reports preserve scoped results without evidence or input export."""
 
-import sqlite3
 from hashlib import sha256
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store, trace_queries, unavailable
 from test_evidence_links import configured, saved
 from test_execution_comparisons_api import prepare
 from test_runs import AUTH, make_app
@@ -24,7 +24,7 @@ def test_authenticated_exact_attempt_attachment_and_dashboard_links(tmp_path):
         plan, attempts = prepare(client)
         path = url(plan, attempts[0])
         assert client.get(path).status_code == 401
-        before = sha256(client.app.state.run_plan_store.path.read_bytes()).hexdigest()
+        before = sha256(dump_store(client.app.state.run_plan_store)).hexdigest()
         response = client.get(path, auth=AUTH)
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
@@ -50,7 +50,7 @@ def test_authenticated_exact_attempt_attachment_and_dashboard_links(tmp_path):
             html = client.get(page, auth=AUTH).text
             assert "Download execution report" in html
             assert f'download="testatlas-{plan.run_id}-{selected.attempt_id}.html"' in html
-        assert sha256(client.app.state.run_plan_store.path.read_bytes()).hexdigest() == before
+        assert sha256(dump_store(client.app.state.run_plan_store)).hexdigest() == before
         missing = path.replace(str(attempts[0].attempt_id), str(uuid4()))
         assert client.get(missing, auth=AUTH).status_code == 404
         missing = path.replace(str(plan.run_id), str(uuid4()))
@@ -73,7 +73,7 @@ def test_unrecorded_outcomes_never_pass_and_cleanup_hold_survives(tmp_path, stat
         )
         store = client.app.state.run_plan_store
         store.save_execution(attempt)
-        data = execution_report(store.path, plan.run_id, attempt.attempt_id)
+        data = execution_report(store, plan.run_id, attempt.attempt_id)
         assert data["counts"] == {"passed": 0, "failed": 0, "skipped": 0, "not recorded": 2}
         assert data["identity"]["Container cleanup confirmed"] is False
         assert data["identity"]["Safety hold"] is (status != "running")
@@ -115,15 +115,7 @@ def test_metadata_escaped_inputs_and_grants_omitted_without_blob_reads(tmp_path,
         )
         store.save_execution(restricted)
         grant = client.post(path + "/link", auth=AUTH, json={}).json()["download_url"]
-        statements = []
-        connect = sqlite3.connect
-
-        def observed(*args, **kwargs):
-            db = connect(*args, **kwargs)
-            db.set_trace_callback(statements.append)
-            return db
-
-        monkeypatch.setattr(sqlite3, "connect", observed)
+        statements = trace_queries(store, monkeypatch)
         response = client.get(url(private, restricted), auth=AUTH)
         assert response.status_code == 200
         assert "&lt;script" in response.text and marker not in response.text
@@ -161,7 +153,7 @@ def test_purged_inventory_remains_metadata_only(tmp_path):
         assert content.decode() not in response.text
 
 
-def test_mismatch_and_unavailable_database_fail_closed_without_recreation(tmp_path):
+def test_mismatch_and_unavailable_database_fail_closed_without_recreation(tmp_path, monkeypatch):
     with TestClient(make_app(tmp_path)) as client:
         plan, attempts = prepare(client)
         store = client.app.state.run_plan_store
@@ -169,15 +161,15 @@ def test_mismatch_and_unavailable_database_fail_closed_without_recreation(tmp_pa
         wrong = attempts[0].model_copy(update={"attempt_id": uuid4()})
         with store._connect() as db:
             db.execute(
-                "UPDATE executions SET payload=? WHERE id=?",
+                "UPDATE executions SET payload=%s WHERE id=%s",
                 (wrong.model_dump_json(), str(attempts[0].attempt_id)),
             )
         assert client.get(path, auth=AUTH).status_code == 409
-        store.path.unlink()
+        monkeypatch.setattr(store, "connection_factory", unavailable)
         response = client.get(path, auth=AUTH)
         assert response.status_code == 503
-        assert not store.path.exists()
-        assert str(store.path) not in response.text
+        assert "private-database-details" not in response.text
+        assert str(store.owner_id) not in response.text
 
 
 def test_failed_and_skipped_observations_and_stored_expectation_mismatch(tmp_path):
@@ -185,7 +177,7 @@ def test_failed_and_skipped_observations_and_stored_expectation_mismatch(tmp_pat
         plan, attempts = prepare(client)
         store = client.app.state.run_plan_store
         failed = attempts[-1]
-        data = execution_report(store.path, plan.run_id, failed.attempt_id)
+        data = execution_report(store, plan.run_id, failed.attempt_id)
         assert data["counts"]["failed"] == 1
         assert any("Observed HTTP 500" in case["Observation"] for case in data["cases"])
         skipped = failed.model_copy(
@@ -197,7 +189,7 @@ def test_failed_and_skipped_observations_and_stored_expectation_mismatch(tmp_pat
             }
         )
         store.save_execution(skipped)
-        assert execution_report(store.path, plan.run_id, skipped.attempt_id)["counts"] == {
+        assert execution_report(store, plan.run_id, skipped.attempt_id)["counts"] == {
             "passed": 0,
             "failed": 0,
             "skipped": 2,

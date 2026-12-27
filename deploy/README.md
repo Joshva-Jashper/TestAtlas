@@ -49,13 +49,13 @@ Keep configuration and state outside both the bundle and environment. Use a priv
 configuration directory (mode 0700) and a `.env` file (0600) containing:
 
 - `TESTATLAS_RUN_ACCESS_TOKEN`: a fresh private random value of at least 32 characters.
-- `TESTATLAS_RUN_DATABASE_PATH`: an absolute path to private persistent SQLite storage.
+- `TESTATLAS_WORKSPACE_OWNER_ID`: the existing Supabase Auth owner UUID.
+- Supabase project, publishable key, database host/password and TLS settings from [runtime setup](../docs/supabase-runtime.md).
 - Optionally, a distinct `TESTATLAS_ARTIFACT_LINK_SECRET` to enable temporary links.
 
 Do not commit these values, pass passwords in command arguments or copy production
 credentials into a demo. Request-only GitHub/model keys remain user-provided in the
-workspace; no default model key is required to start the API. SQLite is still the MVP
-database; Supabase migration is deferred.
+workspace; no default model key is required to start the API. Supabase PostgreSQL is required; local file storage is unsupported.
 
 From the private configuration directory, start the installed API on loopback:
 

@@ -27,8 +27,7 @@ fresh Python 3.12 or 3.13 environment, then run `pip check`. Record command exit
 statuses and the selected package identity. Do not install development extras into
 the API environment.
 
-Configure the private owner token and an absolute local SQLite path as described
-in that README. Supabase migration remains deferred. Start on loopback without
+Configure the private owner token, existing Auth owner UUID and Supabase connection settings as described in [runtime setup](supabase-runtime.md). Start on loopback without
 Docker-socket access. Check:
 
 | Observation | Required result |
@@ -47,9 +46,7 @@ permissions, persistence or package identity differs from the reviewed setup.
 ## 3. Prepare the dedicated worker
 
 Follow [execution-worker configuration](execution-worker.md#dedicated-worker-configuration)
-and [queue setup](execution-queue.md). API and worker must use the same private local
-database and compatible OS ownership; SQLite is not a distributed/network-filesystem
-queue. Keep Docker privileges confined to the dedicated worker boundary.
+and [queue setup](execution-queue.md). API and worker must use the same Supabase project and owner UUID. PostgreSQL coordinates the owner-scoped queue and lease across processes. Keep Docker privileges confined to the dedicated worker boundary.
 
 Record reviewed application/runner image digests, platform, policy/profile hashes,
 resource limits and offline dependency-cache identity. Provision and load the reviewed

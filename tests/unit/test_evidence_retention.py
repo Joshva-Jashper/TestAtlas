@@ -1,26 +1,26 @@
 import json
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
+import psycopg
 import pytest
+from pg_fixtures import owner_for, store_for
 from test_execution import mixed_plan
 from test_execution_comparisons import attempt
 
 from testatlas.domain.execution import ExecutionEvent, StoredArtifact
 from testatlas.sandbox.retention import run
 from testatlas.services.evidence_retention import EvidenceRetention, RetentionRejected
-from testatlas.services.run_store import RunPlanStore
 
 NOW = datetime.now(UTC)
 OLD = NOW - timedelta(days=40)
 
 
 def prepared(tmp_path):
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     store.initialize_executions()
     plan = mixed_plan()
     store.save(plan)
@@ -41,7 +41,7 @@ def prepared(tmp_path):
     store.save_execution(result, ((artifact, content),))
     with store._connect() as db:
         db.execute(
-            "UPDATE evidence_retention_clocks SET saved_at=? WHERE attempt_id=?",
+            "UPDATE evidence_retention_clocks SET saved_at=%s WHERE attempt_id=%s",
             (OLD.isoformat(), str(result.attempt_id)),
         )
     return store, plan, result, artifact, content, EvidenceRetention(store, clock=lambda: NOW)
@@ -111,12 +111,12 @@ def test_unsafe_or_uncertain_attempts_are_never_purged(tmp_path, change, reason)
             payload["artifacts"] *= 2
         if change == "event_future":
             payload["events"][0]["occurred_at"] = NOW.isoformat()
-        db.execute("UPDATE executions SET payload=? WHERE id=?", (json.dumps(payload), identity))
+        db.execute("UPDATE executions SET payload=%s WHERE id=%s", (json.dumps(payload), identity))
         if change == "lease":
-            db.execute("INSERT INTO worker_lease VALUES (1,?)", (identity,))
+            db.execute("INSERT INTO worker_lease VALUES (1,%s)", (identity,))
         if change == "job":
             db.execute(
-                "INSERT INTO execution_jobs VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO execution_jobs VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     str(uuid4()),
                     str(result.run_id),
@@ -136,17 +136,17 @@ def test_unsafe_or_uncertain_attempts_are_never_purged(tmp_path, change, reason)
             "naive": OLD.replace(tzinfo=None),
         }.get(change)
         if stamp:
-            db.execute("UPDATE evidence_retention_clocks SET saved_at=?", (stamp.isoformat(),))
+            db.execute("UPDATE evidence_retention_clocks SET saved_at=%s", (stamp.isoformat(),))
         if change == "plan":
             db.execute("DELETE FROM run_plans")
         if change == "missing_blob":
             db.execute("DELETE FROM evidence")
         if change == "extra_blob":
-            db.execute("INSERT INTO evidence VALUES (?,?,?)", (identity, "b" * 32, b"x"))
+            db.execute("INSERT INTO evidence VALUES (%s,%s,%s)", (identity, "b" * 32, b"x"))
         if change == "wrong_size":
-            db.execute("UPDATE evidence SET content=?", (b"x",))
+            db.execute("UPDATE evidence SET content=%s", (b"x",))
         if change == "wrong_hash":
-            db.execute("UPDATE evidence SET content=?", (b"x" * len(content),))
+            db.execute("UPDATE evidence SET content=%s", (b"x" * len(content),))
     with pytest.raises(RetentionRejected, match=reason):
         service.preview(result.attempt_id)
     assert store.artifact_purge(result.attempt_id) is None
@@ -162,7 +162,7 @@ def test_reviewed_digest_binds_payload_policy_clock_and_inventory(tmp_path):
         service.apply(result.attempt_id, proof["proof_digest"], minimum_age_days=31)
     with store._connect() as db:
         db.execute(
-            "UPDATE evidence_retention_clocks SET saved_at=?",
+            "UPDATE evidence_retention_clocks SET saved_at=%s",
             ((OLD + timedelta(hours=1)).isoformat(),),
         )
     with pytest.raises(RetentionRejected, match="preview_changed"):
@@ -170,20 +170,21 @@ def test_reviewed_digest_binds_payload_policy_clock_and_inventory(tmp_path):
     assert store.read_artifact(result.attempt_id, artifact.artifact_id) == content
 
 
-def test_audit_failure_rolls_back_blob_deletion_and_competing_purges_do_not_replay(tmp_path):
+def test_audit_failure_rolls_back_blob_deletion_and_competing_purges_do_not_replay(
+    tmp_path, monkeypatch
+):
     store, _, result, artifact, content, service = prepared(tmp_path)
     proof = service.preview(result.attempt_id)
-    with store._connect() as db:
-        db.execute(
-            "CREATE TRIGGER reject_purge BEFORE INSERT ON evidence_purges "
-            "BEGIN SELECT RAISE(ABORT, 'test'); END"
+    from pg_fixtures import rejecting_factory
+
+    with monkeypatch.context() as fault:
+        fault.setattr(
+            store, "connection_factory", rejecting_factory(store, "INSERT INTO evidence_purges")
         )
-    with pytest.raises(sqlite3.IntegrityError):
-        service.apply(result.attempt_id, proof["proof_digest"])
+        with pytest.raises(psycopg.IntegrityError):
+            service.apply(result.attempt_id, proof["proof_digest"])
     assert store.read_artifact(result.attempt_id, artifact.artifact_id) == content
     assert store.artifact_purge(result.attempt_id) is None
-    with store._connect() as db:
-        db.execute("DROP TRIGGER reject_purge")
 
     def apply():
         try:
@@ -198,7 +199,7 @@ def test_audit_failure_rolls_back_blob_deletion_and_competing_purges_do_not_repl
 def test_cli_defaults_to_preview_and_does_not_print_captures(tmp_path, capsys):
     store, _, result, artifact, content, _ = prepared(tmp_path)
     args = SimpleNamespace(
-        database=store.path,
+        owner_id=store.owner_id,
         attempt_id=result.attempt_id,
         minimum_age_days=30,
         apply=False,
@@ -214,15 +215,15 @@ def test_cli_defaults_to_preview_and_does_not_print_captures(tmp_path, capsys):
     assert run(args) == 0
     output = capsys.readouterr().out
     assert content.decode() not in output and json.loads(output)["status"] == "purged"
-    args.database = tmp_path / "absent.sqlite3"
-    assert run(args) == 1 and not args.database.exists()
+    args.owner_id = owner_for(tmp_path / "absent-owner")
+    assert run(args) == 1
 
 
 def test_age_boundary_and_unknown_execution_are_explicit(tmp_path):
     store, _, result, _, _, service = prepared(tmp_path)
     with store._connect() as db:
         db.execute(
-            "UPDATE evidence_retention_clocks SET saved_at=?",
+            "UPDATE evidence_retention_clocks SET saved_at=%s",
             ((NOW - timedelta(days=30)).isoformat(),),
         )
     assert service.preview(result.attempt_id)["status"] == "eligible"
@@ -240,7 +241,7 @@ def test_purge_leaves_other_attempts_intact_and_legacy_migration_fails_closed(tm
     assert store.artifact_purge(second.attempt_id) is None
     with store._connect() as db:
         db.execute(
-            "DELETE FROM evidence_retention_clocks WHERE attempt_id=?", (str(second.attempt_id),)
+            "DELETE FROM evidence_retention_clocks WHERE attempt_id=%s", (str(second.attempt_id),)
         )
     store.initialize_executions()
     with pytest.raises(RetentionRejected, match="clock_unavailable"):
@@ -257,7 +258,7 @@ def test_cli_masks_corrupt_clock_errors_and_fresh_save_invalidates_old_review(tm
     with store._connect() as db:
         db.execute("UPDATE evidence_retention_clocks SET saved_at='private-invalid-date'")
     args = SimpleNamespace(
-        database=store.path,
+        owner_id=store.owner_id,
         attempt_id=result.attempt_id,
         minimum_age_days=30,
         apply=False,

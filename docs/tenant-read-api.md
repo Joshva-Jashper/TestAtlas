@@ -70,12 +70,12 @@ suite does not upload results to TestAtlas.
 API checks cover headers, exact plan identity, generated Python syntax, token omission,
 authentication, missing plans and export/size errors. The PostgreSQL HTTP scenarios
 exercise both owners, foreign/unknown denial and create-to-download identity through
-real storage. Legacy SQLite bundle routes are unchanged.
+real storage. Both operator and tenant bundle routes use the unified owner-scoped PostgreSQL store.
 
-The legacy dashboard and `/api/v1` remain on single-owner SQLite. Login/registration,
+The operator dashboard and `/api/v1` use the configured owner in Supabase PostgreSQL. Login/registration,
 OAuth, refresh/logout, email-verification policy, evidence/download ownership and
-worker/child-record migration still need implementation. Legacy owner access must be
-disabled or separated before a shared tenant deployment is activated. No SQLite data
+complete multi-user UI and hosted worker acceptance still need implementation. Legacy owner access must be
+disabled or separated before a shared tenant deployment is activated. No PostgreSQL data
 is imported and no real Supabase user/session is created by these tests.
 
 API checks use the actual verifier with mocked Auth transport. The disposable

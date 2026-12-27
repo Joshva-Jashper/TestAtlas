@@ -4,13 +4,13 @@ import zipfile
 from uuid import uuid4
 
 import pytest
+from pg_fixtures import store_for
 from pydantic import ValidationError
 from test_source_analysis import contract, plan
 
 from testatlas.domain.execution import TestOutcome as Outcome
 from testatlas.domain.response_shape import ResponseShape
 from testatlas.domain.run_plan import SavedRunPlan
-from testatlas.services.run_store import RunPlanStore
 from testatlas.services.smoke_suite import export_smoke_bundle
 from testatlas.services.source_analysis import analyze_sources, contract_proposals
 from testatlas.services.test_compilation import (
@@ -238,7 +238,7 @@ def test_compiled_plan_and_outcome_invariants_preserve_legacy_default():
 def test_save_compiled_plan_is_atomic_and_old_reviews_cannot_overwrite(tmp_path):
     original, analysis, batch, selection = inputs()
     value = compile_plan(original, analysis, batch, selection)
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     store.initialize_analysis()
     store.save(original)
     with pytest.raises(ValueError):

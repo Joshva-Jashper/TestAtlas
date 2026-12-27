@@ -1,8 +1,9 @@
 """Durable single-worker execution coordination, with fail-closed defaults."""
 
 import asyncio
-import sqlite3
 from uuid import uuid4
+
+import psycopg
 
 from testatlas.domain.execution import MAX_EXECUTION_TESTS, ExecutionAttempt, ExecutionEvent
 from testatlas.domain.run_plan import SavedRunPlan
@@ -84,7 +85,7 @@ class ExecutionService:
                     await durable_write(ExecutionJobStore(self.store).claim, job_id, plan, attempt)
                 else:
                     await asyncio.to_thread(self.store.claim_worker, attempt.attempt_id)
-            except sqlite3.IntegrityError as exc:
+            except psycopg.IntegrityError as exc:
                 raise PreflightBusy("Another setup or execution owns this worker.") from exc
             if job_id is None:
                 try:

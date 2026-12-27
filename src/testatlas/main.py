@@ -31,7 +31,6 @@ from testatlas.services.artifact_links import ArtifactLinkStore
 from testatlas.services.execution import ExecutionService
 from testatlas.services.github_metadata import GitHubMetadataClient, build_github_http_client
 from testatlas.services.preflight import PreflightService, SetupBackend, WorkerPolicy
-from testatlas.services.run_store import RunPlanStore
 from testatlas.web.dashboard import (
     DashboardModuleSource,
     EmptyDashboardModuleSource,
@@ -52,6 +51,7 @@ def create_app(
     execution_backend=None,
     source_test_agent=None,
     failure_test_agent=None,
+    workspace_connection_factory=None,
     tenant_identity_verifier=None,
     tenant_postgres_connection_factory=None,
     tenant_plan_creation_enabled: bool = False,
@@ -88,7 +88,11 @@ def create_app(
         )
         app.state.run_access_token = app_settings.run_access_token
         if app_settings.run_access_token is not None:
-            app.state.run_plan_store = RunPlanStore(app_settings.run_database_path)
+            from testatlas.services.tenant_runtime import build_workspace_store
+
+            app.state.run_plan_store = build_workspace_store(
+                app_settings, workspace_connection_factory
+            )
             app.state.artifact_links = ArtifactLinkStore(app.state.run_plan_store)
             app.state.run_plan_store.initialize_analysis()
             app.state.run_plan_store.initialize_failure_rankings()

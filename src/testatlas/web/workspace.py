@@ -882,7 +882,7 @@ def guide_page():
         "existing private storage without writes or repairs. It does not verify test execution, "
         "worker admission or full database integrity.</p>"
         "<p>Run the configured execution worker with <code>--queue</code> to consume saved "
-        "credential-free jobs. The worker and API share a private local SQLite database.</p>"
+        "credential-free jobs. The worker and API share the same Supabase workspace.</p>"
         "<p>For an interrupted attempt, stop all workers, preview cleanup with "
         "<code>python -m testatlas.sandbox.reconcile --database DATABASE --attempt-id UUID</code>, "
         "then review the proof digest before explicitly applying the offline command.</p>"

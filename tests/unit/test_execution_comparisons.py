@@ -3,6 +3,7 @@ from hashlib import sha256
 from uuid import UUID, uuid4
 
 import pytest
+from pg_fixtures import store_for
 from test_execution import mixed_plan
 
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent, StoredArtifact
@@ -10,7 +11,6 @@ from testatlas.domain.execution import TestOutcome as Outcome
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.services.execution_comparisons import compare_executions
 from testatlas.services.failure_explanations import build_failure_report
-from testatlas.services.run_store import RunPlanStore
 from testatlas.web.execution_comparisons import comparison_document, history_html
 
 
@@ -228,7 +228,7 @@ def test_invalid_or_unobserved_executions_do_not_turn_into_passing_results():
 
 def test_history_pagination_has_stable_tie_breaks_and_survives_restart(tmp_path):
     plan = mixed_plan()
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     store.save(plan)
     store.initialize_executions()
     event = ExecutionEvent(phase="collecting", occurred_at=datetime(2026, 1, 1, tzinfo=UTC))
@@ -240,7 +240,7 @@ def test_history_pagination_has_stable_tie_breaks_and_survives_restart(tmp_path)
         store.save_execution(item)
     page = store.list_executions(plan.run_id, limit=2)
     assert [entry.attempt_id.int for entry in page] == [4, 3]
-    restarted = RunPlanStore(store.path)
+    restarted = store_for(store.owner_id)
     assert [
         entry.attempt_id.int
         for entry in restarted.list_executions(plan.run_id, before=page[-1].attempt_id)

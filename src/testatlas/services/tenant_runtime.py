@@ -14,8 +14,6 @@ def validate_tenant_settings(settings):
         if any(v is None for v in auth):
             raise ValueError("Tenant Auth requires project reference and publishable key together.")
         SupabaseIdentityVerifier(*auth)
-        if settings.run_access_token is not None:
-            raise ValueError("Configured tenant runtime cannot share legacy owner access.")
     database = (settings.tenant_database_host, settings.tenant_database_password)
     if any(v is not None for v in database):
         if any(v is None for v in database) or settings.tenant_project_ref is None:
@@ -77,3 +75,18 @@ def build_tenant_runtime(settings):
             raise RuntimeError("Tenant database connection unavailable.") from None
 
     return verifier, connect
+
+
+def build_workspace_store(settings, connection_factory=None, *, owner_id=None):
+    from testatlas.services.run_store import RunPlanStore
+
+    owner = owner_id or settings.workspace_owner_id
+    if owner is None:
+        raise ValueError("A trusted workspace owner UUID is required for PostgreSQL storage.")
+    if connection_factory is None:
+        _, connection_factory = build_tenant_runtime(settings)
+    if connection_factory is None:
+        raise ValueError(
+            "Supabase database configuration is required; no local storage fallback exists."
+        )
+    return RunPlanStore(connection_factory, owner)

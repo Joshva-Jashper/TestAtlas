@@ -7,6 +7,7 @@ import signal
 from pathlib import Path
 from uuid import UUID
 
+from testatlas.config import Settings
 from testatlas.domain.test_credentials import TestCredentials
 from testatlas.sandbox.contracts import SandboxLimits, SandboxSecurityPolicy
 from testatlas.sandbox.docker_execution import DockerExecutionBackend, RunnerPolicy
@@ -14,11 +15,11 @@ from testatlas.sandbox.docker_setup import DockerProfiles, DockerSetupBackend
 from testatlas.services.execution import ExecutionService
 from testatlas.services.execution_jobs import ExecutionQueueWorker
 from testatlas.services.preflight import WorkerPolicy
-from testatlas.services.run_store import RunPlanStore
+from testatlas.services.tenant_runtime import build_workspace_store
 
 
 async def run(args) -> int:
-    store = RunPlanStore(args.database)
+    store = build_workspace_store(Settings(), owner_id=args.owner_id)
     queued = getattr(args, "queue", False)
     if queued and args.credentials_file:
         raise ValueError("Queue workers do not accept credential files.")
@@ -76,7 +77,7 @@ async def run(args) -> int:
 
 def main():
     parser = argparse.ArgumentParser(description="Experimental offline UI/API execution worker")
-    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--owner-id", type=UUID, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run-id", type=UUID)
     mode.add_argument("--queue", action="store_true", help="Consume saved jobs until stopped")

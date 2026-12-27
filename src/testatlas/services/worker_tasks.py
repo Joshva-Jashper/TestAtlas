@@ -1,4 +1,4 @@
-"""Ordering guarantees for SQLite writes when a worker is cancelled."""
+"""Ordering guarantees for PostgreSQL writes when a worker is cancelled."""
 
 import asyncio
 

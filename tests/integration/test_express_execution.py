@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from pg_fixtures import dump_store, store_for
 from test_docker_setup import assert_removed, fixture
 
 from testatlas.domain.modules import discover_repository_modules
@@ -28,7 +29,6 @@ from testatlas.services.execution import ExecutionService
 from testatlas.services.execution_jobs import ExecutionJobStore, ExecutionQueueWorker
 from testatlas.services.preflight import WorkerPolicy
 from testatlas.services.private_github import PrivateGitHubAccess
-from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan
 from testatlas.services.source_analysis import analyze_sources, contract_proposals
@@ -315,7 +315,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
 
         if mode == "private":
             plan = plan.model_copy(update={"repository_access": "private"})
-        store = RunPlanStore(tmp_path / "queued.sqlite3")
+        store = store_for(tmp_path / "queued-workspace")
         store.save(plan)
         service = ExecutionService(
             store,
@@ -379,7 +379,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
                     assert private_source._access is None
                     attempt = store.get_execution(plan.run_id, accepted.attempt_id)
                     assert attempt.status == "succeeded" and attempt.cleanup_confirmed
-                    assert PRIVATE_TOKEN.encode() not in store.path.read_bytes()
+                    assert PRIVATE_TOKEN.encode() not in dump_store(store)
                 else:
                     job = jobs.enqueue(plan)
                     await consumer.tick()

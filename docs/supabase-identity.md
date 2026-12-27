@@ -23,9 +23,6 @@ Those flows and resource ownership checks must be implemented before activation.
 There is no fallback to the legacy owner credential when this verifier rejects a
 token. Tests use mocked Auth responses; no real account/login is exercised here.
 
-The development project's initial tables now exist in hosted Supabase, but current
-application data remains in SQLite. A validated UUID will eventually supply the
-trusted owner for PostgreSQL storage; browser-submitted owner IDs must never replace
-it. A valid identity alone must not grant access to another user's data.
+The unified store binds the verified UUID to each PostgreSQL transaction and enforces ownership through forced RLS under a non-login backend role. Browser-submitted owner IDs never replace it. The operator dashboard separately uses its explicit configured Auth owner. Real hosted login and cross-user acceptance remain necessary before release.
 
 Reference: [Supabase getUser](https://supabase.com/docs/reference/python/auth-getuser).

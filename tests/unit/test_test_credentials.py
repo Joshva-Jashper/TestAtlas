@@ -4,6 +4,7 @@ import tarfile
 from dataclasses import replace
 
 import pytest
+from pg_fixtures import dump_store
 from pydantic import ValidationError
 from test_execution import evidence_tar, mixed_plan, pack
 from test_source_analysis import plan as original_plan
@@ -278,7 +279,7 @@ async def test_coordinator_delivers_credentials_only_to_capable_backend_and_save
     assert saved.status == "succeeded" and saved.restricted_evidence
     assert PASSWORD not in saved.model_dump_json()
     assert saved.attempt_id == attempt.attempt_id
-    assert all(PASSWORD.encode() not in path.read_bytes() for path in tmp_path.glob("*.sqlite3*"))
+    assert PASSWORD.encode() not in dump_store(service.store)
     await service.close()
     with pytest.raises(ValueError):
         await configured(tmp_path).start(plan, value)

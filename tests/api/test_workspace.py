@@ -76,7 +76,8 @@ def test_worker_dashboard_shows_read_only_audit_and_guide_has_supported_scope(tm
         )
         with app.state.run_plan_store._connect() as db:
             db.execute(
-                "INSERT INTO reconciliations VALUES (?,?)", (audit["attempt_id"], json.dumps(audit))
+                "INSERT INTO reconciliations VALUES (%s,%s)",
+                (audit["attempt_id"], json.dumps(audit)),
             )
         page = client.get("/dashboard/workers", auth=AUTH)
         assert audit["attempt_id"] in page.text and "orphan_cleanup_verified" in page.text

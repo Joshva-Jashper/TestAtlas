@@ -2,6 +2,7 @@ import asyncio
 from uuid import uuid4
 
 import pytest
+from pg_fixtures import store_for
 from test_preflight_backend import archive_for, request_for
 from test_sandbox_contracts import ready_plan
 
@@ -11,7 +12,6 @@ from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.sandbox.docker_setup import CleanupFailure, SetupFailure
 from testatlas.sandbox.source import SourceRejected, normalize_archive
 from testatlas.services.preflight import PreflightBusy, PreflightService, WorkerPolicy
-from testatlas.services.run_store import RunPlanStore
 from testatlas.services.smoke_suite import build_run_plan
 
 
@@ -50,7 +50,7 @@ class FixtureBackend:
 
 def configured(tmp_path, backend=None):
     request = request_for()
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     service = PreflightService(
         store,
         backend=backend or FixtureBackend(),
@@ -81,7 +81,7 @@ async def test_preflight_saves_phases_and_readiness_without_marking_tests_passed
     ]
     assert result.source_sha256
     assert service.store.get(plan.run_id).tests[0].status == "not_run"
-    assert RunPlanStore(service.store.path).latest_preflight(plan.run_id) == result
+    assert store_for(service.store.owner_id).latest_preflight(plan.run_id) == result
     await service.close()
 
 
@@ -108,7 +108,7 @@ async def test_preflight_errors_are_durable_and_sanitized(tmp_path, error, statu
 @pytest.mark.asyncio
 async def test_no_backend_and_unsupported_setup_are_blocked(tmp_path):
     plan = make_plan()
-    service = PreflightService(RunPlanStore(tmp_path / "none.sqlite3"))
+    service = PreflightService(store_for(tmp_path / "none-workspace"))
     await service.start(plan)
     await service.tasks[plan.run_id]
     assert service.store.latest_preflight(plan.run_id).reason_code == "sandbox_not_configured"

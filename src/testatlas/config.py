@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,7 +28,7 @@ class Settings(BaseSettings):
     artifact_link_secret: SecretStr | None = Field(
         default=None, repr=False, min_length=32, max_length=256
     )
-    run_database_path: Path = Path(".testatlas/runs.sqlite3")
+    workspace_owner_id: UUID | None = None
     ai_compatible_endpoints: dict[str, str] = Field(default_factory=dict)
     ai_provider: Literal["openai"] | None = None
     ai_model: str | None = Field(default=None, min_length=1, max_length=100)

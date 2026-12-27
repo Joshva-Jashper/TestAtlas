@@ -65,7 +65,7 @@ same-origin mutation protections, no-store responses, worker lease and cleanup c
 
 The standalone execution worker also accepts `--credentials-file /private/path.json` containing this
 same body. Protect that operator-managed file, keep it outside repositories, and remove it when no
-longer needed. Its contents are not copied to SQLite or printed with the execution summary. Downloaded
+longer needed. Its contents are not copied to PostgreSQL or printed with the execution summary. Downloaded
 bundles contain references only; secret-backed execution is supported through the hosted/standalone
 worker, not automatic secret loading in an exported bundle.
 

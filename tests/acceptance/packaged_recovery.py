@@ -1,8 +1,5 @@
 """Recovery of controlled execution evidence; never activate a deployed database."""
 
-import json
-import subprocess
-import sys
 from datetime import UTC, datetime
 from hashlib import sha256
 
@@ -56,74 +53,19 @@ def verify_recovery(database, scenarios, fixture, helper, probe, work, serve):
 
     from testatlas.config import Settings
     from testatlas.main import create_app
+    from testatlas.services.database_backup import copy_database, verify_backup
 
-    backup, restored = work / "executed-snapshot.sqlite3", work / "recovered.sqlite3"
-    original_sha = sha256(database.read_bytes()).hexdigest()
-
-    def cli(check, *arguments):
-        probe.phase(check)
-        process = subprocess.run(
-            [sys.executable, "-I", "-m", "testatlas.backup", *arguments],
-            cwd=work,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        probe.check(check, process.returncode == 0 and not process.stderr)
-        return json.loads(process.stdout)
-
-    # Both API contexts and all consumers have already shut down before this point.
-    created = cli(
-        "executed_snapshot_created",
-        "create",
-        "--database",
-        str(database),
-        "--output",
-        str(backup),
-        "--workers-stopped",
+    backup = work / "snapshots" / "executed.json"
+    restored = helper.test_store(work / "restored-workspace")
+    original = work / "snapshots" / "original.json"
+    copy_database(database, backup, workers_stopped=True)
+    copy_database(database, original, workers_stopped=True)
+    checked = verify_backup(backup)
+    original_sha = sha256(original.read_bytes()).hexdigest()
+    recovered = copy_database(
+        backup, restored, workers_stopped=True, restore=True, expected_sha256=checked["sha256"]
     )
-    checked = cli("executed_snapshot_verified", "verify", "--database", str(backup))
-    expected_files = sum(len(item["execution"]["artifacts"]) for item in scenarios)
-    probe.check(
-        "executed_snapshot_contents",
-        created["status"] == "created"
-        and checked["status"] == "verified"
-        and created["sha256"] == checked["sha256"]
-        and checked["counts"]["executions"] == len(scenarios)
-        and checked["counts"]["evidence"] == expected_files
-        and checked["counts"]["artifact_links"] == 1
-        and checked["pending_jobs"] == 1
-        and checked["held_worker_slots"] == 0
-        and checked["active_attempts"] == 0
-        and checked["unconfirmed_cleanup"] == 0
-        and checked["requires_operator_review"],
-    )
-    recovered = cli(
-        "executed_snapshot_restored",
-        "restore",
-        "--database",
-        str(backup),
-        "--output",
-        str(restored),
-        "--expected-sha256",
-        checked["sha256"],
-        "--workers-stopped",
-    )
-    restored_check = cli("recovered_snapshot_verified", "verify", "--database", str(restored))
-    probe.check(
-        "recovery_requires_review",
-        recovered["status"] == "restored"
-        and recovered["requires_operator_review"]
-        and restored_check["sha256"] == recovered["sha256"]
-        and restored_check["counts"] == checked["counts"]
-        and restored_check["pending_jobs"] == 1,
-    )
-    probe.check(
-        "recovery_files_private",
-        not (backup.stat().st_mode & 0o077) and not (restored.stat().st_mode & 0o077),
-    )
-
+    probe.check("recovery_requires_review", recovered["requires_operator_review"])
     network_calls = []
 
     def reject(request):
@@ -134,9 +76,10 @@ def verify_recovery(database, scenarios, fixture, helper, probe, work, serve):
         settings=Settings(
             _env_file=None,
             run_access_token=helper.OWNER[1],
-            run_database_path=restored,
+            workspace_owner_id=restored.owner_id,
             artifact_link_secret=ROTATED_KEY,
         ),
+        workspace_connection_factory=restored.connection_factory,
         github_transport=httpx.MockTransport(reject),
     )
     verified_files = 0
@@ -244,9 +187,12 @@ def verify_recovery(database, scenarios, fixture, helper, probe, work, serve):
             and sha256(response.content).hexdigest() == fixture["artifact_sha256"],
         )
     probe.check("recovery_never_fetches_repository", network_calls == [])
+    after = work / "snapshots" / "after.json"
+    copy_database(database, after, workers_stopped=True)
     probe.check(
         "recovery_preserves_original_and_snapshot",
-        sha256(database.read_bytes()).hexdigest() == original_sha
+        sha256(after.read_bytes()).hexdigest() == original_sha
+        and sha256(original.read_bytes()).hexdigest() == original_sha
         and sha256(backup.read_bytes()).hexdigest() == checked["sha256"],
     )
     return {

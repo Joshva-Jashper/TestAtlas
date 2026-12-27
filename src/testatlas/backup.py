@@ -1,52 +1,39 @@
-"""Offline backup/restore CLI. Explicit paths; never load .env or enable execution."""
+"""Owner-scoped Supabase PostgreSQL backup/restore CLI."""
 
 import argparse
 import json
 from pathlib import Path
+from uuid import UUID
 
+from testatlas.config import Settings
 from testatlas.services.database_backup import BackupError, copy_database, verify_backup
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message):
-        print(json.dumps({"status": "blocked", "reason_code": "invalid_arguments"}))
-        raise SystemExit(2)
+from testatlas.services.tenant_runtime import build_workspace_store
 
 
 def main(argv=None):
-    parser = _Parser(description="Create, verify or restore a private TestAtlas database snapshot.")
+    parser = argparse.ArgumentParser(description="Back up or restore one Supabase workspace.")
     parser.add_argument("operation", choices=("create", "verify", "restore"))
-    parser.add_argument("--database", type=Path, required=True, help="Source database or snapshot")
-    parser.add_argument("--output", type=Path, help="New private file; existing files are refused")
+    parser.add_argument("--file", type=Path, required=True)
+    parser.add_argument("--owner-id", type=UUID)
     parser.add_argument("--workers-stopped", action="store_true")
-    parser.add_argument(
-        "--expected-sha256", help="Reviewed snapshot checksum, required for restore"
-    )
+    parser.add_argument("--expected-sha256")
     parser.add_argument("--timeout-seconds", type=int, default=60)
     args = parser.parse_args(argv)
     try:
         if args.operation == "verify":
-            if args.output is not None or args.expected_sha256 is not None or args.workers_stopped:
-                raise BackupError("invalid_arguments")
-            report = verify_backup(args.database, timeout_seconds=args.timeout_seconds)
+            report = verify_backup(args.file, timeout_seconds=args.timeout_seconds)
         else:
-            if args.output is None or (
-                args.operation == "create" and args.expected_sha256 is not None
-            ):
-                raise BackupError("invalid_arguments")
+            store = build_workspace_store(Settings(), owner_id=args.owner_id)
             report = copy_database(
-                args.database,
-                args.output,
+                args.file if args.operation == "restore" else store,
+                store if args.operation == "restore" else args.file,
                 workers_stopped=args.workers_stopped,
                 restore=args.operation == "restore",
                 expected_sha256=args.expected_sha256,
                 timeout_seconds=args.timeout_seconds,
             )
-    except KeyboardInterrupt:
-        print(json.dumps({"status": "blocked", "reason_code": "interrupted"}))
-        return 130
-    except BackupError as error:
-        print(json.dumps({"status": "blocked", "reason_code": str(error)}))
+    except (BackupError, ValueError, RuntimeError):
+        print(json.dumps({"status": "blocked", "reason_code": "backup_not_verified"}))
         return 2
     print(json.dumps(report, sort_keys=True))
     return 0

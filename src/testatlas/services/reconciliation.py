@@ -25,12 +25,11 @@ class ReconciliationStore:
         ):
             raise ReconciliationRejected("daemon_identity_invalid")
         with self.store._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
             lease = db.execute("SELECT owner FROM worker_lease WHERE slot=1").fetchone()
             if lease != (str(attempt_id),):
                 raise ReconciliationRejected("worker_owner_changed")
             db.execute(
-                "INSERT INTO sandbox_bindings VALUES (?, ?, ?)",
+                "INSERT INTO sandbox_bindings VALUES (%s, %s, %s)",
                 (
                     str(attempt_id),
                     daemon_id,
@@ -40,17 +39,16 @@ class ReconciliationStore:
 
     def target(self, attempt_id):
         with self.store._connect() as db:
-            db.execute("BEGIN")
             lease = db.execute("SELECT owner FROM worker_lease WHERE slot=1").fetchone()
             binding = db.execute(
-                "SELECT daemon_id,not_before FROM sandbox_bindings WHERE attempt_id=?",
+                "SELECT daemon_id,not_before FROM sandbox_bindings WHERE attempt_id=%s",
                 (str(attempt_id),),
             ).fetchone()
             execution = db.execute(
-                "SELECT payload FROM executions WHERE id=?", (str(attempt_id),)
+                "SELECT payload FROM executions WHERE id=%s", (str(attempt_id),)
             ).fetchone()
             preflight = db.execute(
-                "SELECT payload FROM preflights WHERE id=?", (str(attempt_id),)
+                "SELECT payload FROM preflights WHERE id=%s", (str(attempt_id),)
             ).fetchone()
         if lease != (str(attempt_id),) or binding is None or bool(execution) == bool(preflight):
             raise ReconciliationRejected("recovery_target_unavailable")
@@ -84,9 +82,8 @@ class ReconciliationStore:
         )
         table = "executions" if target["kind"] == "execution" else "preflights"
         with self.store._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                f"SELECT payload FROM {table} WHERE id=?", (str(attempt_id),)
+                f"SELECT payload FROM {table} WHERE id=%s", (str(attempt_id),)
             ).fetchone()
             contacts = db.execute(
                 "SELECT last_seen FROM queue_worker_contacts WHERE stopped=0"
@@ -98,7 +95,7 @@ class ReconciliationStore:
                 raise ReconciliationRejected("worker_contact_still_recent")
             lease = db.execute("SELECT owner FROM worker_lease WHERE slot=1").fetchone()
             binding = db.execute(
-                "SELECT daemon_id,not_before FROM sandbox_bindings WHERE attempt_id=?",
+                "SELECT daemon_id,not_before FROM sandbox_bindings WHERE attempt_id=%s",
                 (str(attempt_id),),
             ).fetchone()
             if (
@@ -108,21 +105,21 @@ class ReconciliationStore:
             ):
                 raise ReconciliationRejected("recovery_state_changed")
             db.execute(
-                f"UPDATE {table} SET payload=? WHERE id=?",
+                f"UPDATE {table} SET payload=%s WHERE id=%s",
                 (updated.model_dump_json(), str(attempt_id)),
             )
             if table == "preflights":
                 db.execute(
-                    "UPDATE preflights SET status=? WHERE id=?", (updated.status, str(attempt_id))
+                    "UPDATE preflights SET status=%s WHERE id=%s", (updated.status, str(attempt_id))
                 )
             else:
                 db.execute(
-                    "INSERT INTO evidence_retention_clocks VALUES (?, ?) "
-                    "ON CONFLICT(attempt_id) DO UPDATE SET saved_at = excluded.saved_at",
+                    "INSERT INTO evidence_retention_clocks VALUES (%s, %s) "
+                    "ON CONFLICT(owner_id,attempt_id) DO UPDATE SET saved_at = excluded.saved_at",
                     (str(attempt_id), datetime.now(UTC).isoformat()),
                 )
                 db.execute(
-                    "UPDATE execution_jobs SET status=? WHERE attempt_id=?",
+                    "UPDATE execution_jobs SET status=%s WHERE attempt_id=%s",
                     (updated.status, str(attempt_id)),
                 )
             audit = dict(
@@ -136,8 +133,8 @@ class ReconciliationStore:
                 reason="orphan_cleanup_verified",
             )
             db.execute(
-                "INSERT INTO reconciliations VALUES (?, ?)",
+                "INSERT INTO reconciliations VALUES (%s, %s)",
                 (str(attempt_id), json.dumps(audit, sort_keys=True)),
             )
-            db.execute("DELETE FROM worker_lease WHERE slot=1 AND owner=?", (str(attempt_id),))
+            db.execute("DELETE FROM worker_lease WHERE slot=1 AND owner=%s", (str(attempt_id),))
         return audit

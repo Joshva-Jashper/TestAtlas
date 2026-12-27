@@ -12,14 +12,15 @@ import signal
 from pathlib import Path
 from uuid import UUID
 
+from testatlas.config import Settings
 from testatlas.sandbox.contracts import SandboxLimits, SandboxSecurityPolicy
 from testatlas.sandbox.docker_setup import DockerProfiles, DockerSetupBackend
 from testatlas.services.preflight import PreflightService, WorkerPolicy
-from testatlas.services.run_store import RunPlanStore
+from testatlas.services.tenant_runtime import build_workspace_store
 
 
 async def run(args) -> int:
-    store = RunPlanStore(args.database)
+    store = build_workspace_store(Settings(), owner_id=args.owner_id)
     plan = store.get(args.run_id)
     if plan is None:
         raise ValueError("Saved run does not exist.")
@@ -50,7 +51,7 @@ async def run(args) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Experimental offline Node setup preflight worker")
-    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--owner-id", type=UUID, required=True)
     parser.add_argument("--run-id", type=UUID, required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--seccomp", type=Path, required=True)

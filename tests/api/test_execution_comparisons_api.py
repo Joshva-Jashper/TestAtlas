@@ -216,7 +216,7 @@ def test_poisoned_saved_identity_is_rejected_without_breaking_current_dashboard(
         poisoned = attempts[0].model_copy(update={"attempt_id": uuid4()})
         with store._connect() as db:
             db.execute(
-                "UPDATE executions SET payload = ? WHERE id = ?",
+                "UPDATE executions SET payload = %s WHERE id = %s",
                 (poisoned.model_dump_json(), str(attempts[0].attempt_id)),
             )
         root = f"/api/v1/runs/{plan.run_id}/executions"

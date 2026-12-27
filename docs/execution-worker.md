@@ -10,7 +10,7 @@ into the runner. Inputs to the test template are serialized JSON. Chromium's san
 
 After execution, validate the run ID, execution attempt ID, full commit SHA, and all test IDs against the saved suite, exit-code consistency, observed
 HTTP statuses, artifact paths/types/sizes, and checksums. Both containers must be removed before a
-successful result is stored. Test outcomes and private evidence BLOBs commit in one SQLite
+successful result is stored. Test outcomes and private evidence BLOBs commit in one PostgreSQL
 transaction. The database is owner-readable/writable only; newly created storage directories are
 private. Existing parent directories must still be operator-controlled. Readiness alone never generates passes. Partial/unverifiable output is rejected and
 leaves no verified per-test results; a failed worker does not mean every test failed.
@@ -64,7 +64,7 @@ optionally `run_uid` (default 10001). Digests are real `sha256:...` values. Then
 
 ```bash
 uv run python -m testatlas.sandbox.execution_worker \
-  --database /private/testatlas/runs.sqlite3 --run-id SAVED_RUN_UUID \
+  --owner-id AUTH_USER_UUID --run-id SAVED_RUN_UUID \
   --policy /private/testatlas/app-policy.json \
   --seccomp /private/testatlas/app-seccomp.json \
   --apparmor /private/testatlas/app.apparmor --apparmor-name testatlas-app \
@@ -73,8 +73,7 @@ uv run python -m testatlas.sandbox.execution_worker \
   --runner-apparmor /private/testatlas/runner.apparmor --runner-apparmor-name testatlas-runner
 ```
 
-Use a deliberately private shared SQLite path to view worker results in the dashboard. This is
-single-owner/single-worker operation, not distributed transport. A durable database lease excludes
+Use the same private Supabase configuration and owner UUID for API and worker. Each owner has one worker slot; PostgreSQL coordinates processes across hosts. A durable database lease excludes
 setup and test execution from overlapping across processes. An interrupted lease or unconfirmed
 cleanup blocks subsequent work until operator reconciliation. Stop old workers before upgrading;
 there is no automatic orphan reaper. Container supervisors use distinct non-root UIDs and wall-clock

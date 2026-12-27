@@ -31,7 +31,7 @@ images, and controlled AppArmor/seccomp profiles. It then:
 6. Reads the dashboard and failure explanation through authenticated HTTP. Every
    evidence download must reject anonymous access and match its saved size/hash.
    Both scenarios must include a real UI screenshot and trace.
-7. Restarts the API against the same SQLite file and rechecks the exact saved
+7. Restarts the API against the same PostgreSQL file and rechecks the exact saved
    executions, historical inventories, authenticated evidence and checksums.
 8. Preserves an additional pending job and a working short-lived evidence link, then
    stops API/consumer contexts. The installed backup CLI creates/verifies a snapshot
@@ -66,7 +66,7 @@ file count, passed check names, digest-pinned images, security/limit configurati
 profile hashes, fixture archive hash and the complete saved plans/jobs/executions
 and structured explanations for both scenarios. Recovery metadata records snapshot
 hashes/counts, preservation of pending work and signing-key rotation observations.
-Raw SQLite snapshots, fixture signing keys and bearer capabilities are not archived.
+Raw PostgreSQL snapshots, fixture signing keys and bearer capabilities are not archived.
 A failure records the failed check
 and exception type; partial evidence is retained by the workflow's `always()` upload.
 Missing/failed execution reports are not passing acceptance. Reports contain only

@@ -1,16 +1,16 @@
 import asyncio
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
+import psycopg
 import pytest
+from pg_fixtures import store_for
 from test_execution import FixtureExecution, configured, mixed_plan
 
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
 from testatlas.sandbox.docker_setup import CleanupFailure, SetupFailure
 from testatlas.services.execution_jobs import ExecutionJobStore, ExecutionQueueWorker, QueueFull
 from testatlas.services.preflight import PreflightBusy
-from testatlas.services.run_store import RunPlanStore
 
 
 def saved_jobs(tmp_path, backend=None):
@@ -35,7 +35,7 @@ def test_queue_survives_reopen_and_concurrent_duplicate_submissions(tmp_path):
     with ThreadPoolExecutor(max_workers=4) as pool:
         submitted = list(pool.map(lambda _: jobs.enqueue(plan), range(8)))
     assert len({job.job_id for job in submitted}) == 1
-    reopened = ExecutionJobStore(RunPlanStore(service.store.path))
+    reopened = ExecutionJobStore(store_for(service.store.owner_id))
     assert reopened.get(plan.run_id, submitted[0].job_id) == submitted[0]
     assert reopened.next_plan() == (str(submitted[0].job_id), plan)
     assert reopened.get(uuid4(), submitted[0].job_id) is None
@@ -86,7 +86,7 @@ def test_queue_validates_saved_identity_suite_and_required_credentials(tmp_path)
     job = jobs.enqueue(plan)
     with service.store._connect() as db:
         db.execute(
-            "UPDATE run_plans SET payload=? WHERE id=?",
+            "UPDATE run_plans SET payload=%s WHERE id=%s",
             (plan.model_copy(update={"tests": ()}).model_dump_json(), str(plan.run_id)),
         )
     with pytest.raises(ValueError, match="identity changed"):
@@ -95,26 +95,28 @@ def test_queue_validates_saved_identity_suite_and_required_credentials(tmp_path)
     assert service.store.latest_execution(plan.run_id) is None
 
 
-def test_claim_is_atomic_under_competing_workers_and_database_failure(tmp_path):
+def test_claim_is_atomic_under_competing_workers_and_database_failure(tmp_path, monkeypatch):
     service, plan, jobs = saved_jobs(tmp_path)
     job = jobs.enqueue(plan)
-    with service.store._connect() as db:
-        db.execute(
-            "CREATE TRIGGER reject_execution BEFORE INSERT ON executions "
-            "BEGIN SELECT RAISE(ABORT, 'fixture failure'); END"
+    from pg_fixtures import rejecting_factory
+
+    with monkeypatch.context() as fault:
+        fault.setattr(
+            service.store,
+            "connection_factory",
+            rejecting_factory(service.store, "INSERT INTO executions"),
         )
-    with pytest.raises(sqlite3.IntegrityError):
-        jobs.claim(job.job_id, plan, attempt_for(plan))
+        with pytest.raises(psycopg.IntegrityError):
+            jobs.claim(job.job_id, plan, attempt_for(plan))
     with service.store._connect() as db:
         assert db.execute("SELECT count(*) FROM worker_lease").fetchone()[0] == 0
-        db.execute("DROP TRIGGER reject_execution")
     assert jobs.get(plan.run_id, job.job_id).status == "queued"
 
     def claim(_):
         try:
             jobs.claim(job.job_id, plan, attempt_for(plan))
             return True
-        except (PreflightBusy, sqlite3.IntegrityError):
+        except (PreflightBusy, psycopg.IntegrityError):
             return False
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -163,7 +165,7 @@ async def test_pending_cancel_and_cross_process_running_cancel(tmp_path):
     job = jobs.enqueue(plan)
     await consumer.tick()
     await backend.started.wait()
-    external = ExecutionJobStore(RunPlanStore(service.store.path))
+    external = ExecutionJobStore(store_for(service.store.owner_id))
     requested = external.request_cancel(plan.run_id, job.job_id)
     assert requested.status == "running" and requested.cancel_requested
     await consumer.tick()
@@ -283,7 +285,7 @@ def test_plan_and_execution_identity_corruption_fail_closed(tmp_path):
     job = jobs.enqueue(plan)
     jobs.claim(job.job_id, plan, attempt_for(plan))
     with service.store._connect() as db:
-        db.execute("UPDATE execution_jobs SET status='succeeded' WHERE id=?", (str(job.job_id),))
+        db.execute("UPDATE execution_jobs SET status='succeeded' WHERE id=%s", (str(job.job_id),))
     with pytest.raises(ValueError, match="identity mismatch"):
         jobs.get(plan.run_id, job.job_id)
 
@@ -301,8 +303,9 @@ from testatlas.domain.execution import ExecutionAttempt,ExecutionEvent
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.execution_jobs import ExecutionJobStore
 from testatlas.services.queue_health import QueueHealthStore
-from pathlib import Path
-store=RunPlanStore(Path(sys.argv[1]))
+import psycopg
+from uuid import UUID
+store=RunPlanStore(psycopg.connect,UUID(sys.argv[1]))
 plan=store.get(sys.argv[2])
 attempt=ExecutionAttempt(
     attempt_id=uuid4(),run_id=plan.run_id,commit_sha=plan.inventory.commit_sha,
@@ -312,12 +315,19 @@ QueueHealthStore(store).record(uuid4(),attempt.attempt_id)
 os._exit(23)
 """
     result = subprocess.run(
-        [sys.executable, "-c", script, str(service.store.path), str(plan.run_id), str(job.job_id)],
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(service.store.owner_id),
+            str(plan.run_id),
+            str(job.job_id),
+        ],
         capture_output=True,
         timeout=10,
     )
     assert result.returncode == 23, result.stderr.decode()
-    reopened = ExecutionJobStore(RunPlanStore(service.store.path))
+    reopened = ExecutionJobStore(store_for(service.store.owner_id))
     recovered = reopened.get(plan.run_id, job.job_id)
     assert recovered.status == "running" and recovered.attempt_id
     from datetime import timedelta

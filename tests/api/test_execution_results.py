@@ -90,12 +90,12 @@ def test_dashboard_uses_actual_outcomes_and_downloads_scoped_integrity_checked_e
         assert client.get(path.replace(run_id, str(uuid4())), auth=AUTH).status_code == 404
         with app.state.run_plan_store._connect() as db:
             db.execute(
-                "UPDATE evidence SET content = ? WHERE attempt_id = ?",
+                "UPDATE evidence SET content = %s WHERE attempt_id = %s",
                 (b"tampered", str(attempt.attempt_id)),
             )
         assert client.get(path, auth=AUTH).status_code == 502
         with app.state.run_plan_store._connect() as db:
-            db.execute("DELETE FROM evidence WHERE attempt_id = ?", (str(attempt.attempt_id),))
+            db.execute("DELETE FROM evidence WHERE attempt_id = %s", (str(attempt.attempt_id),))
         assert client.get(path, auth=AUTH).status_code == 404
     with TestClient(make_app(tmp_path)) as client:
         assert client.get(f"/api/v1/runs/{run_id}/executions/latest", auth=AUTH).json()[

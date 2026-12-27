@@ -427,14 +427,15 @@ def workflow(args, helper, probe, work, output, report):
         return httpx.Response(200, content=archive)
 
     source = GitHubSource(httpx.MockTransport(checkout))
-    database = work / "runs.sqlite3"
+    database = helper.test_store(work / "workspace")
     app = create_app(
         settings=Settings(
             _env_file=None,
             run_access_token=helper.OWNER[1],
-            run_database_path=database,
+            workspace_owner_id=database.owner_id,
             artifact_link_secret=recovery.ORIGINAL_KEY,
         ),
+        workspace_connection_factory=database.connection_factory,
         github_transport=helper.fixture_transport(files),
     )
     with (
@@ -487,9 +488,10 @@ def workflow(args, helper, probe, work, output, report):
         settings=Settings(
             _env_file=None,
             run_access_token=helper.OWNER[1],
-            run_database_path=database,
+            workspace_owner_id=database.owner_id,
             artifact_link_secret=recovery.ORIGINAL_KEY,
         ),
+        workspace_connection_factory=database.connection_factory,
         github_transport=helper.fixture_transport(files),
     )
     with (

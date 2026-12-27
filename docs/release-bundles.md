@@ -71,8 +71,8 @@ Before an upgrade/rollback, stop every API/worker using the store, save a verifi
 snapshot with the matching code/configuration identity and review schema compatibility.
 Do not infer compatibility from a reused package version. Activation, external resource
 reconciliation, queued-job replay review, retention/revocation and link-key rotation
-remain explicit operator actions. No cross-version migration is introduced; SQLite
-remains in use and Supabase migration remains deferred.
+remain explicit operator actions. Schema changes use reviewed Supabase migrations; PostgreSQL
+is the only application persistence backend. Apply reviewed schema migrations before startup.
 
 Unit checks cover byte/revision binding, standalone verification, repeatable archives,
 unsafe entries, private/no-replace extraction and failed extraction cleanup. Both

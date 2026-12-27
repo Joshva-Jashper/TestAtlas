@@ -28,13 +28,7 @@ and `Referrer-Policy: no-referrer`.
 }
 ```
 
-The probe checks that the existing database is a private regular file owned by the
-API's OS user, opens SQLite in read-only mode, verifies required tables/columns and
-reads one run identifier and the storage-policy row in one transaction. It does not
-load run payloads or capture bytes, scan/count all results, initialize/migrate a
-schema, repair storage, create grants, write probe rows, lease work or contact
-GitHub, an AI provider or Docker. SQLite lock waits are capped at 250 ms; SQL uses a
-one-second progress deadline. Slow filesystem operations are outside that SQL deadline.
+The probe opens an owner-scoped, read-only PostgreSQL snapshot, checks required table/column projections with `LIMIT 0`, and validates that owner's storage-policy row. Statements are bounded by a 250 ms PostgreSQL statement timeout; connection establishment has its separate five-second timeout. It reads no capture bytes and performs no schema repair, probe insert, lease acquisition or worker action. A database round trip is required; GitHub, AI providers and Docker are not contacted.
 
 The scope is deliberately limited. A successful observation does **not** prove write
 availability, full database/row integrity, free disk or evidence quota, application
@@ -44,15 +38,6 @@ Likewise a full evidence quota or busy worker does not make saved results unread
 Use `/api/v1/runs/workspace/status`, the worker inspector and the execution-specific
 admission checks for those separate questions. State can change after any observation.
 
-For `503`, inspect the intended database mount/path, private ownership/permissions,
-lock contention and package/schema compatibility on the host. Do not replace an
-existing database with an empty one or bypass cleanup holds. Use the reviewed
-[backup/recovery procedure](database-backup.md) if recovery is needed. A later
-successful check observes recovery; it does not repair the previous fault.
+For `503`, inspect private Supabase connection settings, TLS trust, migrations, grants, locks and the owner's policy row. Do not substitute an empty database or bypass cleanup holds. See [backup and recovery](database-backup.md).
 
-API checks cover owner access, disabled mode, unchanged bytes, missing/corrupt or
-non-private files, missing schema/policy, lock contention and query deadlines.
-Fresh-wheel HTTP acceptance verifies readiness, then deliberately makes its own
-synthetic database unavailable and checks `503`, unchanged liveness and no file
-recreation. Packaged Docker acceptance checks storage after real healthy/defect
-executions and API restart. This does not close production deployment/security gates.
+Disposable PostgreSQL tests cover authorization, disabled mode, policy faults, private connection failures and read-only observations. Installed-package acceptance exercises the same PostgreSQL backend. These checks do not establish a hosted connection, production readiness or successful real-user authentication.

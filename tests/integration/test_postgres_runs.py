@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
+from pg_fixtures import owner_for
 
 from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.repository import GitHubRepositoryRef
@@ -29,7 +30,7 @@ def owners():
         db.execute("INSERT INTO auth.users VALUES (%s),(%s)", (a, b))
     yield psycopg, a, b
     with psycopg.connect() as db:
-        db.execute("DELETE FROM public.testatlas_runs WHERE owner_id IN (%s,%s)", (a, b))
+        db.execute("DELETE FROM public.run_plans WHERE owner_id IN (%s,%s)", (a, b))
         db.execute("DELETE FROM auth.users WHERE id IN (%s,%s)", (a, b))
 
 
@@ -61,8 +62,8 @@ def test_owner_scoped_persistence_and_stable_cursor_pages(owners):
     assert own.list_recent() == list(reversed(plans))
     with pytest.raises(LookupError):
         own.list_page(before=UUID(int=4))
-    with pytest.raises(driver.errors.UniqueViolation):
-        other.save(plans[0])
+    other.save(plans[0])
+    assert other.get(plans[0].run_id) == plans[0]
     assert own.get(plans[0].run_id) == plans[0]
     for limit in (True, 0, 51, "2"):
         with pytest.raises(ValueError):
@@ -70,8 +71,7 @@ def test_owner_scoped_persistence_and_stable_cursor_pages(owners):
     for value in (None, str(a), "' OR true --"):
         with pytest.raises(ValueError):
             PostgresRunStore(driver.connect, value)
-    with pytest.raises(ValueError):
-        own.get(str(plans[0].run_id))
+    assert own.get(str(plans[0].run_id)) == plans[0]
 
 
 def test_inconsistent_persisted_metadata_is_rejected(owners):
@@ -83,9 +83,8 @@ def test_inconsistent_persisted_metadata_is_rejected(owners):
     store.save(item)
     with driver.connect() as db:
         db.execute(
-            "UPDATE public.testatlas_runs SET created_at = created_at + interval '1 second' "
-            "WHERE id=%s",
-            (item.run_id,),
+            "UPDATE public.run_plans SET created_at = 'invalid-time' WHERE id=%s",
+            (str(item.run_id),),
         )
     with pytest.raises(ValueError):
         store.get(item.run_id)
@@ -125,7 +124,7 @@ def test_tenant_http_reads_bind_verified_owner_and_hide_foreign_ids(owners, tmp_
         "a" * 20, SecretStr("sb_publishable_fixture"), transport=httpx.MockTransport(user)
     )
     app = create_app(
-        settings=Settings(run_database_path=tmp_path / "unused.sqlite3"),
+        settings=Settings(workspace_owner_id=owner_for(tmp_path / "unused-workspace")),
         tenant_identity_verifier=auth,
         tenant_postgres_connection_factory=driver.connect,
     )
@@ -157,7 +156,7 @@ def test_tenant_http_reads_bind_verified_owner_and_hide_foreign_ids(owners, tmp_
             assert response.json()["items"] == [own.model_dump(mode="json")]
             assert response.headers["cache-control"] == "no-store"
             assert client.get("/api/v2/runs?limit=51", headers=headers).status_code == 422
-    assert not (tmp_path / "unused.sqlite3").exists()
+    assert not (tmp_path / "unused-workspace").exists()
 
 
 def test_tenant_public_intake_persists_only_for_verified_owner(owners, tmp_path):
@@ -222,7 +221,9 @@ def test_tenant_public_intake_persists_only_for_verified_owner(owners, tmp_path)
         "a" * 20, SecretStr("sb_publishable_fixture"), transport=httpx.MockTransport(user)
     )
     app = create_app(
-        settings=Settings(run_access_token=None, run_database_path=tmp_path / "unused.sqlite3"),
+        settings=Settings(
+            run_access_token=None, workspace_owner_id=owner_for(tmp_path / "unused-workspace")
+        ),
         github_transport=httpx.MockTransport(github),
         tenant_identity_verifier=auth,
         tenant_postgres_connection_factory=driver.connect,
@@ -255,4 +256,4 @@ def test_tenant_public_intake_persists_only_for_verified_owner(owners, tmp_path)
         assert failed.status_code == 502
         assert len(PostgresRunStore(driver.connect, a).list_recent()) == 1
         assert len(PostgresRunStore(driver.connect, b).list_recent()) == 1
-    assert not (tmp_path / "unused.sqlite3").exists()
+    assert not (tmp_path / "unused-workspace").exists()

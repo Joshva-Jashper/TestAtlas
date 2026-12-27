@@ -37,7 +37,7 @@ an arbitrary daemon or strip these ownership checks.
 
    ```sh
    uv run python -m testatlas.sandbox.reconcile \
-     --database /private/testatlas/runs.sqlite3 \
+     --owner-id AUTH_USER_UUID \
      --attempt-id ATTEMPT_UUID
    ```
 
@@ -49,7 +49,7 @@ an arbitrary daemon or strip these ownership checks.
 
    ```sh
    uv run python -m testatlas.sandbox.reconcile \
-     --database /private/testatlas/runs.sqlite3 \
+     --owner-id AUTH_USER_UUID \
      --attempt-id ATTEMPT_UUID \
      --apply --workers-stopped --expected-digest PROOF_SHA256
    ```
@@ -81,7 +81,7 @@ a `reconciled` event. No pass/fail test observations are invented. Existing term
 their reason, outcomes and private evidence; only confirmed cleanup and the event are added. The
 dashboard's worker-interruption explanation separates missing test outcomes from application defects.
 
-Docker removals and SQLite commits are not one transaction. If removal succeeds but the final commit
+Docker removals and PostgreSQL commits are not one transaction. If removal succeeds but the final commit
 fails, the lock remains held. Stop workers, inspect again, review the new digest and retry; already
 absent resources can then be verified. Do not manually delete the lease. A changed payload, ownership,
 clock condition or newly reporting worker can prevent completion even after resources were removed.

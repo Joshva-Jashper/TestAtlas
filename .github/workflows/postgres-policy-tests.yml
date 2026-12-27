@@ -19,6 +19,7 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      TESTATLAS_TEST_DATABASE_URL: postgresql://postgres:disposable-test-password@localhost:5432/testatlas_policy_test
       PGHOST: localhost
       PGPORT: 5432
       PGUSER: postgres
@@ -29,7 +30,7 @@ jobs:
       - name: Create disposable Auth stand-in
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
       - name: Apply staged owner schema
-        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612260001_owner_foundation.sql
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226142037_testatlas_owner_foundation.sql
       - name: Exercise owner policies as unprivileged roles
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/owner_policies.sql
       - uses: actions/setup-python@v5
@@ -39,7 +40,15 @@ jobs:
       - name: Install adapter test environment
         run: |
           uv sync --locked --extra dev --extra postgres
+      - name: Apply complete application storage migration
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090615_supabase_only_runtime.sql
+      - name: Apply owner-policy initialization optimization
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090658_owner_policy_initplans.sql
+      - name: Apply scalar owner initialization
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090822_owner_policy_scalar_initplans.sql
+      - name: Verify complete runtime isolation policies
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_policies.sql
       - name: Exercise PostgreSQL saved-plan adapter
         env:
           TESTATLAS_POSTGRES_TESTS: '1'
-        run: uv run --no-sync pytest tests/integration/test_postgres_runs.py -q
+        run: uv run --no-sync pytest tests/integration/test_postgres_runs.py tests/integration/test_supabase_storage.py -q

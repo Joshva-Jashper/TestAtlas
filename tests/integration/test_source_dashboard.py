@@ -13,6 +13,7 @@ import httpx
 import pytest
 import uvicorn
 from baseline_picker_checks import check_baseline_picker
+from pg_fixtures import owner_for, store_for
 
 from testatlas.ai.source_planning import build_source_test_agent
 from testatlas.config import Settings
@@ -20,7 +21,6 @@ from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.domain.setup import SetupSnapshot
 from testatlas.main import create_app
-from testatlas.services.run_store import RunPlanStore
 from testatlas.services.setup_inference import infer_repository_setup
 from testatlas.services.smoke_suite import build_run_plan
 
@@ -77,7 +77,7 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path, launch
         )
 
     token = "x" * 32
-    database = tmp_path / "runs.sqlite3"
+    database = tmp_path / "workspace"
     plan = build_run_plan(
         uuid4(),
         discover_repository_modules(
@@ -85,9 +85,9 @@ def test_source_review_byok_consent_and_key_clearing_in_browser(tmp_path, launch
         ),
         infer_repository_setup(SetupSnapshot(commit_sha=sha, root_files=frozenset())),
     )
-    RunPlanStore(database).save(plan)
+    store_for(database).save(plan)
     application = create_app(
-        settings=Settings(run_access_token=token, run_database_path=database),
+        settings=Settings(run_access_token=token, workspace_owner_id=owner_for(database)),
         github_transport=httpx.MockTransport(handle),
         source_test_agent=build_source_test_agent(TestModel(custom_output_args={"proposals": []})),
         failure_test_agent=DashboardRankingAgent(),

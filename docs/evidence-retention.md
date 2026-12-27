@@ -2,13 +2,13 @@
 
 Operators can preview and purge the stored file data for one exact execution
 attempt. This covers execution screenshots, traces, observations and report files
-in the SQLite evidence table. No scheduled deletion is enabled by default.
+in the PostgreSQL evidence table. No scheduled deletion is enabled by default.
 
 Preview with the same private run database used by the service:
 
 ```sh
 python -m testatlas.sandbox.retention \
-  --database /private/testatlas/runs.sqlite3 \
+  --owner-id AUTH_USER_UUID \
   --attempt-id ATTEMPT_UUID --minimum-age-days 30
 ```
 
@@ -17,13 +17,13 @@ exact reviewed preview:
 
 ```sh
 python -m testatlas.sandbox.retention \
-  --database /private/testatlas/runs.sqlite3 \
+  --owner-id AUTH_USER_UUID \
   --attempt-id ATTEMPT_UUID --minimum-age-days 30 \
   --apply --expected-digest REVIEWED_SHA256
 ```
 
 There is no force option, public deletion endpoint or automatic replay. The CLI
-uses local database access as operator authorization. It returns a fixed blocked
+uses private database credentials and an explicit owner UUID for operator authorization. It returns a fixed blocked
 reason on refusal; output contains IDs, counts, timestamps and digests, never file
 contents. A missing database is rejected rather than created by this command.
 
@@ -41,14 +41,12 @@ future or otherwise uncertain clocks block deletion. Artifact metadata must matc
 the exact stored file set, sizes and hashes; missing, extra or corrupted files block
 the operation. Empty inventories are not purged.
 
-Apply rechecks these conditions under a SQLite write transaction and verifies the
+Apply rechecks these conditions under a PostgreSQL write transaction and verifies the
 reviewed digest against the current attempt, retention timestamp, policy and
 artifact metadata. It deletes only that attempt's file rows and inserts an audit
 record in the same transaction. An audit failure rolls back the deletion. Competing
 requests serialize; later requests report that the attempt was already purged.
-The live SQLite connection enables `secure_delete`; this operation does not shrink
-the database file, expire backups, or promise forensic erasure of journals, disk
-snapshots, replicas, prior downloads or requests already reading file data.
+Deletion removes the owner's current evidence rows in PostgreSQL. MVCC page versions, replicas, backups, prior downloads and requests already reading evidence can retain older bytes. This is a logical retention operation, not a guarantee of forensic erasure.
 
 ## History and expired downloads
 

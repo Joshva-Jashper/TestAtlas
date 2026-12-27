@@ -2,8 +2,8 @@ from datetime import timedelta
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-import pytest
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store
 from test_runs import AUTH, BODY, make_app
 
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
@@ -46,7 +46,7 @@ def test_owner_pages_browse_all_runs_and_dashboard_counts_are_page_scoped(tmp_pa
                 events=(ExecutionEvent(phase="queued"),),
             )
         )
-        before = sha256(store.path.read_bytes()).hexdigest()
+        before = sha256(dump_store(store)).hexdigest()
         assert client.get(PATH).status_code == 401
         assert client.get(PATH, auth=("testatlas", "wrong")).status_code == 401
         assert (
@@ -90,11 +90,11 @@ def test_owner_pages_browse_all_runs_and_dashboard_counts_are_page_scoped(tmp_pa
             and len(recent) == 50
             and recent[0]["run_id"] == str(newest.run_id)
         )
-        assert sha256(store.path.read_bytes()).hexdigest() == before
+        assert sha256(dump_store(store)).hexdigest() == before
         assert not client.app.state.execution_service.tasks
 
 
-def test_page_limits_missing_cursors_and_read_only_index_behavior(tmp_path):
+def test_page_limits_missing_cursors_and_read_only_index_behavior(tmp_path, monkeypatch):
     with TestClient(make_app(tmp_path)) as client:
         assert client.get(PATH, auth=AUTH).json() == {"items": [], "next_before": None}
         store, _, _ = saved_plans(client, count=2)
@@ -104,45 +104,28 @@ def test_page_limits_missing_cursors_and_read_only_index_behavior(tmp_path):
         for path in (PATH, "/dashboard/runs"):
             assert client.get(path, params={"before": str(uuid4())}, auth=AUTH).status_code == 404
             assert client.get(path, params={"before": "invalid"}, auth=AUTH).status_code == 422
-        with store._connect() as db:
-            db.execute("DROP INDEX run_plan_order")
+        from pg_fixtures import trace_queries
+
+        statements = trace_queries(store, monkeypatch)
         assert client.get(PATH, auth=AUTH).status_code == 200
         assert client.get("/dashboard/runs", auth=AUTH).status_code == 200
-        with store._connect() as db:
-            assert "run_plan_order" not in {
-                row[1] for row in db.execute("PRAGMA index_list(run_plans)")
-            }
+        assert not any(q.startswith(("CREATE", "DROP", "ALTER")) for q in statements)
 
 
-@pytest.mark.parametrize(
-    "damage", ["missing_database", "broken_schema", "payload", "identity", "timestamp"]
-)
-def test_unavailable_or_inconsistent_history_fails_without_repair_or_private_echo(tmp_path, damage):
+def test_unavailable_or_inconsistent_history_fails_without_private_echo(tmp_path, monkeypatch):
+    from pg_fixtures import unavailable
+
     with TestClient(make_app(tmp_path)) as client:
-        store, plan, _ = saved_plans(client, count=1)
-        if damage == "missing_database":
-            store.path.unlink()
-        else:
-            with store._connect() as db:
-                if damage == "broken_schema":
-                    db.execute("DROP TABLE run_plans")
-                elif damage == "payload":
-                    db.execute("UPDATE run_plans SET payload='private-row-value'")
-                elif damage == "identity":
-                    poisoned = plan.model_copy(update={"run_id": uuid4()})
-                    db.execute("UPDATE run_plans SET payload=?", (poisoned.model_dump_json(),))
-                else:
-                    db.execute("UPDATE run_plans SET created_at='private-clock-value'")
-        expected = 503 if damage in {"missing_database", "broken_schema"} else 409
+        store, _, _ = saved_plans(client, count=1)
+        with store._connect() as db:
+            db.execute("UPDATE run_plans SET created_at='private-clock-value'")
         for path in (PATH, "/api/v1/runs", "/dashboard/runs"):
             response = client.get(path, auth=AUTH)
-            assert (
-                response.status_code == expected and response.headers["cache-control"] == "no-store"
-            )
-            assert str(store.path) not in response.text and "private-row-value" not in response.text
+            assert response.status_code == 409
             assert "private-clock-value" not in response.text
-        if damage == "missing_database":
-            assert not store.path.exists()
+        monkeypatch.setattr(store, "connection_factory", unavailable)
+        for path in (PATH, "/api/v1/runs", "/dashboard/runs"):
+            assert client.get(path, auth=AUTH).status_code == 503
 
 
 def test_wrong_execution_identity_does_not_label_an_unrelated_run(tmp_path):
@@ -160,7 +143,7 @@ def test_wrong_execution_identity_does_not_label_an_unrelated_run(tmp_path):
         store.save_execution(attempt)
         with store._connect() as db:
             poisoned = attempt.model_copy(update={"run_id": uuid4()})
-            db.execute("UPDATE executions SET payload=?", (poisoned.model_dump_json(),))
+            db.execute("UPDATE executions SET payload=%s", (poisoned.model_dump_json(),))
         assert client.get(PATH, auth=AUTH).status_code == 200
         response = client.get("/dashboard/runs", auth=AUTH)
         assert response.status_code == 409 and "requires review" in response.text

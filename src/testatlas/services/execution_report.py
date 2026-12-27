@@ -1,28 +1,23 @@
-"""Read a single SQLite snapshot and project only offline-report metadata."""
+"""Read a single PostgreSQL snapshot and project only offline-report metadata."""
 
-import sqlite3
 from collections import Counter
-from contextlib import closing
 from datetime import UTC
-from pathlib import Path
 
 from testatlas.domain.execution import ExecutionAttempt
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.services.failure_explanations import build_failure_report
 
 
-def execution_report(path: Path, run_id, attempt_id):
+def execution_report(store, run_id, attempt_id):
     # One read transaction keeps plan, outcomes and retention observation consistent.
     # Do not initialize/migrate the database or read evidence BLOBs/grants here.
-    connection = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
-    with closing(connection) as db:
-        db.execute("BEGIN")
-        row = db.execute("SELECT payload FROM run_plans WHERE id=?", (str(run_id),)).fetchone()
+    with store._connect(readonly=True) as db:
+        row = db.execute("SELECT payload FROM run_plans WHERE id=%s", (str(run_id),)).fetchone()
         if row is None:
             raise LookupError("Run not found.")
         plan = SavedRunPlan.model_validate_json(row[0])
         row = db.execute(
-            "SELECT payload FROM executions WHERE run_id=? AND id=?",
+            "SELECT payload FROM executions WHERE run_id=%s AND id=%s",
             (str(run_id), str(attempt_id)),
         ).fetchone()
         if row is None:
@@ -30,7 +25,7 @@ def execution_report(path: Path, run_id, attempt_id):
         attempt = ExecutionAttempt.model_validate_json(row[0])
         purged = (
             db.execute(
-                "SELECT 1 FROM evidence_purges WHERE attempt_id=?", (str(attempt_id),)
+                "SELECT 1 FROM evidence_purges WHERE attempt_id=%s", (str(attempt_id),)
             ).fetchone()
             is not None
         )

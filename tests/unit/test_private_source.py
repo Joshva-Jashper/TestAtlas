@@ -6,6 +6,7 @@ import tarfile
 
 import httpx
 import pytest
+from pg_fixtures import dump_store, store_for
 from test_execution import bundle_for
 from test_preflight_backend import request_for
 from test_preflight_service import FixtureBackend, make_plan
@@ -15,7 +16,6 @@ from testatlas.sandbox.source import SourceRejected
 from testatlas.services.execution import ExecutionService
 from testatlas.services.preflight import PreflightBusy, PreflightService, WorkerPolicy
 from testatlas.services.private_github import PrivateGitHubAccess
-from testatlas.services.run_store import RunPlanStore
 
 TOKEN = "github_pat_" + "p" * 70
 
@@ -189,7 +189,7 @@ async def test_private_service_uses_source_then_releases_credential(tmp_path, ex
             assert source._access is None and TOKEN.encode() not in snapshot.tar_bytes
             await super().prepare(request, snapshot, phase)
 
-    store = RunPlanStore(tmp_path / "runs.sqlite3")
+    store = store_for(tmp_path / "workspace")
     service = (ExecutionService if execute else PreflightService)(
         store, backend=Backend(), policy=WorkerPolicy(request.security, request.limits)
     )
@@ -200,7 +200,7 @@ async def test_private_service_uses_source_then_releases_credential(tmp_path, ex
     assert result.status == ("succeeded" if execute else "ready")
     assert result.cleanup_confirmed and source._access is None
     assert TOKEN not in result.model_dump_json()
-    assert TOKEN.encode() not in store.path.read_bytes()
+    assert TOKEN.encode() not in dump_store(store)
     await service.close()
 
 
@@ -208,9 +208,7 @@ async def test_private_service_uses_source_then_releases_credential(tmp_path, ex
 @pytest.mark.parametrize("execute", [False, True])
 async def test_rejected_or_unconfigured_start_discards_private_access(tmp_path, execute):
     plan = private_plan()
-    service = (ExecutionService if execute else PreflightService)(
-        RunPlanStore(tmp_path / "runs.db")
-    )
+    service = (ExecutionService if execute else PreflightService)(store_for(tmp_path / "runs.db"))
     source = PrivateGitHubSource(plan, access())
     with pytest.raises(PreflightBusy):
         await service.start(make_plan(), private_source=source)
@@ -290,7 +288,7 @@ async def test_private_checkout_resource_limits_precede_blob_reads(limit):
 
 @pytest.mark.asyncio
 async def test_private_execution_cannot_enter_queue_and_discards_access(tmp_path):
-    service = ExecutionService(RunPlanStore(tmp_path / "runs.db"))
+    service = ExecutionService(store_for(tmp_path / "runs.db"))
     plan = private_plan()
     source = PrivateGitHubSource(plan, access())
     with pytest.raises(ValueError, match="Queue"):

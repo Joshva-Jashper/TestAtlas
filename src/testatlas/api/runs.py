@@ -2,13 +2,13 @@
 
 import asyncio
 import secrets
-import sqlite3
 import time
 from datetime import UTC, datetime
 from html import escape
 from typing import Annotated
 from uuid import UUID, uuid4
 
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -118,8 +118,8 @@ async def _get(request: Request, run_id: UUID) -> SavedRunPlan:
 async def workspace_diagnostics(request: Request):
     try:
         health, capacity = await asyncio.gather(
-            asyncio.to_thread(read_queue, _store(request).path),
-            asyncio.to_thread(read_capacity, _store(request).path),
+            asyncio.to_thread(read_queue, _store(request)),
+            asyncio.to_thread(read_capacity, _store(request)),
         )
         preflight, execution = (
             request.app.state.preflight_service,
@@ -132,7 +132,7 @@ async def workspace_diagnostics(request: Request):
             execution=execution.backend is not None and execution.policy is not None,
             sharing=request.app.state.artifact_grants is not None,
         )
-    except (sqlite3.Error, OSError, ValueError, TypeError):
+    except (psycopg.Error, OSError, ValueError, TypeError):
         raise HTTPException(
             503, "Workspace diagnostics unavailable. Inspect storage and retry."
         ) from None
@@ -205,14 +205,14 @@ async def paginated_runs(
 ):
     try:
         plans, next_before = await asyncio.to_thread(
-            ObservationStore(_store(request).path).list_page, limit=limit, before=before
+            ObservationStore(_store(request)).list_page, limit=limit, before=before
         )
         return RunPlanPage(items=plans, next_before=next_before)
     except LookupError:
         raise HTTPException(404, "Saved run cursor not found. Return to the latest runs.") from None
     except (ValueError, TypeError):
         raise HTTPException(409, "Stored run history requires review.") from None
-    except (sqlite3.Error, OSError):
+    except (psycopg.Error, OSError):
         raise HTTPException(
             503, "Saved run history unavailable. Inspect storage and retry."
         ) from None
@@ -259,9 +259,7 @@ async def runs_page(request: Request, before: UUID | None = None) -> HTMLRespons
     try:
         executions = await asyncio.gather(
             *(
-                asyncio.to_thread(
-                    ObservationStore(_store(request).path).latest_execution, plan.run_id
-                )
+                asyncio.to_thread(ObservationStore(_store(request)).latest_execution, plan.run_id)
                 for plan in page.items
             )
         )
@@ -275,7 +273,7 @@ async def runs_page(request: Request, before: UUID | None = None) -> HTMLRespons
             raise ValueError("Execution identity mismatch")
     except (ValueError, TypeError):
         raise HTTPException(409, "Stored run history requires review.") from None
-    except (sqlite3.Error, OSError):
+    except (psycopg.Error, OSError):
         raise HTTPException(
             503, "Saved run history unavailable. Inspect storage and retry."
         ) from None
@@ -286,9 +284,9 @@ async def runs_page(request: Request, before: UUID | None = None) -> HTMLRespons
 async def storage_dashboard(request: Request):
     try:
         capacity = EvidenceCapacity.model_validate(
-            await asyncio.to_thread(read_capacity, _store(request).path)
+            await asyncio.to_thread(read_capacity, _store(request))
         )
-    except (sqlite3.Error, OSError, ValueError, TypeError):
+    except (psycopg.Error, OSError, ValueError, TypeError):
         raise HTTPException(
             503, "Evidence storage status unavailable. Inspect storage and retry."
         ) from None
@@ -299,8 +297,8 @@ async def storage_dashboard(request: Request):
 async def worker_dashboard(request: Request):
     diagnostics = await workspace_diagnostics(request)
     try:
-        audits, pending = await asyncio.to_thread(read_dashboard_details, _store(request).path)
-    except (sqlite3.Error, OSError, ValueError, TypeError):
+        audits, pending = await asyncio.to_thread(read_dashboard_details, _store(request))
+    except (psycopg.Error, OSError, ValueError, TypeError):
         raise HTTPException(
             503, "Workspace diagnostics unavailable. Inspect storage and retry."
         ) from None

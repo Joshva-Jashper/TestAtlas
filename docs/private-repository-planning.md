@@ -69,7 +69,7 @@ BYOK source-transmission consent.
 
 Each operation creates a dedicated HTTP client. The token is held in the request
 model and that client's authorization header, excluded from model serialization,
-and never placed in a URL, saved plan, SQLite record, export or execution request.
+and never placed in a URL, saved plan, PostgreSQL record, export or execution request.
 Both public and credentialed GitHub clients ignore environment proxy/netrc
 credentials. Credentialed clients reject redirects, other API origins and other
 repository paths. Header credentials are removed and the client is
