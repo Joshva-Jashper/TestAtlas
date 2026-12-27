@@ -441,7 +441,7 @@ def test_evidence_link_downloads_without_admin_credentials_or_token_in_server_ur
         settings=Settings(
             run_access_token="x" * 32,
             artifact_link_secret="s" * 48,
-            workspace_owner_id=owner_for(tmp_path / "links.sqlite3"),
+            workspace_owner_id=owner_for(tmp_path / "links-workspace"),
         ),
         github_transport=httpx.MockTransport(lambda request: httpx.Response(404)),
     )

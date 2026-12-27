@@ -24,7 +24,7 @@ async def test_real_recovery_verifies_original_daemon_and_never_removes_live_con
 ):
     live = mode == "live"
     setup, request, _ = await fixture(tmp_path)
-    store = store_for(tmp_path / "recovery.sqlite3")
+    store = store_for(tmp_path / "recovery-workspace")
     store.initialize_executions()
     attempt = ExecutionAttempt(
         attempt_id=uuid4(),

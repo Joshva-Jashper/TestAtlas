@@ -34,7 +34,7 @@ def test_keyset_pages_keep_ties_stable_across_insertions_and_restart(tmp_path):
 
 
 def test_empty_bounds_and_unknown_cursor_do_not_create_a_partial_page(tmp_path):
-    store = store_for(tmp_path / "empty.sqlite3")
+    store = store_for(tmp_path / "empty-workspace")
     assert store.list_page() == ([], None)
     for limit in (0, 51, True, "20"):
         with pytest.raises(ValueError):

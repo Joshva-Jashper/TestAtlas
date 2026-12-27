@@ -35,7 +35,7 @@ def evidence_workspace(tmp_path, launch_dashboard_browser):
         settings=Settings(
             run_access_token="x" * 32,
             artifact_link_secret="s" * 48,
-            workspace_owner_id=owner_for(tmp_path / "evidence.sqlite3"),
+            workspace_owner_id=owner_for(tmp_path / "evidence-workspace"),
         ),
         github_transport=httpx.MockTransport(lambda request: httpx.Response(404)),
     )

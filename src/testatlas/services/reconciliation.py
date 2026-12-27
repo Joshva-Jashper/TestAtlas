@@ -83,7 +83,7 @@ class ReconciliationStore:
         table = "executions" if target["kind"] == "execution" else "preflights"
         with self.store._connect() as db:
             row = db.execute(
-                f"SELECT payload FROM {table} WHERE id=?", (str(attempt_id),)
+                f"SELECT payload FROM {table} WHERE id=%s", (str(attempt_id),)
             ).fetchone()
             contacts = db.execute(
                 "SELECT last_seen FROM queue_worker_contacts WHERE stopped=0"
@@ -105,7 +105,7 @@ class ReconciliationStore:
             ):
                 raise ReconciliationRejected("recovery_state_changed")
             db.execute(
-                f"UPDATE {table} SET payload=? WHERE id=?",
+                f"UPDATE {table} SET payload=%s WHERE id=%s",
                 (updated.model_dump_json(), str(attempt_id)),
             )
             if table == "preflights":

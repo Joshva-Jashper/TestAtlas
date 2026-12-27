@@ -170,20 +170,21 @@ def test_reviewed_digest_binds_payload_policy_clock_and_inventory(tmp_path):
     assert store.read_artifact(result.attempt_id, artifact.artifact_id) == content
 
 
-def test_audit_failure_rolls_back_blob_deletion_and_competing_purges_do_not_replay(tmp_path):
+def test_audit_failure_rolls_back_blob_deletion_and_competing_purges_do_not_replay(
+    tmp_path, monkeypatch
+):
     store, _, result, artifact, content, service = prepared(tmp_path)
     proof = service.preview(result.attempt_id)
-    with store._connect() as db:
-        db.execute(
-            "CREATE TRIGGER reject_purge BEFORE INSERT ON evidence_purges "
-            "BEGIN SELECT RAISE(ABORT, 'test'); END"
+    from pg_fixtures import rejecting_factory
+
+    with monkeypatch.context() as fault:
+        fault.setattr(
+            store, "connection_factory", rejecting_factory(store, "INSERT INTO evidence_purges")
         )
-    with pytest.raises(psycopg.IntegrityError):
-        service.apply(result.attempt_id, proof["proof_digest"])
+        with pytest.raises(psycopg.IntegrityError):
+            service.apply(result.attempt_id, proof["proof_digest"])
     assert store.read_artifact(result.attempt_id, artifact.artifact_id) == content
     assert store.artifact_purge(result.attempt_id) is None
-    with store._connect() as db:
-        db.execute("DROP TRIGGER reject_purge")
 
     def apply():
         try:

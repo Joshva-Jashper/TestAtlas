@@ -63,3 +63,26 @@ def trace_queries(store, monkeypatch):
 
     monkeypatch.setattr(store, "connection_factory", observed)
     return statements
+
+
+def rejecting_factory(store, fragment):
+    """Inject a statement failure while retaining real PostgreSQL commit/rollback."""
+    from contextlib import contextmanager
+
+    connect = store.connection_factory
+
+    class Proxy:
+        def __init__(self, db):
+            self.db = db
+
+        def execute(self, query, *args, **kwargs):
+            if fragment in str(query):
+                raise psycopg.IntegrityError("controlled-statement-failure")
+            return self.db.execute(query, *args, **kwargs)
+
+    @contextmanager
+    def failure():
+        with connect() as db:
+            yield Proxy(db)
+
+    return failure

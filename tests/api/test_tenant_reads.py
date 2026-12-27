@@ -46,7 +46,7 @@ def test_tenant_identity_never_falls_back_to_owner_basic(tmp_path, headers):
     auth = verifier(lambda _: httpx.Response(401, json={"detail": "private upstream text"}))
     app = create_app(
         settings=Settings(
-            run_access_token="x" * 32, workspace_owner_id=owner_for(tmp_path / "legacy.sqlite3")
+            run_access_token="x" * 32, workspace_owner_id=owner_for(tmp_path / "legacy-workspace")
         ),
         tenant_identity_verifier=auth,
     )

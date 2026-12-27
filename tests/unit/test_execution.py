@@ -256,7 +256,7 @@ async def test_execution_failures_never_create_test_passes(tmp_path, error, stat
 @pytest.mark.asyncio
 async def test_missing_backend_empty_suite_and_unready_setup_are_blocked(tmp_path):
     plan = mixed_plan()
-    service = ExecutionService(store_for(tmp_path / "none.sqlite3"))
+    service = ExecutionService(store_for(tmp_path / "none-workspace"))
     await service.start(plan)
     await service.tasks[plan.run_id]
     assert service.store.latest_execution(plan.run_id).reason_code == "execution_not_configured"
@@ -509,7 +509,7 @@ def test_report_from_another_attempt_or_commit_cannot_be_replayed():
 async def test_late_cancel_during_lease_release_does_not_abort_shutdown(tmp_path):
     import threading
 
-    service = ExecutionService(store_for(tmp_path / "late.sqlite3"))
+    service = ExecutionService(store_for(tmp_path / "late-workspace"))
     original = service.store.release_worker
     entered, release = threading.Event(), threading.Event()
 

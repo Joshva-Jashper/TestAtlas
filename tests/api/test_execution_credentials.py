@@ -3,6 +3,7 @@ import json
 from uuid import UUID
 
 from fastapi.testclient import TestClient
+from pg_fixtures import dump_store
 from test_runs import AUTH, BODY, make_app
 
 from testatlas.services.source_analysis import analyze_sources, contract_proposals
@@ -98,7 +99,7 @@ def test_credentials_require_access_consent_exact_refs_and_never_persist(tmp_pat
             PASSWORD.encode()
             not in client.get(f"/api/v1/runs/{plan.run_id}/bundle", auth=AUTH).content
         )
-    assert all(PASSWORD.encode() not in path.read_bytes() for path in tmp_path.glob("*.sqlite3*"))
+    assert PASSWORD.encode() not in dump_store(client.app.state.run_plan_store)
 
 
 def test_unsupported_worker_does_not_take_credentials_or_claim_lease(tmp_path):

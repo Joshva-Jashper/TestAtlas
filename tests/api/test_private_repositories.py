@@ -94,7 +94,7 @@ def app_for(tmp_path):
 
     app = create_app(
         settings=Settings(
-            run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "private.sqlite3")
+            run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "private-workspace")
         ),
         github_transport=httpx.MockTransport(handle),
     )
@@ -255,7 +255,7 @@ def test_private_entrypoint_rejects_public_metadata_and_anonymous_client_rejects
         )
     app2 = create_app(
         settings=Settings(
-            run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "other.sqlite3")
+            run_access_token=AUTH[1], workspace_owner_id=owner_for(tmp_path / "other-workspace")
         ),
         github_transport=httpx.MockTransport(
             lambda request: httpx.Response(

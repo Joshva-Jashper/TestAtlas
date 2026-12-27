@@ -95,19 +95,21 @@ def test_queue_validates_saved_identity_suite_and_required_credentials(tmp_path)
     assert service.store.latest_execution(plan.run_id) is None
 
 
-def test_claim_is_atomic_under_competing_workers_and_database_failure(tmp_path):
+def test_claim_is_atomic_under_competing_workers_and_database_failure(tmp_path, monkeypatch):
     service, plan, jobs = saved_jobs(tmp_path)
     job = jobs.enqueue(plan)
-    with service.store._connect() as db:
-        db.execute(
-            "CREATE TRIGGER reject_execution BEFORE INSERT ON executions "
-            "BEGIN SELECT RAISE(ABORT, 'fixture failure'); END"
+    from pg_fixtures import rejecting_factory
+
+    with monkeypatch.context() as fault:
+        fault.setattr(
+            service.store,
+            "connection_factory",
+            rejecting_factory(service.store, "INSERT INTO executions"),
         )
-    with pytest.raises(psycopg.IntegrityError):
-        jobs.claim(job.job_id, plan, attempt_for(plan))
+        with pytest.raises(psycopg.IntegrityError):
+            jobs.claim(job.job_id, plan, attempt_for(plan))
     with service.store._connect() as db:
         assert db.execute("SELECT count(*) FROM worker_lease").fetchone()[0] == 0
-        db.execute("DROP TRIGGER reject_execution")
     assert jobs.get(plan.run_id, job.job_id).status == "queued"
 
     def claim(_):

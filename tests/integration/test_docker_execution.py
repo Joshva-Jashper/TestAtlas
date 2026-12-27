@@ -144,7 +144,7 @@ async def test_real_ui_api_outcomes_and_private_screenshot_trace_evidence(tmp_pa
     from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent
     from testatlas.main import create_app
 
-    database = tmp_path / "results.sqlite3"
+    database = tmp_path / "results-workspace"
     store = store_for(database)
     store.save(plan)
     store.initialize_executions()

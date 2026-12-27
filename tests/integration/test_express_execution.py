@@ -315,7 +315,7 @@ async def test_real_express_offline_dependencies_readiness_and_ui_api_tests(
 
         if mode == "private":
             plan = plan.model_copy(update={"repository_access": "private"})
-        store = store_for(tmp_path / "queued.sqlite3")
+        store = store_for(tmp_path / "queued-workspace")
         store.save(plan)
         service = ExecutionService(
             store,

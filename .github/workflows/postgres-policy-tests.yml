@@ -42,6 +42,8 @@ jobs:
           uv sync --locked --extra dev --extra postgres
       - name: Apply complete application storage migration
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227084512_supabase_only_runtime.sql
+      - name: Verify complete runtime isolation policies
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_policies.sql
       - name: Exercise PostgreSQL saved-plan adapter
         env:
           TESTATLAS_POSTGRES_TESTS: '1'

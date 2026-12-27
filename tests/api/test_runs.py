@@ -193,7 +193,7 @@ def test_oversized_suite_rejected_without_partial_save(tmp_path):
     inv = inventory([f"app/p{i}/page.tsx" for i in range(201)])
     with pytest.raises(ValueError, match="no partial"):
         build_run_plan(uuid4(), inv, RepositorySetupPlan(status="ready", commit_sha=SHA))
-    assert store_for(tmp_path / "empty.sqlite3").list_recent() == []
+    assert store_for(tmp_path / "empty-workspace").list_recent() == []
 
 
 def test_dashboard_escapes_repository_content(tmp_path):

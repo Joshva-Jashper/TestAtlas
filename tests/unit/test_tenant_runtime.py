@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from testatlas.config import Settings
 from testatlas.main import create_app
-from testatlas.services.tenant_runtime import build_tenant_runtime
+from testatlas.services.tenant_runtime import build_tenant_runtime, build_workspace_store
 
 REF = "a" * 20
 AUTH = {"tenant_project_ref": REF, "tenant_publishable_key": "sb_publishable_fixture"}
@@ -159,3 +159,27 @@ def test_environment_auth_configuration_reaches_identity_endpoint(monkeypatch, t
         assert client.get("/api/v2/runs", headers=headers).status_code == 503
         assert client.get("/api/v1/runs").status_code == 503
     assert not (tmp_path / "unused-workspace").exists()
+
+
+def test_operator_storage_requires_explicit_database_and_trusted_owner():
+    from uuid import uuid4
+
+    with pytest.raises(ValueError, match="owner UUID"):
+        build_workspace_store(settings())
+    with pytest.raises(ValueError, match="no local storage fallback"):
+        build_workspace_store(settings(workspace_owner_id=uuid4()))
+    assert "run_database_path" not in Settings.model_fields
+
+
+def test_runtime_modules_have_no_sqlite_backend():
+    import ast
+    from pathlib import Path
+
+    import testatlas
+
+    for source in Path(testatlas.__file__).parent.rglob("*.py"):
+        for node in ast.walk(ast.parse(source.read_text())):
+            if isinstance(node, ast.Import):
+                assert all(alias.name != "sqlite3" for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.module != "sqlite3"

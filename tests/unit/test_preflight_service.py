@@ -108,7 +108,7 @@ async def test_preflight_errors_are_durable_and_sanitized(tmp_path, error, statu
 @pytest.mark.asyncio
 async def test_no_backend_and_unsupported_setup_are_blocked(tmp_path):
     plan = make_plan()
-    service = PreflightService(store_for(tmp_path / "none.sqlite3"))
+    service = PreflightService(store_for(tmp_path / "none-workspace"))
     await service.start(plan)
     await service.tasks[plan.run_id]
     assert service.store.latest_preflight(plan.run_id).reason_code == "sandbox_not_configured"

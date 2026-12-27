@@ -30,7 +30,7 @@ def application(tmp_path, **kwargs):
         settings=Settings(
             _env_file=None,
             run_access_token=AUTH[1],
-            workspace_owner_id=owner_for(tmp_path / "private.sqlite3"),
+            workspace_owner_id=owner_for(tmp_path / "private-workspace"),
         ),
         github_transport=httpx.MockTransport(reject),
         **kwargs,
@@ -192,7 +192,7 @@ def test_optional_link_signing_is_reported_without_exposing_the_key(tmp_path):
             _env_file=None,
             run_access_token=AUTH[1],
             artifact_link_secret=secret,
-            workspace_owner_id=owner_for(tmp_path / "links.sqlite3"),
+            workspace_owner_id=owner_for(tmp_path / "links-workspace"),
         )
     )
     with TestClient(app) as client:

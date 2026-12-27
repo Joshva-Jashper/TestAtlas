@@ -30,7 +30,7 @@ def test_recovery_preserves_results_pending_work_and_rotation_without_publishing
 ):
     container, recovery, helper = modules()
     probe = helper.Probe()
-    database = tmp_path / "workspace"
+    database = helper.test_store(tmp_path / "workspace")
     app = create_app(
         settings=Settings(
             _env_file=None,

@@ -170,7 +170,7 @@ async def test_ineligible_preview_never_removes_anything_or_clears_lease(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["review", "stopped", "changed", "remove", "absence", "database"])
-async def test_apply_failure_retains_hold_and_never_commits_success(tmp_path, mode):
+async def test_apply_failure_retains_hold_and_never_commits_success(tmp_path, mode, monkeypatch):
     service, plan, attempt, records, cli, recovery = held(tmp_path)
     target, preview = await recovery.inspect(attempt.attempt_id)
     if mode == "changed":
@@ -180,11 +180,13 @@ async def test_apply_failure_retains_hold_and_never_commits_success(tmp_path, mo
     if mode == "absence":
         cli.ghost = True
     if mode == "database":
-        with service.store._connect() as db:
-            db.execute(
-                "CREATE TRIGGER reject_audit BEFORE INSERT ON reconciliations "
-                "BEGIN SELECT RAISE(ABORT,'fixture'); END"
-            )
+        from pg_fixtures import rejecting_factory
+
+        monkeypatch.setattr(
+            service.store,
+            "connection_factory",
+            rejecting_factory(service.store, "INSERT INTO reconciliations"),
+        )
     with pytest.raises((ReconciliationRejected, psycopg.IntegrityError)):
         await recovery.apply(
             attempt.attempt_id,
@@ -359,7 +361,7 @@ async def test_preflight_binds_daemon_before_repository_setup(tmp_path):
     backend = Backend()
     backend.wait = True
     req = request_for()
-    store = store_for(tmp_path / "preflight.sqlite3")
+    store = store_for(tmp_path / "preflight-workspace")
     plan = make_plan()
     store.save(plan)
     service = PreflightService(
