@@ -13,7 +13,8 @@ def account_page(*, register=False):
         + """
 .auth-shell{max-width:1040px;margin:48px auto;padding:20px;display:grid;
 grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px}
-.auth-shell input{width:100%;box-sizing:border-box}
+.auth-shell fieldset{min-width:0;margin:12px 0;border:1px solid var(--line)}
+.auth-shell input,.auth-shell select{width:100%;box-sizing:border-box}
 .auth-shell input[type=checkbox]{width:auto}
 .auth-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
 .source-case,#source-evidence{overflow-wrap:anywhere}
@@ -31,7 +32,7 @@ grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px}
 <a href="#account-content">Skip to account</a><main class="auth-shell" id="account-content">
 <section class="account-intro"><p>TESTATLAS</p><h1>Your tests.<br>Your workspace.</h1>
 <p>Plan checks for your repository and keep your saved work in your own account.</p>
-<p class="account-note">Review public repository source, select supported checks
+<p class="account-note">Review repository source, select supported checks
 and download reviewed plans.
 Execution remains available through the operator workspace.</p>
 </section><section class="panel"><p id="account-status" role="status" aria-live="polite">
@@ -56,8 +57,17 @@ autocomplete="new-password"></label>
 <p class="account-note">Your session stays in this tab. Reloading requires signing in again.</p>
 </div><section id="personal-workspace" hidden><h2>Your saved plans</h2>
 <button type="button" id="sign-out">Sign out</button>
-<form id="plan-form"><label>Public GitHub repository URL
+<form id="plan-form"><label>Repository access
+<select id="plan-access" name="repository_access"><option value="public">Public</option>
+<option value="private">Private</option></select></label><label>GitHub repository URL
 <input type="url" name="repository_url" required placeholder="https://github.com/owner/repository"></label>
+<fieldset id="private-plan-access" hidden disabled><legend>Private repository access</legend>
+<label>GitHub token for intake<input type="password" name="github_token" required
+minlength="20" maxlength="512" autocomplete="off" spellcheck="false"></label>
+<label><input type="checkbox" name="allow_private_source" required>
+I authorize reading this private repository and saving its plan.</label>
+<p class="account-note">The token is used only for this request. Refreshing private source
+requires entering it again.</p></fieldset>
 <button>Create plan</button></form>
 <button type="button" id="reload-plans">Refresh plans</button>
 <ul id="personal-plans"></ul><button type="button" id="more-plans" hidden>Load more</button>
@@ -66,6 +76,13 @@ autocomplete="new-password"></label>
 <p id="source-status" role="status" aria-live="polite"></p>
 <p class="account-note">Analysis reads the saved commit. Analyzing again replaces its saved
 proposals. Compiling creates a new plan; it does not run tests.</p>
+<fieldset id="private-review-access" hidden disabled><legend>Refresh private source</legend>
+<label>GitHub token for source review<input type="password" id="review-github-token" required
+minlength="20" maxlength="512" autocomplete="off" spellcheck="false"></label>
+<label><input type="checkbox" id="review-private-consent" required>
+I authorize reading private source and saving its analysis.</label>
+<p class="account-note">Saved reviews do not need a token to view or compile.
+New source reads require a fresh request-only credential.</p></fieldset>
 <button type="button" id="reload-source">Reload saved review</button>
 <button type="button" id="analyze-source">Analyze pinned source</button>
 <button type="button" id="close-source-review">Close review</button>

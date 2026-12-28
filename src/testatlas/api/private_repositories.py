@@ -38,6 +38,12 @@ router = APIRouter(tags=["private repositories"], dependencies=[Depends(require_
 
 @router.post("/api/v1/private-repositories/runs", response_model=SavedRunPlan, status_code=201)
 async def create_private_run(payload: PrivateRepositoryRequest, request: Request):
+    plan = await inspect_private_repository(payload, request)
+    await durable_write(_store(request).save, plan)
+    return plan
+
+
+async def inspect_private_repository(payload: PrivateRepositoryRequest, request: Request):
     try:
         repository = parse_github_repository_url(payload.repository_url)
     except ValueError:
@@ -66,7 +72,6 @@ async def create_private_run(payload: PrivateRepositoryRequest, request: Request
                 ),
             }
         )
-        await asyncio.to_thread(_store(request).save, plan)
         return plan
     except TimeoutError:
         raise HTTPException(504, "Private repository inspection exceeded the time limit.") from None
