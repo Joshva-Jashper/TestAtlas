@@ -1,4 +1,4 @@
-"""Real account UI + PostgreSQL owner isolation; only Supabase Auth traffic is mocked."""
+"""Real account UI + PostgreSQL owner isolation; mocked Supabase Auth and GitHub traffic."""
 
 import base64
 import hashlib
@@ -68,7 +68,15 @@ def account_browser(tmp_path, launch_dashboard_browser):
             else httpx.Response(401)
         )
 
+    from private_repository_fixture import app_for
+
+    private_app, private_calls, private_state = app_for(tmp_path / "private")
+    state["private_calls"] = private_calls
+    state["private_state"] = private_state
+
     def github(request):
+        if request.url.path.startswith("/repos/example/vault"):
+            return private_app.state.github_transport.handle_request(request)
         assert "/repos/example/fixture/" in request.url.path
         if "/git/trees/" in request.url.path:
             assert request.url.path.endswith("a" * 40)
@@ -300,3 +308,66 @@ def test_personal_source_review_rejects_stale_selection_and_saves_owned_plan(acc
     assert page.locator("#source-evidence details").count() == 0
     login(page, base, "b@example.com")
     expect(page.locator("#personal-plans li")).to_have_count(1)
+
+
+def test_private_intake_review_compilation_and_account_switch(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+    from private_repository_fixture import TOKEN
+
+    page, base, _, _, state = account_browser
+    login(page, base)
+    form = page.locator("#plan-form")
+    form.get_by_label("Repository access").select_option("private")
+    form.get_by_label("GitHub repository URL").fill("https://github.com/example/vault")
+    token = form.get_by_label("GitHub token for intake")
+    token.fill(TOKEN)
+    consent = form.locator("input[type=checkbox]")
+    form.get_by_role("button", name="Create plan", exact=True).click()
+    assert not state["private_calls"]  # Native form validation requires consent.
+    consent.check()
+    form.get_by_role("button", name="Create plan", exact=True).click()
+    expect(page.locator("#personal-plans li")).to_have_count(2)
+    expect(token).to_have_value("")
+    expect(consent).not_to_be_checked()
+    private = page.locator("#personal-plans li").filter(has_text="example/vault")
+    expect(private).to_contain_text("[private]")
+    private.get_by_role("button", name="Review source", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("No saved review")
+    review_token = page.get_by_label("GitHub token for source review")
+    review_token.fill(TOKEN)
+    page.locator("#review-private-consent").check()
+    page.get_by_role("button", name="Analyze pinned source", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    expect(review_token).to_have_value("")
+    expect(page.locator("#review-private-consent")).not_to_be_checked()
+    before = len(state["private_calls"])
+    page.get_by_role("button", name="Reload saved review", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    page.locator("#source-proposals input:not([disabled])").first.check()
+    page.locator("#source-reviewed").check()
+    page.get_by_role("button", name="Save reviewed plan", exact=True).click()
+    expect(page.locator("#personal-plans li")).to_have_count(3)
+    assert len(state["private_calls"]) == before
+    with page.expect_download() as download:
+        page.locator("#personal-plans li").first.get_by_role(
+            "button", name="Download bundle"
+        ).click()
+    with zipfile.ZipFile(Path(download.value.path())) as archive:
+        saved = json.loads(archive.read("plan.json"))
+        assert saved["repository_access"] == "private" and saved["compilation"]
+        assert TOKEN.encode() not in b"".join(archive.read(n) for n in archive.namelist())
+    assert page.evaluate("Object.keys(localStorage)") == []
+    assert page.evaluate("Object.keys(sessionStorage)") == []
+    assert TOKEN not in page.url
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(form.get_by_label("GitHub repository URL")).to_have_value("")
+    expect(form.get_by_label("Repository access")).to_have_value("public")
+    expect(page.locator("#source-review")).to_be_hidden()
+    assert page.locator("#source-evidence details").count() == 0
+    login(page, base, "b@example.com")
+    expect(page.locator("#personal-plans li")).to_have_count(1)
+    expect(page.locator("#personal-plans")).not_to_contain_text("example/vault")

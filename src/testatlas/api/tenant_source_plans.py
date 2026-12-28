@@ -1,4 +1,4 @@
-"""Owner-bound public source review; no operator authentication or execution fallback."""
+"""Owner-bound source review; no operator authentication or execution fallback."""
 
 import asyncio
 from typing import Annotated
@@ -34,7 +34,7 @@ class SourceReviewRequest(BaseModel):
 
 def public_plan(plan):
     if plan.repository_access != "public":
-        raise HTTPException(409, "Private source review is not available in this workspace.")
+        raise HTTPException(409, "Private analysis requires request-only GitHub credentials.")
 
 
 async def snapshot(run_id, plans):
@@ -48,7 +48,6 @@ async def snapshot(run_id, plans):
         raise HTTPException(409, "Saved source review is inconsistent. Analyze again.") from None
     except Exception:
         raise HTTPException(503, "Source review storage unavailable.") from None
-    public_plan(saved[0])
     return saved
 
 
@@ -67,17 +66,23 @@ async def analyze(run_id: UUID, payload: SourceReviewRequest, request: Request, 
     require_tenant_changes(request)
     parent = await run(run_id, plans)
     public_plan(parent)
+    return await analyze_into_review(
+        parent, request, plans, request.app.state.github_metadata_client
+    )
+
+
+async def analyze_into_review(parent, request, plans, client):
     try:
         analysis = await collect_source_analysis(
             parent,
-            request.app.state.github_metadata_client,
+            client,
             request.app.state.github_total_timeout_seconds,
         )
         batch = contract_proposals(analysis)
     except TimeoutError:
         raise HTTPException(504, "Source analysis exceeded the time limit.") from None
     except RepositoryUnavailable:
-        raise HTTPException(404, "Public source unavailable.") from None
+        raise HTTPException(404, "Source unavailable.") from None
     except GitHubRateLimited:
         raise HTTPException(503, "Source service rate limited.") from None
     except GitHubUpstreamUnavailable:
@@ -91,7 +96,7 @@ async def analyze(run_id: UUID, payload: SourceReviewRequest, request: Request, 
     except Exception:
         raise HTTPException(503, "Source review storage unavailable.") from None
     # Re-read the committed revision in case another request refreshed it concurrently.
-    return await get_review(run_id, plans)
+    return await get_review(parent.run_id, plans)
 
 
 @router.post("/{run_id}/compile", status_code=201)

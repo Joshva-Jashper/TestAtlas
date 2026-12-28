@@ -21,10 +21,25 @@ async function boundedFetch(input, options = {}) {
   try { return await fetch(input, {...options, signal: controller.signal, credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer'}); }
   finally { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); }
 }
+function clearPrivateAccess(id) {
+  for (const field of $(id).querySelectorAll('input')) {
+    if (field.type === 'checkbox') field.checked = false;
+    else field.value = '';
+  }
+}
+function privateIntakeMode() {
+  const privateMode = $('plan-access').value === 'private';
+  $('private-plan-access').hidden = !privateMode;
+  $('private-plan-access').disabled = !privateMode;
+  if (!privateMode) clearPrivateAccess('private-plan-access');
+}
+$('plan-access').addEventListener('change', privateIntakeMode);
+privateIntakeMode();
 function clearWorkspace() {
   generation++;
   for (const controller of pending) controller.abort();
   pending.clear(); cursor = null; closeReview();
+  $('plan-form').reset(); privateIntakeMode(); clearPrivateAccess('private-plan-access');
   $('personal-plans').replaceChildren();
   $('personal-workspace').hidden = true;
   $('account-forms').hidden = false;
@@ -76,7 +91,8 @@ async function loadPlans(append = false) {
   for (const plan of data.items) {
     const li = document.createElement('li');
     const label = document.createElement('span');
-    label.textContent = plan.inventory.repository + ' · ' + plan.suite_kind;
+    label.textContent = plan.inventory.repository +
+      (plan.repository_access === 'private' ? ' [private]' : '') + ' · ' + plan.suite_kind;
     const download = document.createElement('button');
     download.type = 'button'; download.textContent = 'Download bundle';
     download.addEventListener('click', async () => {
@@ -107,6 +123,8 @@ function currentReview(stamp, sequence) { return stamp === generation && sequenc
 function closeReview() {
   reviewSequence++; reviewPlan = null; reviewRun = null; revision = null; sourceBusy = false;
   $('source-review').hidden = true;
+  clearPrivateAccess('private-review-access');
+  $('private-review-access').hidden = true; $('private-review-access').disabled = true;
   $('source-reviewed').checked = false; $('compile-source').disabled = true;
   for (const id of ['source-files', 'source-evidence', 'source-proposals', 'source-warnings']) $(id).replaceChildren();
   $('source-summary').textContent = ''; sourceStatus('');
@@ -172,9 +190,10 @@ async function openReview(plan) {
   closeReview(); reviewPlan = plan; reviewRun = plan.run_id; $('source-review').hidden = false;
   $('source-heading').focus();
   const stamp = generation, sequence = reviewSequence;
-  const isPublic = plan.repository_access === undefined || plan.repository_access === 'public';
-  $('analyze-source').disabled = !config.plan_creation_enabled || !isPublic;
-  if (!isPublic) { sourceStatus('Private source review is not available here yet.'); return; }
+  const isPrivate = plan.repository_access === 'private';
+  $('private-review-access').hidden = !isPrivate;
+  $('private-review-access').disabled = !isPrivate || !config.plan_creation_enabled;
+  $('analyze-source').disabled = !config.plan_creation_enabled;
   sourceStatus('Loading saved review…');
   try {
     const response = await api('/runs/' + reviewRun + '/source-review', {}, true);
@@ -188,15 +207,20 @@ $('reload-source').addEventListener('click', () => { if (reviewPlan && !sourceBu
 $('source-reviewed').addEventListener('change', compilationControls);
 $('analyze-source').addEventListener('click', async () => {
   if (!reviewRun || sourceBusy || !config.plan_creation_enabled) return;
+  const isPrivate = reviewPlan?.repository_access === 'private';
+  if (isPrivate && (!$('review-github-token').reportValidity() || !$('review-private-consent').reportValidity())) return;
+  const payload = isPrivate ? {github_token: $('review-github-token').value,
+    allow_private_source: $('review-private-consent').checked} : {};
+  clearPrivateAccess('private-review-access');
   const stamp = generation, sequence = ++reviewSequence;
   revision = null; sourceBusy = true; compilationControls(); $('analyze-source').disabled = true;
   $('source-reviewed').checked = false;
   for (const id of ['source-files', 'source-evidence', 'source-proposals', 'source-warnings']) $(id).replaceChildren();
   $('source-summary').textContent = ''; sourceStatus('Reading pinned source…');
   try {
-    const data = await (await api('/runs/' + reviewRun + '/source-review', {method: 'POST', body: '{}'})).json();
+    const data = await (await api('/runs/' + reviewRun + (isPrivate ? '/private-source-review' : '/source-review'), {method: 'POST', body: JSON.stringify(payload)})).json();
     if (currentReview(stamp, sequence)) renderReview(data);
-  } catch { if (currentReview(stamp, sequence)) sourceStatus('Source analysis unavailable. Please try again.'); }
+  } catch { if (currentReview(stamp, sequence)) sourceStatus(isPrivate ? 'Private source refresh unavailable. Reload the saved review or re-enter access.' : 'Source analysis unavailable. Please try again.'); }
   finally {
     if (currentReview(stamp, sequence)) {
       sourceBusy = false; $('analyze-source').disabled = !config.plan_creation_enabled; compilationControls();
@@ -284,17 +308,25 @@ for (const [id, append] of [['reload-plans', false], ['more-plans', true]]) {
 $('plan-form').addEventListener('submit', async event => {
   event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button');
   if (!form.reportValidity() || button.disabled) return;
+  const isPrivate = $('plan-access').value === 'private';
+  const payload = {repository_url: form.elements.repository_url.value.trim()};
+  if (isPrivate) {
+    payload.github_token = form.elements.github_token.value;
+    payload.allow_private_source = form.elements.allow_private_source.checked;
+  }
+  clearPrivateAccess('private-plan-access');
   const stamp = generation; button.disabled = true; status('Planning repository…');
   try {
-    await api('/runs', {method: 'POST', body: JSON.stringify({repository_url: form.elements.repository_url.value.trim()})});
-    if (stamp === generation) await loadPlans();
-  } catch (error) { if (stamp === generation) status(error.message); }
-  finally { button.disabled = false; }
+    await api(isPrivate ? '/private-repositories/runs' : '/runs', {method: 'POST', body: JSON.stringify(payload)});
+    if (stamp === generation) { await loadPlans(); status('Plan saved. No tests were run.'); }
+  } catch (error) {
+    if (stamp === generation) status(isPrivate ? 'Private intake unavailable. Check repository access and consent, then try again.' : error.message);
+  } finally { button.disabled = false; }
 });
 (async () => {
   try {
     const response = await boundedFetch('/api/v2/auth/config');
-    if (!response.ok && !(allowMissing && response.status === 404)) throw new Error();
+    if (!response.ok) throw new Error();
     config = await response.json();
     if (!/^https:\/\/[a-z]{20}\.supabase\.co$/.test(config.url) || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishable_key)) throw new Error();
     newClient();
