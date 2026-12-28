@@ -172,7 +172,7 @@ async function openReview(plan) {
   closeReview(); reviewPlan = plan; reviewRun = plan.run_id; $('source-review').hidden = false;
   $('source-heading').focus();
   const stamp = generation, sequence = reviewSequence;
-  const isPublic = plan.repository_access === 'public';
+  const isPublic = plan.repository_access === undefined || plan.repository_access === 'public';
   $('analyze-source').disabled = !config.plan_creation_enabled || !isPublic;
   if (!isPublic) { sourceStatus('Private source review is not available here yet.'); return; }
   sourceStatus('Loading saved review…');
