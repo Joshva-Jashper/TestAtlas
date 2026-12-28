@@ -16,6 +16,7 @@ grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px}
 .auth-shell input{width:100%;box-sizing:border-box}
 .auth-shell input[type=checkbox]{width:auto}
 .auth-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.source-case,#source-evidence{overflow-wrap:anywhere}
 .source-case{border-top:1px solid var(--line);padding:10px 0}
 .auth-shell label{display:block;margin:14px 0}
 .auth-shell [hidden]{display:none!important}.auth-shell ul{padding-left:20px;overflow-wrap:anywhere}

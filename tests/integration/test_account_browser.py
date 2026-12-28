@@ -261,6 +261,8 @@ def test_personal_source_review_rejects_stale_selection_and_saves_owned_plan(acc
     page.get_by_role("button", name="Analyze pinned source", exact=True).click()
     expect(page.locator("#source-status")).to_contain_text("Select up to 25")
     assert not page.locator("#source-evidence img").count()
+    page.get_by_role("button", name="View cited source").first.click()
+    expect(page.locator("#source-evidence details[open]")).to_have_count(1)
     case = page.locator("#source-proposals input:not([disabled])").first
     case.check()
     save = page.get_by_role("button", name="Save reviewed plan", exact=True)

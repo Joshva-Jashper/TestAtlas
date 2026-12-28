@@ -131,11 +131,13 @@ function renderReview(data) {
     ' · omitted files: ' + analysis.omitted_file_count;
   for (const path of analysis.selected_files) $('source-files').append(textElement('li', path));
   for (const warning of analysis.warnings) $('source-warnings').append(textElement('li', warning));
+  const citations = new Map();
   for (const evidence of analysis.evidence) {
     const detail = document.createElement('details');
     detail.append(textElement('summary', evidence.source_path + ' · ' + evidence.locator +
       (evidence.redacted ? ' (redacted)' : '')), textElement('pre', evidence.excerpt));
     $('source-evidence').append(detail);
+    citations.set(evidence.evidence_id, detail);
   }
   const candidates = new Map(proposals.proposals.map(item => [item.case_id, item]));
   for (const item of preview.cases) {
@@ -149,6 +151,16 @@ function renderReview(data) {
     row.append(label, textElement('p', proposal.expected_behavior),
       textElement('p', 'Expectation basis: ' + proposal.expectation_basis +
         ' · Evidence: ' + proposal.evidence_ids.join(', ')));
+    for (const ref of proposal.evidence_ids) {
+      const detail = citations.get(ref);
+      if (!detail) throw new Error();
+      const citation = document.createElement('button');
+      citation.type = 'button'; citation.textContent = 'View cited source ' + ref;
+      citation.addEventListener('click', () => {
+        detail.open = true; detail.querySelector('summary').focus(); detail.scrollIntoView({block: 'nearest'});
+      });
+      row.append(citation);
+    }
     if (!item.supported) row.append(textElement('p', item.reason || 'Requires manual test design.'));
     $('source-proposals').append(row);
   }
