@@ -13,7 +13,11 @@ def account_page(*, register=False):
         + """
 .auth-shell{max-width:1040px;margin:48px auto;padding:20px;display:grid;
 grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px}
-.auth-shell input{width:100%;box-sizing:border-box}.auth-shell label{display:block;margin:14px 0}
+.auth-shell input{width:100%;box-sizing:border-box}
+.auth-shell input[type=checkbox]{width:auto}
+.auth-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.source-case{border-top:1px solid var(--line);padding:10px 0}
+.auth-shell label{display:block;margin:14px 0}
 .auth-shell [hidden]{display:none!important}.auth-shell ul{padding-left:20px;overflow-wrap:anywhere}
 .auth-shell .account-intro{padding:24px}.account-intro h1{font-size:2.5rem;line-height:1.15}
 .account-note{color:var(--muted);font-size:.9rem}.auth-shell button{margin:8px 8px 8px 0}
@@ -26,8 +30,9 @@ grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px}
 <a href="#account-content">Skip to account</a><main class="auth-shell" id="account-content">
 <section class="account-intro"><p>TESTATLAS</p><h1>Your tests.<br>Your workspace.</h1>
 <p>Plan checks for your repository and keep your saved work in your own account.</p>
-<p class="account-note">This first account workspace supports public repository plans and
-bundle downloads. Execution and source review are available through the operator workspace.</p>
+<p class="account-note">Review public repository source, select supported checks
+and download reviewed plans.
+Execution remains available through the operator workspace.</p>
 </section><section class="panel"><p id="account-status" role="status" aria-live="polite">
 Loading account…</p><noscript>JavaScript is required to sign in.</noscript>
 <div id="account-forms">
@@ -55,5 +60,20 @@ autocomplete="new-password"></label>
 <button>Create plan</button></form>
 <button type="button" id="reload-plans">Refresh plans</button>
 <ul id="personal-plans"></ul><button type="button" id="more-plans" hidden>Load more</button>
-</section></section></main><script src="/assets/account.js" defer></script></body></html>"""
+<section id="source-review" hidden aria-labelledby="source-heading">
+<h3 id="source-heading" tabindex="-1">Review pinned source</h3>
+<p id="source-status" role="status" aria-live="polite"></p>
+<p class="account-note">Analysis reads the saved commit. Analyzing again replaces its saved
+proposals. Compiling creates a new plan; it does not run tests.</p>
+<button type="button" id="reload-source">Reload saved review</button>
+<button type="button" id="analyze-source">Analyze pinned source</button>
+<button type="button" id="close-source-review">Close review</button>
+<p id="source-summary"></p><ul id="source-files"></ul><ul id="source-warnings"></ul>
+<div id="source-evidence"></div>
+<form id="compile-form"><div id="source-proposals"></div>
+<label><input type="checkbox" id="source-reviewed" required>
+I reviewed the selected expectations and their source evidence.</label>
+<button id="compile-source" disabled>Save reviewed plan</button></form>
+</section></section></section></main>
+<script src="/assets/account.js" defer></script></body></html>"""
     )

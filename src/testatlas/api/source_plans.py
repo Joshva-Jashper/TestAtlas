@@ -11,21 +11,18 @@ from testatlas.ai.byok import SourcePlanningRequest, source_agent_for
 from testatlas.ai.source_planning import generate_source_proposals, source_context
 from testatlas.api.runs import _get, _store, require_run_access
 from testatlas.domain.dom_discovery import BrowserDiscoveryRequest
-from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.domain.source_analysis import SourceAnalysis, SourceProposalBatch
 from testatlas.services.github_metadata import (
     GitHubRateLimited,
     GitHubUpstreamUnavailable,
     RepositoryUnavailable,
-    read_in_parallel,
 )
 from testatlas.services.source_analysis import (
     AnalysisLimit,
-    analyze_sources,
     contract_proposals,
-    select_source_files,
 )
+from testatlas.services.source_review import collect_source_analysis
 from testatlas.services.test_compilation import CompilationRequest
 from testatlas.services.worker_tasks import durable_write
 
@@ -56,22 +53,9 @@ async def analyze_run(run_id: UUID, request: Request) -> SourceAnalysis:
 
 
 async def analyze_with_client(plan, request, client):
-    repository = GitHubRepositoryRef(*plan.inventory.repository.split("/"))
     try:
-        async with asyncio.timeout(request.app.state.github_total_timeout_seconds):
-            paths = await client.list_commit_files(repository, plan.inventory.commit_sha)
-            selected, omitted = select_source_files(plan, paths)
-            semaphore = asyncio.Semaphore(4)
-
-            async def read(path):
-                async with semaphore:
-                    return await client.read_source_file(
-                        repository, plan.inventory.commit_sha, path
-                    )
-
-            contents = await read_in_parallel(*(read(path) for path in selected))
-        analysis = analyze_sources(
-            plan, selected, omitted, dict(zip(selected, contents, strict=True))
+        analysis = await collect_source_analysis(
+            plan, client, request.app.state.github_total_timeout_seconds
         )
         await durable_write(_store(request).save_analysis, analysis, contract_proposals(analysis))
         return analysis

@@ -226,3 +226,5 @@ into one private index. It preserves known misses and pending operator/security 
 release approval and activation remain explicit decisions.
 
 Account entry is available at `/login` and `/register` when Supabase Auth and PostgreSQL are configured. See [personal account setup](docs/account-workspace.md) for email confirmation, tab-only sessions and current workspace scope.
+
+Signed-in users can now [review pinned public source and compile selected proposals](docs/personal-source-review.md) into a separate owned plan. Compilation preserves the reviewed revision and does not execute tests.

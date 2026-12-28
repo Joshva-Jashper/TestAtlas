@@ -298,6 +298,45 @@ class RunPlanStore:
             ).fetchone()
         return SourceAnalysis.model_validate_json(row[0]) if row else None
 
+    def get_source_review(self, run_id):
+        """Read one stable owner-scoped plan, analysis and proposal revision."""
+        from testatlas.domain.source_analysis import (
+            SourceAnalysis,
+            SourceProposalBatch,
+            bind_source_proposals,
+        )
+
+        with self._connect(readonly=True) as db:
+            parent = db.execute(
+                "SELECT id,created_at,payload FROM run_plans WHERE id=%s", (str(run_id),)
+            ).fetchone()
+            if parent is None:
+                raise LookupError("Source review not found.")
+            analysis = db.execute(
+                "SELECT payload FROM source_analysis WHERE run_id=%s", (str(run_id),)
+            ).fetchone()
+            batch = db.execute(
+                "SELECT payload FROM source_proposals WHERE run_id=%s", (str(run_id),)
+            ).fetchone()
+        if analysis is None or batch is None:
+            raise LookupError("Source review not found.")
+        plan = SavedRunPlan.model_validate_json(parent[2])
+        analysis = SourceAnalysis.model_validate_json(analysis[0])
+        batch = SourceProposalBatch.model_validate_json(batch[0])
+        if (
+            str(plan.run_id) != parent[0]
+            or plan.created_at.isoformat() != parent[1]
+            or plan.run_id != analysis.run_id
+            or plan.run_id != batch.run_id
+            or analysis.repository != plan.inventory.repository
+            or analysis.commit_sha != plan.inventory.commit_sha
+            or batch.commit_sha != analysis.commit_sha
+            or batch.analysis_id != analysis.analysis_id
+        ):
+            raise ValueError("Saved source revision mismatch.")
+        bind_source_proposals(analysis, batch.proposals, provider=batch.provider, model=batch.model)
+        return plan, analysis, batch
+
     def save_source_proposals(self, batch):
         with self._connect() as db:
             current = db.execute(

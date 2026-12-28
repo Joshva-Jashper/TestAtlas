@@ -25,6 +25,7 @@ from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
 from testatlas.api.source_plans import router as source_plans_router
 from testatlas.api.tenant_reads import router as tenant_reads_router
+from testatlas.api.tenant_source_plans import router as tenant_source_router
 from testatlas.config import Settings, get_settings
 from testatlas.domain.modules import RepositoryModuleMap
 from testatlas.services.artifact_grants import ArtifactGrants
@@ -225,6 +226,7 @@ def create_app(
     app.include_router(failure_router)
     app.include_router(health_router)
     app.include_router(tenant_reads_router)
+    app.include_router(tenant_source_router)
     app.include_router(runs_router)
     app.include_router(private_repository_router)
     app.include_router(evidence_download_router)
