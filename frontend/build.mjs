@@ -18,6 +18,7 @@ await build({
   minify: true,
   format: 'iife',
   target: 'es2022',
+  supported: {'template-literal': false},
   legalComments: 'inline',
   banner: {js: '/*!\n' + notices.replace(/\*\//g, '* /') + '\n*/'},
 });

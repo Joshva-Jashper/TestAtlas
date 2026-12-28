@@ -114,13 +114,7 @@ async def create_run(
     request: Request,
     plans: Annotated[PostgresRunStore, Depends(store)],
 ):
-    if not request.app.state.tenant_plan_creation_enabled:
-        raise HTTPException(503, "Tenant plan creation is not enabled.")
-    origin = request.headers.get("origin")
-    if (origin is not None and origin != str(request.base_url).rstrip("/")) or (
-        request.headers.get("sec-fetch-site") == "cross-site"
-    ):
-        raise HTTPException(403, "Cross-origin tenant changes are not allowed.")
+    require_tenant_changes(request)
     client = request.app.state.github_metadata_client
     try:
         repository = parse_github_repository_url(payload.repository_url)
@@ -145,3 +139,15 @@ async def create_run(
     except Exception:
         raise HTTPException(503, "Tenant storage unavailable.") from None
     return plan
+
+
+def require_tenant_changes(request):
+    if not request.app.state.tenant_plan_creation_enabled:
+        raise HTTPException(503, "Tenant plan creation is not enabled.")
+    origin = request.headers.get("origin")
+    if (
+        len(request.headers.getlist("origin")) > 1
+        or (origin is not None and origin != str(request.base_url).rstrip("/"))
+        or (request.headers.get("sec-fetch-site") == "cross-site")
+    ):
+        raise HTTPException(403, "Cross-origin tenant changes are not allowed.")

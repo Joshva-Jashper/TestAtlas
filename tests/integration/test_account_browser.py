@@ -1,6 +1,7 @@
 """Real account UI + PostgreSQL owner isolation; only Supabase Auth traffic is mocked."""
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -48,6 +49,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
         encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
         token = "eyJhbGciOiJIUzI1NiJ9." + encoded + ".fixture"
         tokens[token] = owners[index]
+        state["token" + str(index)] = token
         ttl = 1 if state["short"] and not refresh else 3600
         return {
             "access_token": token,
@@ -66,11 +68,47 @@ def account_browser(tmp_path, launch_dashboard_browser):
             else httpx.Response(401)
         )
 
+    def github(request):
+        assert "/repos/example/fixture/" in request.url.path
+        if "/git/trees/" in request.url.path:
+            assert request.url.path.endswith("a" * 40)
+            return httpx.Response(
+                200,
+                json={
+                    "sha": "b" * 40,
+                    "truncated": False,
+                    "tree": [{"path": "openapi.json", "mode": "100644", "type": "blob"}],
+                },
+            )
+        assert request.url.path.endswith("/contents/openapi.json")
+        assert request.url.params["ref"] == "a" * 40
+        content = json.dumps(
+            {
+                "openapi": "3.1.0",
+                "info": {"description": "<img src=x onerror=alert(1)>"},
+                "paths": {"/users": {"get": {"responses": {"200": {"description": "OK"}}}}},
+            }
+        ).encode()
+        return httpx.Response(
+            200,
+            json={
+                "type": "file",
+                "path": "openapi.json",
+                "encoding": "base64",
+                "content": base64.b64encode(content).decode(),
+                "sha": hashlib.sha1(
+                    b"blob " + str(len(content)).encode() + b"\0" + content, usedforsecurity=False
+                ).hexdigest(),
+            },
+        )
+
     app = create_app(
         settings=Settings(
             _env_file=None, tenant_project_ref=REF, tenant_publishable_key="sb_publishable_fixture"
-        )
+        ),
+        github_transport=httpx.MockTransport(github),
     )
+    app.state.tenant_plan_creation_enabled = True
     app.state.tenant_postgres_connection_factory = store_for(owners[0]).connection_factory
     app.state.tenant_identity_verifier._transport = httpx.MockTransport(identity)
     listener = socket.socket()
@@ -209,3 +247,56 @@ def test_refresh_and_invalid_credentials_are_handled_privately(account_browser):
     assert any("grant_type=refresh_token" in url for url in calls)
     page.set_viewport_size({"width": 320, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+def test_personal_source_review_rejects_stale_selection_and_saves_owned_plan(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    login(page, base)
+    page.get_by_role("button", name="Review source", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("No saved review")
+    page.get_by_role("button", name="Analyze pinned source", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    assert not page.locator("#source-evidence img").count()
+    page.get_by_role("button", name="View cited source").first.click()
+    expect(page.locator("#source-evidence details[open]")).to_have_count(1)
+    case = page.locator("#source-proposals input:not([disabled])").first
+    case.check()
+    save = page.get_by_role("button", name="Save reviewed plan", exact=True)
+    expect(save).to_be_disabled()
+    page.locator("#source-reviewed").check()
+    expect(save).to_be_enabled()
+    refreshed = page.request.post(
+        base + f"/api/v2/runs/{saved[0].run_id}/source-review",
+        data={},
+        headers={"Authorization": "Bearer " + state["token0"]},
+    )
+    assert refreshed.status == 201
+    save.click()
+    expect(page.locator("#source-status")).to_contain_text("Reload the review")
+    expect(save).to_be_disabled()
+    expect(page.locator("#personal-plans li")).to_have_count(1)
+    page.get_by_role("button", name="Reload saved review", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    expect(page.locator("#source-reviewed")).not_to_be_checked()
+    page.locator("#source-proposals input:not([disabled])").first.check()
+    page.locator("#source-reviewed").check()
+    save.click()
+    expect(page.locator("#personal-plans li")).to_have_count(2)
+    expect(page.get_by_role("status").first).to_have_text("Reviewed plan saved. No tests were run.")
+    with page.expect_download() as download:
+        page.locator("#personal-plans li").first.get_by_role(
+            "button", name="Download bundle"
+        ).click()
+    with zipfile.ZipFile(Path(download.value.path())) as archive:
+        compiled = json.loads(archive.read("plan.json"))
+        assert compiled["compilation"]["source_run_id"] == str(saved[0].run_id)
+        assert compiled["suite_kind"] == "contract" and compiled["tests"]
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(page.locator("#source-review")).to_be_hidden()
+    assert page.locator("#source-evidence details").count() == 0
+    login(page, base, "b@example.com")
+    expect(page.locator("#personal-plans li")).to_have_count(1)

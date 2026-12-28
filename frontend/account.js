@@ -24,7 +24,7 @@ async function boundedFetch(input, options = {}) {
 function clearWorkspace() {
   generation++;
   for (const controller of pending) controller.abort();
-  pending.clear(); cursor = null;
+  pending.clear(); cursor = null; closeReview();
   $('personal-plans').replaceChildren();
   $('personal-workspace').hidden = true;
   $('account-forms').hidden = false;
@@ -43,7 +43,7 @@ async function discardClient() {
   subscription?.unsubscribe(); subscription = null;
   if (previous) await previous.dispose();
 }
-async function api(path, options = {}) {
+async function api(path, options = {}, allowMissing = false) {
   const current = client, stamp = generation;
   if (!current) throw new Error('Sign in again to continue.');
   const {data, error} = await current.getSession();
@@ -62,7 +62,7 @@ async function api(path, options = {}) {
       clearWorkspace(); await discardClient(); status('Session ended. Sign in again.');
       throw new Error('Session ended. Sign in again.');
     }
-    if (!response.ok) throw new Error(response.status === 404 ? 'Saved plan unavailable.' : 'Workspace unavailable. Please try again.');
+    if (!response.ok && !(allowMissing && response.status === 404)) throw new Error(response.status === 404 ? 'Saved plan unavailable.' : 'Workspace unavailable. Please try again.');
     return response;
   } finally { clearTimeout(timer); pending.delete(controller); }
 }
@@ -92,12 +92,141 @@ async function loadPlans(append = false) {
       } catch (error) { if (stamp === generation) status(error.message); }
       finally { download.disabled = false; }
     });
-    li.append(label, document.createTextNode(' '), download); $('personal-plans').append(li);
+    const review = document.createElement('button');
+    review.type = 'button'; review.textContent = 'Review source';
+    review.addEventListener('click', () => openReview(plan));
+    li.append(label, document.createTextNode(' '), download, review); $('personal-plans').append(li);
   }
   cursor = uuid.test(data.next_before || '') ? data.next_before : null;
   $('more-plans').hidden = !cursor;
   status($('personal-plans').children.length ? 'Your saved plans are ready.' : 'No saved plans yet.');
 }
+let reviewPlan = null, reviewRun = null, revision = null, reviewSequence = 0, sourceBusy = false;
+const sourceStatus = message => { $('source-status').textContent = message; };
+function currentReview(stamp, sequence) { return stamp === generation && sequence === reviewSequence; }
+function closeReview() {
+  reviewSequence++; reviewPlan = null; reviewRun = null; revision = null; sourceBusy = false;
+  $('source-review').hidden = true;
+  $('source-reviewed').checked = false; $('compile-source').disabled = true;
+  for (const id of ['source-files', 'source-evidence', 'source-proposals', 'source-warnings']) $(id).replaceChildren();
+  $('source-summary').textContent = ''; sourceStatus('');
+}
+function compilationControls() {
+  const count = document.querySelectorAll('#source-proposals input:checked').length;
+  $('compile-source').disabled = sourceBusy || !revision || !config.plan_creation_enabled ||
+    !count || count > 25 || !$('source-reviewed').checked;
+}
+function textElement(tag, text) {
+  const node = document.createElement(tag); node.textContent = text; return node;
+}
+function renderReview(data) {
+  const {analysis, proposals, preview} = data;
+  if (analysis.run_id !== reviewRun || proposals.run_id !== reviewRun ||
+      preview.analysis_id !== analysis.analysis_id || proposals.analysis_id !== analysis.analysis_id ||
+      !uuid.test(analysis.analysis_id) || !/^[0-9a-f]{64}$/.test(preview.proposal_digest)) throw new Error();
+  revision = {analysis_id: analysis.analysis_id, proposal_digest: preview.proposal_digest};
+  $('source-reviewed').checked = false;
+  for (const id of ['source-files', 'source-evidence', 'source-proposals', 'source-warnings']) $(id).replaceChildren();
+  $('source-summary').textContent = analysis.repository + ' · commit ' + analysis.commit_sha +
+    ' · omitted files: ' + analysis.omitted_file_count;
+  for (const path of analysis.selected_files) $('source-files').append(textElement('li', path));
+  for (const warning of analysis.warnings) $('source-warnings').append(textElement('li', warning));
+  const citations = new Map();
+  for (const evidence of analysis.evidence) {
+    const detail = document.createElement('details');
+    detail.append(textElement('summary', evidence.source_path + ' · ' + evidence.locator +
+      (evidence.redacted ? ' (redacted)' : '')), textElement('pre', evidence.excerpt));
+    $('source-evidence').append(detail);
+    citations.set(evidence.evidence_id, detail);
+  }
+  const candidates = new Map(proposals.proposals.map(item => [item.case_id, item]));
+  for (const item of preview.cases) {
+    const proposal = candidates.get(item.case_id);
+    if (!proposal) throw new Error();
+    const row = document.createElement('div'); row.className = 'source-case';
+    const label = document.createElement('label'), checkbox = document.createElement('input');
+    checkbox.type = 'checkbox'; checkbox.value = item.case_id; checkbox.disabled = !item.supported;
+    checkbox.addEventListener('change', () => { $('source-reviewed').checked = false; compilationControls(); });
+    label.append(checkbox, document.createTextNode(' ' + proposal.title));
+    row.append(label, textElement('p', proposal.expected_behavior),
+      textElement('p', 'Expectation basis: ' + proposal.expectation_basis +
+        ' · Evidence: ' + proposal.evidence_ids.join(', ')));
+    for (const ref of proposal.evidence_ids) {
+      const detail = citations.get(ref);
+      if (!detail) throw new Error();
+      const citation = document.createElement('button');
+      citation.type = 'button'; citation.textContent = 'View cited source ' + ref;
+      citation.addEventListener('click', () => {
+        detail.open = true; detail.querySelector('summary').focus(); detail.scrollIntoView({block: 'nearest'});
+      });
+      row.append(citation);
+    }
+    if (!item.supported) row.append(textElement('p', item.reason || 'Requires manual test design.'));
+    $('source-proposals').append(row);
+  }
+  compilationControls();
+  sourceStatus(preview.cases.some(item => item.supported) ?
+    'Select up to 25 supported checks, then confirm your review.' : 'No supported checks. These observations need manual test design.');
+}
+async function openReview(plan) {
+  closeReview(); reviewPlan = plan; reviewRun = plan.run_id; $('source-review').hidden = false;
+  $('source-heading').focus();
+  const stamp = generation, sequence = reviewSequence;
+  const isPublic = plan.repository_access === undefined || plan.repository_access === 'public';
+  $('analyze-source').disabled = !config.plan_creation_enabled || !isPublic;
+  if (!isPublic) { sourceStatus('Private source review is not available here yet.'); return; }
+  sourceStatus('Loading saved review…');
+  try {
+    const response = await api('/runs/' + reviewRun + '/source-review', {}, true);
+    const data = response.status === 404 ? null : await response.json();
+    if (!currentReview(stamp, sequence)) return;
+    if (data) renderReview(data); else sourceStatus('No saved review. Analyze the pinned source to begin.');
+  } catch { if (currentReview(stamp, sequence)) sourceStatus('Source review unavailable. Reload or analyze again.'); }
+}
+$('close-source-review').addEventListener('click', closeReview);
+$('reload-source').addEventListener('click', () => { if (reviewPlan && !sourceBusy) openReview(reviewPlan); });
+$('source-reviewed').addEventListener('change', compilationControls);
+$('analyze-source').addEventListener('click', async () => {
+  if (!reviewRun || sourceBusy || !config.plan_creation_enabled) return;
+  const stamp = generation, sequence = ++reviewSequence;
+  revision = null; sourceBusy = true; compilationControls(); $('analyze-source').disabled = true;
+  $('source-reviewed').checked = false;
+  for (const id of ['source-files', 'source-evidence', 'source-proposals', 'source-warnings']) $(id).replaceChildren();
+  $('source-summary').textContent = ''; sourceStatus('Reading pinned source…');
+  try {
+    const data = await (await api('/runs/' + reviewRun + '/source-review', {method: 'POST', body: '{}'})).json();
+    if (currentReview(stamp, sequence)) renderReview(data);
+  } catch { if (currentReview(stamp, sequence)) sourceStatus('Source analysis unavailable. Please try again.'); }
+  finally {
+    if (currentReview(stamp, sequence)) {
+      sourceBusy = false; $('analyze-source').disabled = !config.plan_creation_enabled; compilationControls();
+    }
+  }
+});
+$('compile-form').addEventListener('submit', async event => {
+  event.preventDefault(); compilationControls();
+  if ($('compile-source').disabled || !reviewRun || !revision) return;
+  const stamp = generation, sequence = reviewSequence;
+  const payload = {...revision, reviewed: true,
+    case_ids: Array.from(document.querySelectorAll('#source-proposals input:checked'), field => field.value)};
+  sourceBusy = true; compilationControls(); $('analyze-source').disabled = true;
+  sourceStatus('Saving reviewed plan…');
+  try {
+    await api('/runs/' + reviewRun + '/compile', {method: 'POST', body: JSON.stringify(payload)});
+    if (currentReview(stamp, sequence)) {
+      closeReview(); await loadPlans();
+      if (stamp === generation) status('Reviewed plan saved. No tests were run.');
+    }
+  } catch {
+    if (currentReview(stamp, sequence)) {
+      revision = null; sourceStatus('Could not save this revision. Reload the review before trying again.');
+    }
+  } finally {
+    if (currentReview(stamp, sequence)) {
+      sourceBusy = false; $('analyze-source').disabled = !config.plan_creation_enabled; compilationControls();
+    }
+  }
+});
 for (const id of ['login-form', 'register-form']) {
   $(id).addEventListener('submit', async event => {
     event.preventDefault();
@@ -165,7 +294,7 @@ $('plan-form').addEventListener('submit', async event => {
 (async () => {
   try {
     const response = await boundedFetch('/api/v2/auth/config');
-    if (!response.ok) throw new Error();
+    if (!response.ok && !(allowMissing && response.status === 404)) throw new Error();
     config = await response.json();
     if (!/^https:\/\/[a-z]{20}\.supabase\.co$/.test(config.url) || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishable_key)) throw new Error();
     newClient();
