@@ -8,7 +8,7 @@ from testatlas.domain.run_plan import SavedRunPlan
 from testatlas.services.failure_explanations import build_failure_report
 
 
-def execution_report(store, run_id, attempt_id):
+def execution_report(store, run_id, attempt_id, *, validate=None):
     # One read transaction keeps plan, outcomes and retention observation consistent.
     # Do not initialize/migrate the database or read evidence BLOBs/grants here.
     with store._connect(readonly=True) as db:
@@ -31,6 +31,8 @@ def execution_report(store, run_id, attempt_id):
         )
     if plan.run_id != run_id or attempt.attempt_id != attempt_id:
         raise ValueError("Snapshot identity mismatch")
+    if validate is not None:
+        validate(plan, attempt, attempt_id)
     explanation = build_failure_report(plan, attempt)
     counts = Counter(outcome.status for outcome in attempt.outcomes)
     outcomes = {outcome.test_id: outcome for outcome in attempt.outcomes}

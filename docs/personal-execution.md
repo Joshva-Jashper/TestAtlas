@@ -12,11 +12,23 @@ Use the existing dedicated execution worker's `--owner-id` argument with the par
 
 The screen reports the account's queue-consumer observations. A missing consumer leaves pending jobs saved; a recent heartbeat does not establish runtime readiness or guarantee dispatch. Use **Refresh jobs** to check progress. There is no automatic polling, replay or lease stealing. A queued job is a request, not a result. Running cancellation sets a request flag; the worker remains responsible for stopping work and confirming cleanup. Cancelling a pending job marks it cancelled without execution.
 
+## Execution history and explanations
+
+The **Execution history** section lists saved attempts independently of queue jobs. This includes direct executions and older attempts that no longer appear among the latest 20 jobs. It shows start time, status, recorded outcome counts and evidence expiry. **Load older attempts** uses a bounded cursor; **Refresh history** starts again from the newest snapshot. A queued request without an attempt remains in the jobs list and is never counted as a test result.
+
+Each page reads the owned parent plan, cursor, attempt records and retention flags within one repeatable-read PostgreSQL transaction. Tied timestamps use the attempt UUID as a deterministic ordering key. Cursors must belong to that same owned run; corrupt IDs, timestamps, commits, test references or successful-but-incomplete outcomes reject the whole page. The default page is 20, with an API limit of one to 50. Reads do not initialize storage policy, contact workers or read evidence BLOBs.
+
+**Open attempt** opens the same result/evidence view even when no job references it. **Show explanation** derives observations and possible investigation checks from saved metadata. Possibilities are labelled **Unconfirmed** and recorded mismatches are not claimed as proven application bugs. No provider/model call, raw-capture interpretation or new execution takes place. Retained evidence links use the bearer-only personal API; purged evidence has no active explanation links.
+
+**Download execution report** exports the existing standalone HTML metadata report. It uses one validated read snapshot, includes recorded outcomes and retention state, escapes repository-controlled text, and contains no scripts, raw captures, input payloads or temporary download grants. The report can still contain private repository names, check titles and paths; review it before sharing. Historical reports and explanations remain readable while new execution admissions are disabled.
+
+The browser resets history cursors, result selections and explanations when switching runs or signing out. Late page, result, explanation and download responses cannot restore another account's screen. Comparisons, AI failure prioritization, private/credentialed immediate execution and evidence administration remain follow-up work.
+
 ## Results and evidence
 
 A job with an attempt opens **View result**, showing saved status, reason, phases, cleanup confirmation and individual test outcomes. Plans retain their proposal status; the UI does not turn queued, blocked or cancelled work into passed checks. The result API validates run, attempt, commit and test identities, outcome status expectations and complete successful suites before returning records. It refuses inconsistent stored identities.
 
-Evidence downloads use bearer-authenticated requests and the existing owner/attempt scope, retention checks, metadata/size/SHA-256 verification and attachment-only response headers. Downloads do not create shareable capability links. Expired artifacts stay unavailable while saved outcomes remain visible. Evidence quota changes, purge/recovery administration, full execution-history pagination, private/credentialed immediate execution and broader result comparisons are separate follow-up work.
+Evidence downloads use bearer-authenticated requests and the existing owner/attempt scope, retention checks, metadata/size/SHA-256 verification and attachment-only response headers. Downloads do not create shareable capability links. Expired artifacts stay unavailable while saved outcomes remain visible. Evidence quota changes, purge/recovery administration, private/credentialed immediate execution and broader result comparisons are separate follow-up work.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
@@ -25,6 +37,9 @@ Evidence downloads use bearer-authenticated requests and the existing owner/atte
 | GET | `/api/v2/runs/{run_id}/jobs` | Latest 20 owned jobs |
 | GET | `/api/v2/runs/{run_id}/jobs/{job_id}` | Scoped job and associated attempt status |
 | POST | `/api/v2/runs/{run_id}/jobs/{job_id}/cancel` | Empty JSON; cancel pending job or request running cancellation |
+| GET | `/api/v2/runs/{run_id}/executions?limit=20&before={attempt_id}` | Owned paginated attempt summaries; cursor optional |
+| GET | `/api/v2/runs/{run_id}/executions/{attempt_id}/explanation` | Evidence-derived observations and unconfirmed investigation options |
+| GET | `/api/v2/runs/{run_id}/executions/{attempt_id}/report` | Script-free standalone HTML metadata report attachment |
 | GET | `/api/v2/runs/{run_id}/executions/{attempt_id}` | Validated saved attempt and evidence expiry status |
 | GET | `/api/v2/runs/{run_id}/executions/{attempt_id}/artifacts/{artifact_id}` | Owned, unexpired, integrity-checked attachment |
 

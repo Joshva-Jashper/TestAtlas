@@ -9,6 +9,7 @@ import socket
 import threading
 import time
 import zipfile
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -193,6 +194,39 @@ def account_browser(tmp_path, launch_dashboard_browser):
         own.release_worker(attempt.attempt_id)
         return raw
 
+    def seed_history_fixture(count=23):
+        # Synthetic direct attempts, deliberately not attached to queue jobs.
+        own = store_for(owners[0])
+        own.initialize_executions()
+        attempts = []
+        for index in range(count):
+            failed = index == count - 1
+            attempt = ExecutionAttempt(
+                attempt_id=UUID(int=100 + index),
+                run_id=saved[0].run_id,
+                commit_sha=saved[0].inventory.commit_sha,
+                status="failed" if failed else "succeeded",
+                reason_code="test_failed" if failed else None,
+                cleanup_confirmed=True,
+                events=(
+                    ExecutionEvent(phase="testing", occurred_at=datetime(2026, 12, 29, tzinfo=UTC)),
+                ),
+                outcomes=tuple(
+                    Outcome(
+                        test_id=t.test_id,
+                        status="failed" if failed else "passed",
+                        actual_http_status=500 if failed else 200,
+                        duration_ms=1,
+                        error_code="assertion_failed" if failed else None,
+                    )
+                    for t in saved[0].tests
+                ),
+            )
+            own.save_execution(attempt)
+            attempts.append(attempt.attempt_id)
+        return attempts
+
+    state["seed_history_fixture"] = seed_history_fixture
     state["finish_queued_fixture"] = finish_queued_fixture
     app.state.tenant_plan_creation_enabled = True
     app.state.tenant_postgres_connection_factory = store_for(owners[0]).connection_factory
@@ -551,3 +585,54 @@ def test_personal_queue_cancel_result_evidence_and_account_switch(account_browse
     login(page, base, "b@example.com")
     page.get_by_role("button", name="Execution", exact=True).click()
     expect(page.locator("#execution-jobs li")).to_have_count(0)
+
+
+def test_personal_history_pages_direct_attempts_explains_and_exports(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    attempts = state["seed_history_fixture"]()
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#execution-jobs li")).to_have_count(0)
+    expect(page.locator("#execution-history li")).to_have_count(20)
+    older = page.get_by_role("button", name="Load older attempts", exact=True)
+    older.click()
+    expect(page.locator("#execution-history li")).to_have_count(23)
+    expect(older).to_be_hidden()
+    assert (
+        len(
+            set(
+                page.locator("#execution-history li").evaluate_all(
+                    "rows => rows.map(row => row.dataset.attempt)"
+                )
+            )
+        )
+        == 23
+    )
+    page.get_by_role("button", name="Open attempt " + str(attempts[-1]), exact=True).click()
+    expect(page.locator("#execution-result")).to_contain_text("Result: failed")
+    page.get_by_role("button", name="Show explanation", exact=True).click()
+    expect(page.locator("#execution-explanation")).to_contain_text("Recorded observations")
+    expect(page.locator("#execution-explanation")).to_contain_text("Unconfirmed:")
+    expect(page.locator("#execution-explanation")).to_contain_text(
+        "not confirmed application defects"
+    )
+    with page.expect_download() as downloaded:
+        page.get_by_role("button", name="Download execution report", exact=True).click()
+    html = Path(downloaded.value.path()).read_text()
+    assert "TestAtlas execution report" in html and str(attempts[-1]) in html
+    assert "<script" not in html and "Raw captures" in html
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.get_by_role("button", name="Refresh history", exact=True).click()
+    expect(page.locator("#execution-history li")).to_have_count(20)
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(page.locator("#execution-workspace")).to_be_hidden()
+    assert page.locator("#execution-history li").count() == 0
+    assert page.locator("#execution-result").inner_text() == ""
+    login(page, base, "b@example.com")
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#execution-history-status")).to_contain_text("No saved attempts yet")

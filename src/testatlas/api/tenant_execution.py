@@ -11,6 +11,7 @@ from testatlas.api.tenant_reads import require_tenant_origin, run
 from testatlas.api.tenant_source_plans import OwnedStore
 from testatlas.domain.execution_job import QueueExecutionRequest
 from testatlas.services.artifact_grants import metadata_digest
+from testatlas.services.execution_identity import validate_execution_identity
 from testatlas.services.execution_jobs import ExecutionJobStore, QueueFull
 from testatlas.services.worker_tasks import durable_write
 from testatlas.services.workspace_status import ObservationStore, read_queue
@@ -103,23 +104,10 @@ async def owned_attempt(run_id, attempt_id, plans):
         raise HTTPException(503, "Execution result unavailable.") from None
     if attempt is None:
         raise HTTPException(404, "Execution result not found.")
-    ids = [item.test_id for item in attempt.outcomes]
-    known = {item.test_id: item for item in parent.tests}
-    if (
-        attempt.run_id != run_id
-        or attempt.attempt_id != attempt_id
-        or attempt.commit_sha != parent.inventory.commit_sha
-        or len(ids) != len(set(ids))
-        or not set(ids) <= known.keys()
-        or (attempt.status == "succeeded" and set(ids) != known.keys())
-        or any(
-            item.expected_http_status != known[item.test_id].expected_http_status
-            for item in attempt.outcomes
-            if item.test_id in known
-        )
-        or len({a.artifact_id for a in attempt.artifacts}) != len(attempt.artifacts)
-    ):
-        raise HTTPException(409, "Saved execution identity is inconsistent.")
+    try:
+        validate_execution_identity(parent, attempt, attempt_id)
+    except ValueError:
+        raise HTTPException(409, "Saved execution identity is inconsistent.") from None
     return attempt
 
 

@@ -232,3 +232,5 @@ Signed-in users can now [create private repository plans, review pinned public o
 The personal source-review screen also supports [request-only AI drafting](docs/personal-source-review.md#bring-your-own-ai-model) with a chosen registered provider and exact model ID. Sharing source is explicit, generated expectations require review, and concurrent refreshes invalidate older drafts.
 
 The personal workspace supports [queued public execution and owned results/evidence](docs/personal-execution.md), disabled by default. Dedicated workers remain explicitly scoped to an owner; enabling the API does not provision workers or enable private queued checkout.
+
+Personal execution now includes [paginated attempt history, saved failure explanations and offline HTML reports](docs/personal-execution.md#execution-history-and-explanations), including direct attempts without queue jobs. Explanations identify unconfirmed investigation options and do not call AI providers.
