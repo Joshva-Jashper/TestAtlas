@@ -144,6 +144,10 @@ async def create_run(
 def require_tenant_changes(request):
     if not request.app.state.tenant_plan_creation_enabled:
         raise HTTPException(503, "Tenant plan creation is not enabled.")
+    require_tenant_origin(request)
+
+
+def require_tenant_origin(request):
     origin = request.headers.get("origin")
     if (
         len(request.headers.getlist("origin")) > 1

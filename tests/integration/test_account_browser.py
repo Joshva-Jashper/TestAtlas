@@ -10,6 +10,7 @@ import threading
 import time
 import zipfile
 from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -19,7 +20,13 @@ from test_postgres_runs import plan
 
 from testatlas.ai.source_planning import SourceProposalSet
 from testatlas.config import Settings
+from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent, StoredArtifact
+from testatlas.domain.execution import TestOutcome as Outcome
+from testatlas.domain.modules import discover_repository_modules
+from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.main import create_app
+from testatlas.services.execution_jobs import ExecutionJobStore
+from testatlas.services.smoke_suite import build_run_plan
 from testatlas.services.source_analysis import contract_proposals
 
 pytestmark = pytest.mark.skipif(
@@ -35,7 +42,16 @@ MODEL_KEY = "request-only-browser-model-key"
 def account_browser(tmp_path, launch_dashboard_browser):
     playwright = pytest.importorskip("playwright.sync_api")
     owners = [owner_for(tmp_path / name) for name in ("a", "b")]
-    saved = [plan(i + 1) for i in range(2)]
+    seeds = [plan(i + 1) for i in range(2)]
+    inventory = discover_repository_modules(
+        GitHubRepositoryRef("example", "fixture"), "a" * 40, ("app/page.tsx",)
+    )
+    saved = [
+        build_run_plan(seed.run_id, inventory, seed.setup).model_copy(
+            update={"created_at": seed.created_at}
+        )
+        for seed in seeds
+    ]
     for owner, item in zip(owners, saved, strict=True):
         store_for(owner).save(item)
     tokens, calls, state = {}, [], {"short": False, "logout_error": False}
@@ -138,6 +154,46 @@ def account_browser(tmp_path, launch_dashboard_browser):
         ),
         github_transport=httpx.MockTransport(github),
     )
+    app.state.tenant_execution_enabled = True
+
+    def finish_queued_fixture():
+        # Controlled saved-result fixture, not a claim of application/container execution.
+        own = store_for(owners[0])
+        queue = ExecutionJobStore(own)
+        job_id, parent = queue.next_plan()
+        attempt = ExecutionAttempt(
+            attempt_id=uuid4(),
+            run_id=parent.run_id,
+            commit_sha=parent.inventory.commit_sha,
+            events=(ExecutionEvent(phase="queued"),),
+        )
+        queue.claim(UUID(job_id), parent, attempt)
+        raw = b'{"controlled_browser_fixture":true}'
+        artifact = StoredArtifact(
+            artifact_id="c" * 32,
+            relative_path="results.json",
+            media_type="application/json",
+            size_bytes=len(raw),
+            sha256=hashlib.sha256(raw).hexdigest(),
+        )
+        finished = attempt.model_copy(
+            update={
+                "status": "succeeded",
+                "cleanup_confirmed": True,
+                "outcomes": tuple(
+                    Outcome(
+                        test_id=t.test_id, status="passed", actual_http_status=200, duration_ms=1
+                    )
+                    for t in parent.tests
+                ),
+                "artifacts": (artifact,),
+            }
+        )
+        own.save_execution(finished, ((artifact, raw),))
+        own.release_worker(attempt.attempt_id)
+        return raw
+
+    state["finish_queued_fixture"] = finish_queued_fixture
     app.state.tenant_plan_creation_enabled = True
     app.state.tenant_postgres_connection_factory = store_for(owners[0]).connection_factory
     app.state.tenant_identity_verifier._transport = httpx.MockTransport(identity)
@@ -457,3 +513,41 @@ def test_personal_ai_consent_failure_recovery_and_key_clearing(account_browser):
     login(page, base, "b@example.com")
     expect(page.locator("#source-review")).to_be_hidden()
     expect(page.locator("#personal-plans li")).to_have_count(1)
+
+
+def test_personal_queue_cancel_result_evidence_and_account_switch(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#execution-status")).to_contain_text("No jobs yet")
+    expect(page.locator("#worker-contact")).to_contain_text("No queue consumer")
+    queue = page.get_by_role("button", name="Queue tests", exact=True)
+    queue.click()
+    expect(page.locator("#execution-jobs li")).to_have_count(1)
+    expect(page.locator("#execution-jobs")).to_contain_text("queued")
+    assert page.locator("#execution-result").inner_text() == ""
+    page.get_by_role("button", name="Cancel job", exact=True).click()
+    expect(page.locator("#execution-jobs")).to_contain_text("cancelled")
+    queue.click()
+    expect(page.locator("#execution-jobs li")).to_have_count(2)
+    content = state["finish_queued_fixture"]()
+    page.get_by_role("button", name="Refresh jobs", exact=True).click()
+    expect(page.locator("#execution-jobs")).to_contain_text("succeeded")
+    page.get_by_role("button", name="View result", exact=True).click()
+    expect(page.locator("#execution-result")).to_contain_text("Result: succeeded")
+    expect(page.locator("#execution-result")).to_contain_text("Cleanup confirmed: true")
+    with page.expect_download() as downloaded:
+        page.get_by_role("button", name="Download evidence results.json", exact=True).click()
+    assert Path(downloaded.value.path()).read_bytes() == content
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(page.locator("#execution-workspace")).to_be_hidden()
+    assert page.locator("#execution-result").inner_text() == ""
+    login(page, base, "b@example.com")
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#execution-jobs li")).to_have_count(0)

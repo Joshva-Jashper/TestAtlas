@@ -17,7 +17,7 @@ grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px}
 .auth-shell input,.auth-shell select{width:100%;box-sizing:border-box}
 .auth-shell input[type=checkbox]{width:auto}
 .auth-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
-.source-case,#source-evidence{overflow-wrap:anywhere}
+.source-case,#source-evidence,#execution-result{overflow-wrap:anywhere}
 .source-case{border-top:1px solid var(--line);padding:10px 0}
 .auth-shell label{display:block;margin:14px 0}
 .auth-shell [hidden]{display:none!important}.auth-shell ul{padding-left:20px;overflow-wrap:anywhere}
@@ -109,6 +109,16 @@ I authorize sharing this saved analysis with the selected AI provider.</label>
 <label><input type="checkbox" id="source-reviewed" required>
 I reviewed the selected expectations and their source evidence.</label>
 <button id="compile-source" disabled>Save reviewed plan</button></form>
+</section><section id="execution-workspace" hidden aria-labelledby="execution-heading">
+<h3 id="execution-heading" tabindex="-1">Execution jobs</h3>
+<p id="execution-status" role="status" aria-live="polite"></p>
+<p id="worker-contact" class="account-note"></p>
+<p class="account-note">Queueing saves a request. A dedicated worker assigned to your account
+must process it. A queued or blocked job is not a passed test.</p>
+<button type="button" id="queue-tests" disabled>Queue tests</button>
+<button type="button" id="refresh-jobs">Refresh jobs</button>
+<button type="button" id="close-execution">Close execution</button>
+<ul id="execution-jobs"></ul><div id="execution-result"></div>
 </section></section></section></main>
 <script src="/assets/account.js" defer></script></body></html>"""
     )
