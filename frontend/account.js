@@ -36,7 +36,7 @@ function privateIntakeMode() {
 $('plan-access').addEventListener('change', privateIntakeMode);
 privateIntakeMode();
 function clearWorkspace() {
-  generation++;
+  generation++; document.body.classList.remove('workspace-open');
   for (const controller of pending) controller.abort();
   pending.clear(); cursor = null; closeReview(); closeExecution();
   $('plan-form').reset(); privateIntakeMode(); clearPrivateAccess('private-plan-access');
@@ -90,7 +90,7 @@ async function loadPlans(append = false) {
   if (!append) $('personal-plans').replaceChildren();
   for (const plan of data.items) {
     const li = document.createElement('li');
-    const label = document.createElement('span');
+    const label = document.createElement('span'); label.className = 'repository-name';
     label.textContent = plan.inventory.repository +
       (plan.repository_access === 'private' ? ' [private]' : '') + ' · ' + plan.suite_kind;
     const download = document.createElement('button');
@@ -113,7 +113,8 @@ async function loadPlans(append = false) {
     review.addEventListener('click', () => openReview(plan));
     const execute = document.createElement('button'); execute.type = 'button'; execute.textContent = 'Execution';
     execute.addEventListener('click', () => openExecution(plan));
-    li.append(label, document.createTextNode(' '), download, review, execute); $('personal-plans').append(li);
+    const actions = document.createElement('div'); actions.className = 'row-actions';
+    actions.append(download, review, execute); li.append(label, actions); $('personal-plans').append(li);
   }
   cursor = uuid.test(data.next_before || '') ? data.next_before : null;
   $('more-plans').hidden = !cursor;
@@ -331,6 +332,7 @@ for (const id of ['login-form', 'register-form']) {
       if (stamp !== generation) return;
       if (!uuid.test(identity.user_id)) throw new Error('Identity verification unavailable.');
       $('account-forms').hidden = true; $('personal-workspace').hidden = false;
+      document.body.classList.add('workspace-open');
       $('plan-form').hidden = !config.plan_creation_enabled;
       await loadPlans();
     } catch (error) { if (stamp === generation) status(error.message); }
@@ -479,6 +481,7 @@ async function showResult(run, attemptId) {
     const result = data.attempt;
     if (result.run_id !== run || result.attempt_id !== attemptId) throw new Error();
     $('execution-result').append(textElement('h4', 'Result: ' + result.status),
+      Object.assign(textElement('p', 'Attempt ' + attemptId + ' · commit ' + result.commit_sha), {className: 'identity-stamp'}),
       textElement('p', 'Cleanup confirmed: ' + result.cleanup_confirmed + ' · Reason: ' + (result.reason_code || 'none')),
       textElement('p', 'Phases: ' + result.events.map(event => event.phase).join(' → ')));
     for (const outcome of result.outcomes) {
