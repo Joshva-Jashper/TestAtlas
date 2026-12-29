@@ -93,12 +93,12 @@ New source reads require a fresh request-only credential.</p></fieldset>
 <p class="account-note">Send this saved analysis, including its source excerpts, to your chosen
 provider. This can include private repository content. Your API key is used only for this
 request. Model proposals still need your review; no tests run here.</p>
-<label>AI provider<select id="ai-provider" required></select></label>
+<label for="ai-provider">AI provider</label><select id="ai-provider" required></select>
 <label>Exact model ID<input id="ai-model" required maxlength="200" spellcheck="false"
 autocomplete="off"></label>
-<label>API format<select id="ai-format"><option value="default">Provider default</option>
+<label for="ai-format">API format</label><select id="ai-format"><option value="default">Provider default</option>
 <option value="chat">Chat completions</option><option value="responses">Responses</option>
-</select></label>
+</select>
 <label>Provider API key<input type="password" id="ai-key" required maxlength="8192"
 autocomplete="off" spellcheck="false"></label>
 <label><input type="checkbox" id="ai-consent" required>
