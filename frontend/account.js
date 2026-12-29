@@ -5,10 +5,24 @@ const status = message => { $('account-status').textContent = message; };
 const mode = document.body.dataset.accountMode;
 $('register-form').hidden = mode !== 'register';
 $('login-form').hidden = mode === 'register';
-// Email verification completes at Supabase. Never adopt credentials from a URL.
+// Never adopt access/refresh tokens from a URL. A recovery hash is exchanged
+// only after explicit confirmation, and can never open the workspace here.
 const returned = Boolean(location.hash || location.search);
+const recoveryParams = new URLSearchParams(location.hash.slice(1));
+let recoveryHash = !location.search && [...recoveryParams.keys()].length === 2 &&
+  recoveryParams.get('type') === 'recovery' &&
+  /^[A-Za-z0-9_-]{20,256}$/.test(recoveryParams.get('token_hash') || '') ? recoveryParams.get('token_hash') : null;
+const recoveryLink = recoveryHash !== null;
+recoveryParams.delete('token_hash');
 history.replaceState(null, '', location.pathname);
 let config, client, subscription, generation = 0, cursor = null;
+let recoveryVerified = false;
+function recoveryScreen(id) {
+  for (const name of ['login-form', 'register-form', 'recovery-request-form', 'recovery-confirm', 'recovery-password-form']) {
+    $(name).hidden = name !== id;
+  }
+}
+if (recoveryLink) recoveryScreen('recovery-confirm');
 const pending = new Set();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,6 +50,7 @@ function privateIntakeMode() {
 $('plan-access').addEventListener('change', privateIntakeMode);
 privateIntakeMode();
 function clearWorkspace() {
+  recoveryVerified = false;
   generation++; document.body.classList.remove('workspace-open');
   for (const controller of pending) controller.abort();
   pending.clear(); cursor = null; closeReview(); closeExecution();
@@ -46,6 +61,77 @@ function clearWorkspace() {
   $('more-plans').hidden = true;
   for (const field of document.querySelectorAll('input[type=password]')) field.value = '';
 }
+async function endRecovery(message) {
+  recoveryHash = null; recoveryVerified = false;
+  const previous = client;
+  clearWorkspace();
+  subscription?.unsubscribe(); subscription = null; client = null;
+  let revoked = false;
+  try { revoked = !(await previous?.signOut({scope: 'local'}))?.error; }
+  catch { /* The local client is still discarded below. */ }
+  finally {
+    if (previous) await previous.dispose();
+    recoveryScreen('login-form');
+    status(message + (revoked ? '' : ' Remote session revocation could not be confirmed.'));
+  }
+}
+$('forgot-password').addEventListener('click', () => {
+  if (!config?.password_recovery_enabled) return;
+  recoveryScreen('recovery-request-form'); status('Request a password reset email.');
+  $('recovery-request-form').elements.email.focus();
+});
+$('recovery-request-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget, button = form.querySelector('button');
+  if (!form.reportValidity() || button.disabled || !config?.password_recovery_enabled) return;
+  button.disabled = true;
+  try {
+    if (!client) newClient();
+    // The same response is shown for unknown accounts and Auth delivery errors.
+    await client.resetPasswordForEmail(form.elements.email.value.trim(), {redirectTo: location.origin + '/account'});
+  } catch { /* Do not disclose account existence or upstream details. */ }
+  finally {
+    form.reset(); button.disabled = false;
+    status('If this account can receive reset emails, a link will arrive. Check your inbox or try again later.');
+  }
+});
+$('verify-recovery').addEventListener('click', async () => {
+  const button = $('verify-recovery');
+  if (button.disabled || !recoveryHash || !config?.password_recovery_enabled) return;
+  button.disabled = true;
+  const token_hash = recoveryHash; recoveryHash = null;
+  status('Checking password reset link…');
+  try {
+    const {data, error} = await client.verifyOtp({token_hash, type: 'recovery'});
+    if (error || !data.session) throw new Error();
+    recoveryVerified = true; recoveryScreen('recovery-password-form');
+    status('Reset link verified. Choose a new password.');
+    $('recovery-password-form').elements.password.focus();
+  } catch {
+    await endRecovery('Reset link unavailable or expired. Request a new reset email.');
+  }
+});
+$('recovery-password-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget, button = form.querySelector('button');
+  if (!form.reportValidity() || button.disabled || !recoveryVerified || !client) return;
+  if (form.elements.password.value !== form.elements.confirmation.value) {
+    status('Passwords must match.'); return;
+  }
+  const password = form.elements.password.value;
+  form.reset(); button.disabled = true;
+  try {
+    const {error} = await client.updateUser({password});
+    if (error) {
+      if (error.status === 401 || error.status === 403) {
+        await endRecovery('Reset session expired. Request a new reset email.'); return;
+      }
+      status('Password could not be changed. Try a different password or request a new reset email.'); return;
+    }
+    await endRecovery('Password changed. Sign in with your new password.');
+  } catch { status('Password change could not be confirmed. Try signing in or request a new reset email.'); }
+  finally { button.disabled = false; }
+});
 function newClient() {
   client = new AuthClient({url: config.url + '/auth/v1', headers: {apikey: config.publishable_key},
     persistSession: false, autoRefreshToken: true, detectSessionInUrl: false, fetch: boundedFetch});
@@ -597,6 +683,10 @@ $('plan-form').addEventListener('submit', async event => {
     if (!/^https:\/\/[a-z]{20}\.supabase\.co$/.test(config.url) || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishable_key)) throw new Error();
     newClient();
     for (const button of document.querySelectorAll('#account-forms button')) button.disabled = false;
-    status(returned ? 'Return from email confirmation received. Sign in to continue.' : 'Sign in to open your workspace.');
+    $('forgot-password').hidden = config.password_recovery_enabled !== true;
+    if (recoveryLink && config.password_recovery_enabled !== true) {
+      recoveryHash = null; recoveryScreen('login-form');
+      status('Password recovery is not available. Contact the application operator.');
+    } else status(recoveryLink ? 'Confirm your password reset to continue.' : returned ? 'Return from email confirmation received. Sign in to continue.' : 'Sign in to open your workspace.');
   } catch { status('Account workspace is not available. Please try again later.'); }
 })();

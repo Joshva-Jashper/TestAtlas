@@ -214,7 +214,8 @@ Loading account…</p><noscript>JavaScript is required to sign in.</noscript>
 autocomplete="username"></label>
 <label>Password<input type="password" name="password" required maxlength="256"
 autocomplete="current-password"></label>
-<button disabled>Sign in</button><p>New here? <a href="/register">Create an account</a></p></form>
+<button disabled>Sign in</button><p><button type="button" id="forgot-password" disabled hidden>
+Forgot password?</button></p><p>New here? <a href="/register">Create an account</a></p></form>
 <form id="register-form" method="post" hidden><h2>Create an account</h2>
 <label>Email<input type="email" name="email" required maxlength="254"
 autocomplete="email"></label>
@@ -225,6 +226,21 @@ autocomplete="new-password"></label>
 autocomplete="new-password"></label>
 <button disabled>Create account</button>
 <p>Already registered? <a href="/login">Sign in</a></p></form>
+<form id="recovery-request-form" method="post" hidden><h2>Reset your password</h2>
+<p>Enter your account email to request a password reset link.</p>
+<label>Email<input type="email" name="email" required maxlength="254"
+autocomplete="email"></label><button disabled>Send reset email</button>
+<p><a href="/login">Back to sign in</a></p></form>
+<section id="recovery-confirm" hidden><h2>Continue password reset</h2>
+<p>Continue only if you requested this password reset for your account.</p>
+<button type="button" id="verify-recovery" disabled>Continue password reset</button>
+<p><a href="/login">Cancel and sign in</a></p></section>
+<form id="recovery-password-form" method="post" hidden><h2>Choose a new password</h2>
+<label>New password<input type="password" name="password" required minlength="12"
+maxlength="256" autocomplete="new-password"></label>
+<label>Confirm new password<input type="password" name="confirmation" required minlength="12"
+maxlength="256" autocomplete="new-password"></label>
+<button disabled>Save new password</button><p><a href="/login">Cancel and sign in</a></p></form>
 <p class="account-note">Your session stays in this tab. Reloading requires signing in again.</p>
 </div><section id="personal-workspace" hidden><h2>Your saved plans</h2>
 <p class="workspace-intro">A clear trail from repository source to reviewed expectations

@@ -37,6 +37,7 @@ pytestmark = pytest.mark.skipif(
 REF = "a" * 20
 PASSWORD = "private-fixture-password-9371"
 MODEL_KEY = "request-only-browser-model-key"
+RECOVERY_HASH = "fixture-recovery-hash-1234567890"
 
 
 @pytest.fixture
@@ -55,7 +56,17 @@ def account_browser(tmp_path, launch_dashboard_browser):
     ]
     for owner, item in zip(owners, saved, strict=True):
         store_for(owner).save(item)
-    tokens, calls, state = {}, [], {"short": False, "logout_error": False}
+    tokens, calls, state = (
+        {},
+        [],
+        {
+            "short": False,
+            "logout_error": False,
+            "password": PASSWORD,
+            "recovery_requests": [],
+            "password_updates": [],
+        },
+    )
 
     def user(owner):
         return {
@@ -151,7 +162,10 @@ def account_browser(tmp_path, launch_dashboard_browser):
     app = create_app(
         source_test_agent=DraftAgent(),
         settings=Settings(
-            _env_file=None, tenant_project_ref=REF, tenant_publishable_key="sb_publishable_fixture"
+            _env_file=None,
+            tenant_project_ref=REF,
+            tenant_publishable_key="sb_publishable_fixture",
+            tenant_password_recovery_enabled=True,
         ),
         github_transport=httpx.MockTransport(github),
     )
@@ -252,7 +266,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
                 headers = {
                     "Access-Control-Allow-Origin": "*",
                     "Access-Control-Allow-Headers": "*",
-                    "Access-Control-Allow-Methods": "POST,GET,OPTIONS",
+                    "Access-Control-Allow-Methods": "POST,PUT,GET,OPTIONS",
                     "content-type": "application/json",
                 }
                 if request.method == "OPTIONS":
@@ -260,7 +274,38 @@ def account_browser(tmp_path, launch_dashboard_browser):
                     return
                 assert request.headers["apikey"] == "sb_publishable_fixture"
                 calls.append(request.url)
-                if "/signup" in request.url:
+                if "/recover" in request.url:
+                    state["recovery_requests"].append(request.post_data_json)
+                    assert request.url.startswith(f"https://{REF}.supabase.co/auth/v1/recover")
+                    route.fulfill(
+                        status=429 if state.get("recovery_error") else 200,
+                        json={"msg": "private-upstream-detail"}
+                        if state.get("recovery_error")
+                        else {},
+                        headers=headers,
+                    )
+                elif "/verify" in request.url:
+                    assert request.post_data_json["token_hash"] == RECOVERY_HASH
+                    assert request.post_data_json["type"] == "recovery"
+                    invalid = state.get("recovery_used") or state.get("recovery_expired")
+                    state["recovery_used"] = True
+                    route.fulfill(
+                        status=403 if invalid else 200,
+                        json={"msg": "private-upstream-detail"} if invalid else session(0),
+                        headers=headers,
+                    )
+                elif "/user" in request.url and request.method == "PUT":
+                    state["password_updates"].append(request.post_data_json)
+                    assert request.headers["authorization"] == "Bearer " + state["token0"]
+                    error = state.get("update_error", 0)
+                    if not error:
+                        state["password"] = request.post_data_json["password"]
+                    route.fulfill(
+                        status=error or 200,
+                        json={"msg": "private-upstream-detail"} if error else user(owners[0]),
+                        headers=headers,
+                    )
+                elif "/signup" in request.url:
                     route.fulfill(json={"user": user(owners[0])}, headers=headers)
                 elif "/logout" in request.url:
                     assert "scope=local" in request.url
@@ -274,7 +319,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
                     route.fulfill(json=session(index, refresh=True), headers=headers)
                 elif "grant_type=password" in request.url:
                     body = request.post_data_json
-                    if body["password"] != PASSWORD:
+                    if body["password"] != state["password"]:
                         route.fulfill(
                             status=400, json={"msg": "private-upstream-detail"}, headers=headers
                         )
@@ -669,3 +714,161 @@ def test_workbench_desktop_mobile_and_keyboard_layout(account_browser):
         page.screenshot(path=str(Path(output) / "03-workbench-mobile.png"), full_page=True)
     page.get_by_role("button", name="Sign out", exact=True).click()
     expect(workspace).to_be_hidden()
+
+
+def recovery(page, base):
+    page.goto(base + "/account#type=recovery&token_hash=" + RECOVERY_HASH)
+    page.get_by_role("button", name="Continue password reset", exact=True).click()
+    page.locator("#recovery-password-form").wait_for(state="visible")
+
+
+def test_recovery_request_does_not_disclose_account_existence(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, calls, state = account_browser
+    messages = []
+    for email, error in (("a@example.com", False), ("missing@example.com", True)):
+        state["recovery_error"] = error
+        page.goto(base + "/login")
+        page.get_by_role("button", name="Forgot password?", exact=True).click()
+        form = page.locator("#recovery-request-form")
+        form.get_by_label("Email", exact=True).fill(email)
+        form.get_by_role("button", name="Send reset email", exact=True).click()
+        expect(page.get_by_role("status")).to_contain_text("If this account can receive")
+        messages.append(page.get_by_role("status").inner_text())
+        expect(form.get_by_label("Email", exact=True)).to_have_value("")
+        expect(page.locator("#personal-workspace")).to_be_hidden()
+    assert messages[0] == messages[1]
+    assert [item["email"] for item in state["recovery_requests"]] == [
+        "a@example.com",
+        "missing@example.com",
+    ]
+    assert all("redirect_to=" in url for url in calls)
+    assert "private-upstream-detail" not in page.content()
+
+
+def test_recovery_requires_confirmation_updates_password_and_never_loads_plans(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, calls, state = account_browser
+    workspace_requests = []
+    page.on(
+        "request",
+        lambda request: (
+            workspace_requests.append(request.url)
+            if "/api/v2/" in request.url and not request.url.endswith("/auth/config")
+            else None
+        ),
+    )
+    page.goto(base + "/account#type=recovery&token_hash=" + RECOVERY_HASH)
+    expect(page.get_by_role("status")).to_contain_text("Confirm your password reset")
+    assert page.url == base + "/account" and not calls
+    page.get_by_role("button", name="Continue password reset", exact=True).click()
+    form = page.locator("#recovery-password-form")
+    expect(form).to_be_visible()
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+    form.get_by_label("New password", exact=True).fill("new-private-password-9371")
+    form.get_by_label("Confirm new password", exact=True).fill("does-not-match-9371")
+    form.get_by_role("button", name="Save new password", exact=True).click()
+    expect(page.get_by_role("status")).to_have_text("Passwords must match.")
+    assert not state["password_updates"]
+    state["update_error"] = 422
+    form.get_by_label("Confirm new password", exact=True).fill("new-private-password-9371")
+    form.get_by_role("button", name="Save new password", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("Try a different password")
+    expect(form.get_by_label("New password", exact=True)).to_have_value("")
+    assert "private-upstream-detail" not in page.content()
+    state["update_error"] = 0
+    form.get_by_label("New password", exact=True).fill("new-private-password-9371")
+    form.get_by_label("Confirm new password", exact=True).fill("new-private-password-9371")
+    form.get_by_role("button", name="Save new password", exact=True).click()
+    expect(page.get_by_role("status")).to_have_text(
+        "Password changed. Sign in with your new password."
+    )
+    expect(page.locator("#login-form")).to_be_visible()
+    expect(form).to_be_hidden()
+    assert state["password"] == "new-private-password-9371"
+    assert not workspace_requests
+    assert page.evaluate("Object.keys(localStorage)") == []
+    assert page.evaluate("Object.keys(sessionStorage)") == []
+    # Supabase owns link consumption; replay must not authorize another password change.
+    page.goto(base + "/account#type=recovery&token_hash=" + RECOVERY_HASH)
+    page.get_by_role("button", name="Continue password reset", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("Reset link unavailable or expired")
+    expect(form).to_be_hidden()
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+
+
+@pytest.mark.parametrize("failure", ["recovery_expired", "update_expired", "logout_error"])
+def test_recovery_failure_and_revocation_are_explicit(account_browser, failure):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    if failure == "recovery_expired":
+        state[failure] = True
+        page.goto(base + "/account#type=recovery&token_hash=" + RECOVERY_HASH)
+        page.get_by_role("button", name="Continue password reset", exact=True).click()
+        expect(page.get_by_role("status")).to_contain_text("Reset link unavailable or expired")
+        assert not state["password_updates"]
+    else:
+        recovery(page, base)
+        state["update_error"] = 401 if failure == "update_expired" else 0
+        state["logout_error"] = failure == "logout_error"
+        form = page.locator("#recovery-password-form")
+        form.get_by_label("New password", exact=True).fill("new-private-password-9371")
+        form.get_by_label("Confirm new password", exact=True).fill("new-private-password-9371")
+        form.get_by_role("button", name="Save new password", exact=True).click()
+        expect(page.get_by_role("status")).to_contain_text(
+            "Reset session expired"
+            if failure == "update_expired"
+            else "Remote session revocation could not be confirmed"
+        )
+    expect(page.locator("#recovery-password-form")).to_be_hidden()
+    expect(page.locator("#login-form")).to_be_visible()
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+    page.reload()
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "#type=signup&token_hash=" + RECOVERY_HASH,
+        "#type=recovery&token_hash=short",
+        "#type=recovery&token_hash=" + RECOVERY_HASH + "&token_hash=" + RECOVERY_HASH,
+        "?token_hash=" + RECOVERY_HASH + "&type=recovery",
+        "#access_token=untrusted&refresh_token=untrusted&type=recovery",
+    ],
+)
+def test_untrusted_recovery_urls_are_scrubbed_without_auth_requests(account_browser, suffix):
+    from playwright.sync_api import expect
+
+    page, base, _, calls, _ = account_browser
+    page.goto(base + "/account" + suffix)
+    expect(page.get_by_role("status")).to_contain_text("Sign in to continue")
+    assert page.url == base + "/account" and not calls
+    expect(page.locator("#recovery-confirm")).to_be_hidden()
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+
+
+def test_recovery_disabled_configuration_cannot_exchange_a_link(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, calls, _ = account_browser
+    page.route(
+        "**/api/v2/auth/config",
+        lambda route: route.fulfill(
+            json={
+                "url": f"https://{REF}.supabase.co",
+                "publishable_key": "sb_publishable_fixture",
+                "plan_creation_enabled": True,
+                "password_recovery_enabled": False,
+            }
+        ),
+    )
+    page.goto(base + "/account#type=recovery&token_hash=" + RECOVERY_HASH)
+    expect(page.get_by_role("status")).to_contain_text("Password recovery is not available")
+    expect(page.get_by_role("button", name="Forgot password?", exact=True)).to_be_hidden()
+    expect(page.locator("#recovery-confirm")).to_be_hidden()
+    expect(page.locator("#login-form")).to_be_visible()
+    assert not calls and page.url == base + "/account"
