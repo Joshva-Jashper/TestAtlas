@@ -730,6 +730,12 @@ def test_recovery_request_does_not_disclose_account_existence(account_browser):
     for email, error in (("a@example.com", False), ("missing@example.com", True)):
         state["recovery_error"] = error
         page.goto(base + "/login")
+        expect(page.get_by_role("status")).to_contain_text("Sign in to open your workspace")
+        login_email = page.locator("#login-form").get_by_label("Email", exact=True)
+        login_email.fill(email)
+        page.get_by_role("link", name="Skip to account").focus()
+        page.keyboard.press("Enter")
+        expect(login_email).to_have_value(email)
         page.get_by_role("button", name="Forgot password?", exact=True).click()
         form = page.locator("#recovery-request-form")
         form.get_by_label("Email", exact=True).fill(email)
@@ -793,10 +799,20 @@ def test_recovery_requires_confirmation_updates_password_and_never_loads_plans(a
     assert page.evaluate("Object.keys(sessionStorage)") == []
     # Supabase owns link consumption; replay must not authorize another password change.
     page.goto(base + "/account#type=recovery&token_hash=" + RECOVERY_HASH)
+    expect(page.get_by_role("status")).to_contain_text("Confirm your password reset")
     page.get_by_role("button", name="Continue password reset", exact=True).click()
     expect(page.get_by_role("status")).to_contain_text("Reset link unavailable or expired")
     expect(form).to_be_hidden()
     expect(page.locator("#personal-workspace")).to_be_hidden()
+    # A completed reset must also change the credential accepted on normal sign-in.
+    login_form = page.locator("#login-form")
+    login_form.get_by_label("Email", exact=True).fill("a@example.com")
+    login_form.get_by_label("Password", exact=True).fill(PASSWORD)
+    login_form.get_by_role("button", name="Sign in", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("Unable to sign in")
+    login_form.get_by_label("Password", exact=True).fill("new-private-password-9371")
+    login_form.get_by_role("button", name="Sign in", exact=True).click()
+    expect(page.locator("#personal-workspace")).to_be_visible()
 
 
 @pytest.mark.parametrize("failure", ["recovery_expired", "update_expired", "logout_error"])

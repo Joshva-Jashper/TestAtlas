@@ -15,6 +15,11 @@ let recoveryHash = !location.search && [...recoveryParams.keys()].length === 2 &
 const recoveryLink = recoveryHash !== null;
 recoveryParams.delete('token_hash');
 history.replaceState(null, '', location.pathname);
+// Opening another email link in this tab can be a same-document navigation.
+// Start afresh so no workspace/reset session survives into that recovery flow.
+window.addEventListener('hashchange', () => {
+  if (location.hash !== '#account-content') location.reload();
+});
 let config, client, subscription, generation = 0, cursor = null;
 let recoveryVerified = false;
 function recoveryScreen(id) {
