@@ -228,3 +228,5 @@ release approval and activation remain explicit decisions.
 Account entry is available at `/login` and `/register` when Supabase Auth and PostgreSQL are configured. See [personal account setup](docs/account-workspace.md) for email confirmation, tab-only sessions and current workspace scope.
 
 Signed-in users can now [create private repository plans, review pinned public or private source and compile selected proposals](docs/personal-source-review.md) into a separate owned plan. Compilation preserves the reviewed revision and does not execute tests.
+
+The personal source-review screen also supports [request-only AI drafting](docs/personal-source-review.md#bring-your-own-ai-model) with a chosen registered provider and exact model ID. Sharing source is explicit, generated expectations require review, and concurrent refreshes invalidate older drafts.

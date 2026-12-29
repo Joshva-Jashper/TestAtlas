@@ -117,12 +117,15 @@ async function loadPlans(append = false) {
   $('more-plans').hidden = !cursor;
   status($('personal-plans').children.length ? 'Your saved plans are ready.' : 'No saved plans yet.');
 }
+let sourceProviders = [];
 let reviewPlan = null, reviewRun = null, revision = null, reviewSequence = 0, sourceBusy = false;
 const sourceStatus = message => { $('source-status').textContent = message; };
 function currentReview(stamp, sequence) { return stamp === generation && sequence === reviewSequence; }
 function closeReview() {
   reviewSequence++; reviewPlan = null; reviewRun = null; revision = null; sourceBusy = false;
   $('source-review').hidden = true;
+  $('ai-proposal-form').reset(); $('ai-proposal-form').hidden = true;
+  $('ai-fields').disabled = true; sourceProviders = []; $('ai-provider').replaceChildren();
   clearPrivateAccess('private-review-access');
   $('private-review-access').hidden = true; $('private-review-access').disabled = true;
   $('source-reviewed').checked = false; $('compile-source').disabled = true;
@@ -133,6 +136,7 @@ function compilationControls() {
   const count = document.querySelectorAll('#source-proposals input:checked').length;
   $('compile-source').disabled = sourceBusy || !revision || !config.plan_creation_enabled ||
     !count || count > 25 || !$('source-reviewed').checked;
+  $('ai-fields').disabled = sourceBusy || !revision || !config.plan_creation_enabled || !sourceProviders.length;
 }
 function textElement(tag, text) {
   const node = document.createElement(tag); node.textContent = text; return node;
@@ -146,7 +150,8 @@ function renderReview(data) {
   $('source-reviewed').checked = false;
   for (const id of ['source-files', 'source-evidence', 'source-proposals', 'source-warnings']) $(id).replaceChildren();
   $('source-summary').textContent = analysis.repository + ' · commit ' + analysis.commit_sha +
-    ' · omitted files: ' + analysis.omitted_file_count;
+    ' · omitted files: ' + analysis.omitted_file_count +
+    ' · proposals: ' + proposals.provider + ' / ' + proposals.model;
   for (const path of analysis.selected_files) $('source-files').append(textElement('li', path));
   for (const warning of analysis.warnings) $('source-warnings').append(textElement('li', warning));
   const citations = new Map();
@@ -165,7 +170,7 @@ function renderReview(data) {
     const label = document.createElement('label'), checkbox = document.createElement('input');
     checkbox.type = 'checkbox'; checkbox.value = item.case_id; checkbox.disabled = !item.supported;
     checkbox.addEventListener('change', () => { $('source-reviewed').checked = false; compilationControls(); });
-    label.append(checkbox, document.createTextNode(' ' + proposal.title));
+    label.append(checkbox, document.createTextNode(' ' + proposal.goal));
     row.append(label, textElement('p', proposal.expected_behavior),
       textElement('p', 'Expectation basis: ' + proposal.expectation_basis +
         ' · Evidence: ' + proposal.evidence_ids.join(', ')));
@@ -193,14 +198,27 @@ async function openReview(plan) {
   const isPrivate = plan.repository_access === 'private';
   $('private-review-access').hidden = !isPrivate;
   $('private-review-access').disabled = !isPrivate || !config.plan_creation_enabled;
-  $('analyze-source').disabled = !config.plan_creation_enabled;
+  $('analyze-source').disabled = true;
   sourceStatus('Loading saved review…');
   try {
     const response = await api('/runs/' + reviewRun + '/source-review', {}, true);
     const data = response.status === 404 ? null : await response.json();
     if (!currentReview(stamp, sequence)) return;
     if (data) renderReview(data); else sourceStatus('No saved review. Analyze the pinned source to begin.');
+    if (config.plan_creation_enabled) {
+      const available = await (await api('/source-providers')).json();
+      if (!currentReview(stamp, sequence)) return;
+      sourceProviders = available.providers.filter(item => /^[a-z][a-z0-9_-]{0,39}$/.test(item.id) &&
+        ['openai', 'anthropic', 'google'].includes(item.protocol));
+      for (const item of sourceProviders) {
+        const option = document.createElement('option'); option.value = item.id;
+        option.textContent = item.id; $('ai-provider').append(option);
+      }
+      $('ai-proposal-form').hidden = !sourceProviders.length;
+      providerFormat(); compilationControls();
+    }
   } catch { if (currentReview(stamp, sequence)) sourceStatus('Source review unavailable. Reload or analyze again.'); }
+  finally { if (currentReview(stamp, sequence)) $('analyze-source').disabled = sourceBusy || !config.plan_creation_enabled; }
 }
 $('close-source-review').addEventListener('click', closeReview);
 $('reload-source').addEventListener('click', () => { if (reviewPlan && !sourceBusy) openReview(reviewPlan); });
@@ -212,6 +230,7 @@ $('analyze-source').addEventListener('click', async () => {
   const payload = isPrivate ? {github_token: $('review-github-token').value,
     allow_private_source: $('review-private-consent').checked} : {};
   clearPrivateAccess('private-review-access');
+  $('ai-key').value = ''; $('ai-consent').checked = false;
   const stamp = generation, sequence = ++reviewSequence;
   revision = null; sourceBusy = true; compilationControls(); $('analyze-source').disabled = true;
   $('source-reviewed').checked = false;
@@ -222,6 +241,42 @@ $('analyze-source').addEventListener('click', async () => {
     if (currentReview(stamp, sequence)) renderReview(data);
   } catch { if (currentReview(stamp, sequence)) sourceStatus(isPrivate ? 'Private source refresh unavailable. Reload the saved review or re-enter access.' : 'Source analysis unavailable. Please try again.'); }
   finally {
+    if (currentReview(stamp, sequence)) {
+      sourceBusy = false; $('analyze-source').disabled = !config.plan_creation_enabled; compilationControls();
+    }
+  }
+});
+function providerFormat() {
+  const native = sourceProviders.find(item => item.id === $('ai-provider').value)?.protocol !== 'openai';
+  $('ai-format').disabled = native;
+  if (native) $('ai-format').value = 'default';
+}
+$('ai-provider').addEventListener('change', () => {
+  providerFormat(); $('ai-key').value = ''; $('ai-consent').checked = false;
+});
+for (const id of ['ai-model', 'ai-format']) $(id).addEventListener('input', () => { $('ai-consent').checked = false; });
+$('ai-proposal-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (sourceBusy || !reviewRun || !revision || !config.plan_creation_enabled || !form.reportValidity()) return;
+  const payload = {...revision, provider: $('ai-provider').value, model: $('ai-model').value,
+    api_format: $('ai-format').value, api_key: $('ai-key').value,
+    share_source_with_ai: $('ai-consent').checked};
+  $('ai-key').value = ''; $('ai-consent').checked = false;
+  const stamp = generation, sequence = ++reviewSequence, run = reviewRun;
+  sourceBusy = true; revision = null; $('source-reviewed').checked = false;
+  for (const field of document.querySelectorAll('#source-proposals input:checked')) field.checked = false;
+  $('analyze-source').disabled = true; compilationControls();
+  sourceStatus('Drafting proposals with your selected model…');
+  try {
+    const response = await api('/runs/' + run + '/source-proposals', {method: 'POST', body: JSON.stringify(payload)});
+    if (!currentReview(stamp, sequence)) return;
+    const data = await response.json();
+    if (currentReview(stamp, sequence)) renderReview(data);
+  } catch {
+    if (currentReview(stamp, sequence)) sourceStatus('AI proposals unavailable. Reload the saved review before trying again.');
+  } finally {
+    payload.api_key = '';
     if (currentReview(stamp, sequence)) {
       sourceBusy = false; $('analyze-source').disabled = !config.plan_creation_enabled; compilationControls();
     }

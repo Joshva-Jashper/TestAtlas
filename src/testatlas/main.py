@@ -24,6 +24,7 @@ from testatlas.api.private_repositories import router as private_repository_rout
 from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
 from testatlas.api.source_plans import router as source_plans_router
+from testatlas.api.tenant_ai_proposals import router as tenant_ai_router
 from testatlas.api.tenant_private_repositories import router as tenant_private_router
 from testatlas.api.tenant_reads import router as tenant_reads_router
 from testatlas.api.tenant_source_plans import router as tenant_source_router
@@ -229,6 +230,7 @@ def create_app(
     app.include_router(tenant_reads_router)
     app.include_router(tenant_source_router)
     app.include_router(tenant_private_router)
+    app.include_router(tenant_ai_router)
     app.include_router(runs_router)
     app.include_router(private_repository_router)
     app.include_router(evidence_download_router)

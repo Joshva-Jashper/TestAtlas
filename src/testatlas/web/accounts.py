@@ -88,6 +88,22 @@ New source reads require a fresh request-only credential.</p></fieldset>
 <button type="button" id="close-source-review">Close review</button>
 <p id="source-summary"></p><ul id="source-files"></ul><ul id="source-warnings"></ul>
 <div id="source-evidence"></div>
+<form id="ai-proposal-form" hidden><fieldset id="ai-fields" disabled>
+<legend>Draft proposals with your model</legend>
+<p class="account-note">Send this saved analysis, including its source excerpts, to your chosen
+provider. This can include private repository content. Your API key is used only for this
+request. Model proposals still need your review; no tests run here.</p>
+<label>AI provider<select id="ai-provider" required></select></label>
+<label>Exact model ID<input id="ai-model" required maxlength="200" spellcheck="false"
+autocomplete="off"></label>
+<label>API format<select id="ai-format"><option value="default">Provider default</option>
+<option value="chat">Chat completions</option><option value="responses">Responses</option>
+</select></label>
+<label>Provider API key<input type="password" id="ai-key" required maxlength="8192"
+autocomplete="off" spellcheck="false"></label>
+<label><input type="checkbox" id="ai-consent" required>
+I authorize sharing this saved analysis with the selected AI provider.</label>
+<button id="generate-proposals">Generate AI proposals</button></fieldset></form>
 <form id="compile-form"><div id="source-proposals"></div>
 <label><input type="checkbox" id="source-reviewed" required>
 I reviewed the selected expectations and their source evidence.</label>

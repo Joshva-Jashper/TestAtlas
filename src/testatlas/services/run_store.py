@@ -337,13 +337,38 @@ class RunPlanStore:
         bind_source_proposals(analysis, batch.proposals, provider=batch.provider, model=batch.model)
         return plan, analysis, batch
 
-    def save_source_proposals(self, batch):
+    def save_source_proposals(self, batch, *, expected_digest=None):
         with self._connect() as db:
             current = db.execute(
                 "SELECT payload FROM source_analysis WHERE run_id = %s", (str(batch.run_id),)
             ).fetchone()
             if current is None or json.loads(current[0])["analysis_id"] != str(batch.analysis_id):
                 raise ValueError("Source analysis changed; generate proposals again.")
+            if expected_digest is not None:
+                from testatlas.domain.source_analysis import SourceAnalysis, bind_source_proposals
+
+                previous = db.execute(
+                    "SELECT payload FROM source_proposals WHERE run_id=%s", (str(batch.run_id),)
+                ).fetchone()
+                parent = db.execute(
+                    "SELECT payload FROM run_plans WHERE id=%s", (str(batch.run_id),)
+                ).fetchone()
+                analysis = SourceAnalysis.model_validate_json(current[0])
+                plan = SavedRunPlan.model_validate_json(parent[0]) if parent else None
+                if (
+                    previous is None
+                    or sha256(previous[0].encode()).hexdigest() != expected_digest
+                    or plan is None
+                    or plan.run_id != batch.run_id
+                    or analysis.run_id != batch.run_id
+                    or analysis.commit_sha != batch.commit_sha
+                    or plan.inventory.commit_sha != analysis.commit_sha
+                    or plan.inventory.repository != analysis.repository
+                ):
+                    raise ValueError("Source review changed; generate proposals again.")
+                bind_source_proposals(
+                    analysis, batch.proposals, provider=batch.provider, model=batch.model
+                )
             db.execute(
                 "INSERT INTO source_proposals VALUES (%s, %s) ON CONFLICT(owner_id,run_id) DO "
                 "UPDATE SET payload=excluded.payload",

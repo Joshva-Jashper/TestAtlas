@@ -14,12 +14,24 @@ An owned private plan uses the same review, citation and compilation screen. **A
 
 Source requests use a separate, repository-scoped GitHub client with redirects disabled. Private plans retain their access classification through compilation and bundle export. Tokens never enter the shared public client, stored plans, source reviews or bundles. This personal workflow does not offer private checkout or execution.
 
+## Bring your own AI model
+
+After loading a saved review, choose a registered **AI provider**, enter its exact model ID and a request-only provider key, and explicitly authorize sharing this saved analysis. The provider receives the bounded modules, facts and source evidence shown by the review, including private excerpts when the plan is private. GitHub credentials are not reused or sent to the model. The API key is cleared from the form before the request; changing providers also clears any unused key. Closing the review or signing out resets the form.
+
+Provider selection uses the server's existing native OpenAI, Anthropic and Google adapters and registered OpenAI-compatible endpoints. Users cannot supply a destination URL through this form. Native Anthropic and Google adapters use their default API format; OpenAI-compatible adapters can select chat completions or Responses. A particular provider/model still needs to support the structured output profile; the UI does not promise every model will accept it.
+
+**Generate AI proposals** replaces the saved proposals only after validating their citations and expected behavior against the saved analysis. It does not execute tests. Review the new expectations and confirm again before compiling. The key and source-sharing consent are not remembered between requests. Provider failures, oversized context and invalid output leave the saved review intact; use **Reload saved review** before trying again. Errors do not show provider responses or credentials.
+
+Draft requests include the analysis ID and proposal digest the user reviewed. The API checks them before sending data to the provider and again under the owner's PostgreSQL write lock before saving. A newer analysis or proposal batch wins over an older request still waiting for its model response. Source refresh restores deterministic proposals; previous selections cannot compile against a replaced batch.
+
 ## API
 
 All routes require a bearer identity verified online against the configured Supabase project. HTTP Basic credentials and client-supplied owner IDs never select a tenant.
 
 | Method | Route | Behavior |
 | --- | --- | --- |
+| GET | `/api/v2/source-providers` | Verified account; registered provider IDs/protocols only, no endpoint URLs or credentials |
+| POST | `/api/v2/runs/{run_id}/source-proposals` | Analysis ID, proposal digest, provider, model, API format, request-only key and strict source-sharing consent |
 | POST | `/api/v2/private-repositories/runs` | Repository URL, request-only `github_token` and strict `allow_private_source: true` |
 | POST | `/api/v2/runs/{run_id}/private-source-review` | Request-only token and consent; fresh bounded private source read |
 | GET | `/api/v2/runs/{run_id}/source-review` | One saved analysis/proposals/compiler-preview snapshot |
@@ -32,4 +44,4 @@ The saved parent plan, analysis and proposals are read together in a repeatable-
 
 Source selection retains the existing eight-file, 24 KiB-per-file profile, four parallel reads and total GitHub deadline. Source bodies and upstream/storage error text are not reflected in API errors. The browser uses text nodes for repository-controlled content and discards late review responses after changing runs or signing out.
 
-This slice derives proposals from supported source contracts and observations. Personal BYOK/AI generation, execution, evidence controls and hosted-user acceptance remain separate follow-up work. Browser acceptance uses real disposable PostgreSQL with mocked Auth and GitHub; it does not claim a live hosted Supabase login or execution against arbitrary repositories.
+This slice derives proposals from supported source contracts and observations. Personal execution, evidence controls and hosted-user/provider acceptance remain separate follow-up work. Browser acceptance uses real disposable PostgreSQL with mocked Auth and GitHub; it does not claim a live hosted Supabase login or execution against arbitrary repositories.
