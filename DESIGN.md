@@ -26,6 +26,12 @@ The two areas of emphasis are source citations and the outcome ledger. A monospa
 
 Fonts are deliberately platform-native and require no CDN, network request or additional license asset. Cobalt marks primary actions and selection. Passed/failed/blocked colors carry recorded meaning only. Static neutral surfaces replace the lavender intake wash; secondary actions use outlines and surface changes.
 
+## Visual character refinement
+
+A compact atlas/check seal gives the masthead a product identity. Authentication pairs an editorial introduction with a three-stage evidence-trail illustration: source, expectations, recorded outcomes. These are process labels, never fabricated result data. The form sits on a subtly raised white surface.
+
+The signed-in workspace uses a two-column desktop composition: repository intake on the left and the real saved-plan library on the right. Repository cards expose suite/access badges, repository identity, the actual plan UUID and grouped actions. Source and execution open below in full-width dossiers with chapter rules, dark code excerpts and a distinct recorded-result ledger. Mobile stacks the same DOM workflow with wrapping controls and identifiers. No dashboard metrics, new navigation or network assets are introduced.
+
 ## Composition and behaviour
 
 Authentication uses a focused two-column introduction/form composition. After successful identity verification, the `workspace-open` body class changes it into a fluid workspace. Logout and expired-session cleanup remove this class alongside the existing private DOM state. The account introduction retains product identity without taking half the signed-in screen.
