@@ -406,6 +406,8 @@ async function loadJobs() {
   executionStatus(executionPlan.repository_access === 'private' ?
     'Private execution requires immediate credentials and cannot use this queue.' :
     !executionEnabled ? 'New execution requests are disabled. Saved results and cancellation remain available.' :
+    !executionPlan.tests.length ? 'This plan has no executable tests. Review source and compile checks first.' :
+    executionPlan.tests.length > 25 ? 'This queue supports up to 25 tests per plan.' :
     data.items.length ? 'Jobs loaded. Refresh to check for worker updates.' : 'No jobs yet. Queue tests to save a request.');
 }
 async function openExecution(plan) {

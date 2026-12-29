@@ -22,8 +22,11 @@ from testatlas.ai.source_planning import SourceProposalSet
 from testatlas.config import Settings
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent, StoredArtifact
 from testatlas.domain.execution import TestOutcome as Outcome
+from testatlas.domain.modules import discover_repository_modules
+from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.main import create_app
 from testatlas.services.execution_jobs import ExecutionJobStore
+from testatlas.services.smoke_suite import build_run_plan
 from testatlas.services.source_analysis import contract_proposals
 
 pytestmark = pytest.mark.skipif(
@@ -39,7 +42,16 @@ MODEL_KEY = "request-only-browser-model-key"
 def account_browser(tmp_path, launch_dashboard_browser):
     playwright = pytest.importorskip("playwright.sync_api")
     owners = [owner_for(tmp_path / name) for name in ("a", "b")]
-    saved = [plan(i + 1) for i in range(2)]
+    seeds = [plan(i + 1) for i in range(2)]
+    inventory = discover_repository_modules(
+        GitHubRepositoryRef("example", "fixture"), "a" * 40, ("app/page.tsx",)
+    )
+    saved = [
+        build_run_plan(seed.run_id, inventory, seed.setup).model_copy(
+            update={"created_at": seed.created_at}
+        )
+        for seed in seeds
+    ]
     for owner, item in zip(owners, saved, strict=True):
         store_for(owner).save(item)
     tokens, calls, state = {}, [], {"short": False, "logout_error": False}
