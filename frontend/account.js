@@ -365,10 +365,14 @@ for (const [id, append] of [['reload-plans', false], ['more-plans', true]]) {
 }
 
 let executionLoadSequence = 0, executionResultSequence = 0;
+let executionHistorySequence = 0, executionHistoryCursor = null, executionHistoryBusy = false;
 let executionPlan = null, executionSequence = 0, executionBusy = false, executionEnabled = false;
 function currentExecution(stamp, sequence) { return stamp === generation && sequence === executionSequence; }
 function executionStatus(message) { $('execution-status').textContent = message; }
 function closeExecution() {
+  executionHistorySequence++; executionHistoryCursor = null; executionHistoryBusy = false;
+  $('execution-history').replaceChildren(); $('execution-history-status').textContent = '';
+  $('older-executions').hidden = true; $('refresh-history').disabled = false;
   executionSequence++; executionLoadSequence++; executionResultSequence++; executionPlan = null; executionBusy = false; executionEnabled = false;
   $('execution-workspace').hidden = true; $('execution-jobs').replaceChildren();
   $('execution-result').replaceChildren(); $('worker-contact').textContent = ''; executionStatus('');
@@ -414,8 +418,47 @@ async function openExecution(plan) {
   closeReview(); closeExecution(); executionPlan = plan; $('execution-workspace').hidden = false;
   $('execution-heading').focus(); executionStatus('Loading jobs…');
   const stamp = generation, sequence = executionSequence;
-  try { await loadJobs(); } catch { if (currentExecution(stamp, sequence)) executionStatus('Jobs unavailable. Refresh to try again.'); }
+  await Promise.all([loadHistory(), (async () => {
+    try { await loadJobs(); } catch { if (currentExecution(stamp, sequence)) executionStatus('Jobs unavailable. Refresh to try again.'); }
+  })()]);
 }
+async function loadHistory(append = false) {
+  if (!executionPlan || executionHistoryBusy) return;
+  const stamp = generation, sequence = executionSequence, historySequence = ++executionHistorySequence;
+  const run = executionPlan.run_id, cursor = append ? executionHistoryCursor : null;
+  const current = () => currentExecution(stamp, sequence) && historySequence === executionHistorySequence;
+  executionHistoryBusy = true; $('refresh-history').disabled = true; $('older-executions').disabled = true;
+  $('execution-history-status').textContent = 'Loading execution history…';
+  try {
+    const data = await (await api('/runs/' + run + '/executions' + (cursor ? '?before=' + encodeURIComponent(cursor) : ''))).json();
+    if (!current()) return;
+    if (!Array.isArray(data.items) || data.items.some(item => item.run_id !== run || !uuid.test(item.attempt_id)) ||
+        new Set(data.items.map(item => item.attempt_id)).size !== data.items.length ||
+        (data.next_before !== null && (!uuid.test(data.next_before) || data.next_before !== data.items.at(-1)?.attempt_id || data.next_before === cursor))) throw new Error();
+    const seen = new Set(append ? Array.from($('execution-history').children, row => row.dataset.attempt) : []);
+    if (data.items.some(item => seen.has(item.attempt_id))) throw new Error();
+    const rows = data.items.map(item => {
+      const row = textElement('li', item.started_at + ' · ' + item.status +
+        ' · passed: ' + item.counts.passed + ' · failed: ' + item.counts.failed +
+        ' · skipped: ' + item.counts.skipped + ' · not recorded: ' + item.counts.not_recorded +
+        (item.evidence_expired ? ' · evidence expired' : ''));
+      row.dataset.attempt = item.attempt_id;
+      const open = textElement('button', 'Open attempt ' + item.attempt_id); open.type = 'button';
+      open.addEventListener('click', () => showResult(run, item.attempt_id)); row.append(open); return row;
+    });
+    if (!append) $('execution-history').replaceChildren();
+    $('execution-history').append(...rows); executionHistoryCursor = data.next_before;
+    $('older-executions').hidden = !executionHistoryCursor;
+    $('execution-history-status').textContent = $('execution-history').children.length ?
+      'Saved attempts loaded. Queued jobs without an attempt are listed above.' : 'No saved attempts yet.';
+  } catch {
+    if (current()) $('execution-history-status').textContent = 'History unavailable. Refresh or retry loading older attempts.';
+  } finally {
+    if (current()) { executionHistoryBusy = false; $('refresh-history').disabled = false; $('older-executions').disabled = false; }
+  }
+}
+$('refresh-history').addEventListener('click', () => loadHistory());
+$('older-executions').addEventListener('click', () => { if (executionHistoryCursor) loadHistory(true); });
 async function changeJob(suffix) {
   if (!executionPlan || executionBusy) return;
   const stamp = generation, sequence = executionSequence, run = executionPlan.run_id;
@@ -463,6 +506,52 @@ async function showResult(run, attemptId) {
       });
       $('execution-result').append(download);
     }
+    const explain = textElement('button', 'Show explanation'); explain.type = 'button';
+    const explanation = document.createElement('section'); explanation.id = 'execution-explanation';
+    explain.addEventListener('click', async () => {
+      explain.disabled = true; explanation.replaceChildren(textElement('p', 'Loading explanation…'));
+      try {
+        const data = await (await api('/runs/' + run + '/executions/' + attemptId + '/explanation')).json();
+        if (!current()) return;
+        const report = data.report;
+        if (report.run_id !== run || report.attempt_id !== attemptId) throw new Error();
+        explanation.replaceChildren(textElement('h4', 'Recorded observations'), textElement('p', report.summary));
+        if (report.safety_hold) explanation.append(textElement('p', 'Cleanup needs operator review.'));
+        for (const limitation of report.limitations) explanation.append(textElement('p', limitation));
+        function hypotheses(items) {
+          for (const item of items) {
+            explanation.append(textElement('h5', 'Unconfirmed: ' + item.title), textElement('p', item.description));
+            const checks = document.createElement('ul');
+            for (const check of item.checks) checks.append(textElement('li', check));
+            explanation.append(checks);
+          }
+        }
+        hypotheses(report.run_hypotheses);
+        for (const item of report.cases) {
+          explanation.append(textElement('h5', item.title), textElement('p', item.summary)); hypotheses(item.hypotheses);
+        }
+        const facts = document.createElement('ul');
+        for (const fact of report.facts) facts.append(textElement('li', fact.kind + ': ' + fact.text));
+        explanation.append(facts);
+      } catch { if (current()) explanation.replaceChildren(textElement('p', 'Explanation unavailable. Refresh the saved result.')); }
+      finally { explain.disabled = false; }
+    });
+    const reportDownload = textElement('button', 'Download execution report'); reportDownload.type = 'button';
+    reportDownload.addEventListener('click', async () => {
+      reportDownload.disabled = true;
+      try {
+        const response = await api('/runs/' + run + '/executions/' + attemptId + '/report');
+        const blob = await response.blob();
+        if (!current()) return;
+        if (blob.size > 2 * 1024 * 1024) throw new Error();
+        const url = URL.createObjectURL(blob), link = document.createElement('a');
+        link.href = url; link.download = 'testatlas-' + run + '-' + attemptId + '.html'; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch { if (current()) executionStatus('Execution report unavailable. Refresh the result.'); }
+      finally { reportDownload.disabled = false; }
+    });
+    $('execution-result').append(explain, reportDownload, textElement('p',
+      'The report contains saved metadata and may include private names, titles and paths. Review it before sharing.'), explanation);
     executionStatus('Saved result loaded.');
   } catch { if (current()) executionStatus('Result unavailable. Refresh jobs to try again.'); }
 }
@@ -471,7 +560,9 @@ $('close-execution').addEventListener('click', closeExecution);
 $('refresh-jobs').addEventListener('click', async () => {
   if (!executionPlan || executionBusy) return;
   const stamp = generation, sequence = executionSequence;
-  try { await loadJobs(); } catch { if (currentExecution(stamp, sequence)) executionStatus('Jobs unavailable. Refresh to try again.'); }
+  await Promise.all([loadHistory(), (async () => {
+    try { await loadJobs(); } catch { if (currentExecution(stamp, sequence)) executionStatus('Jobs unavailable. Refresh to try again.'); }
+  })()]);
 });
 
 $('plan-form').addEventListener('submit', async event => {

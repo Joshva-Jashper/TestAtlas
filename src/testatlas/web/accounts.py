@@ -118,7 +118,11 @@ must process it. A queued or blocked job is not a passed test.</p>
 <button type="button" id="queue-tests" disabled>Queue tests</button>
 <button type="button" id="refresh-jobs">Refresh jobs</button>
 <button type="button" id="close-execution">Close execution</button>
-<ul id="execution-jobs"></ul><div id="execution-result"></div>
+<ul id="execution-jobs"></ul>
+<h4>Execution history</h4><p id="execution-history-status" role="status" aria-live="polite"></p>
+<button type="button" id="refresh-history">Refresh history</button>
+<ul id="execution-history"></ul><button type="button" id="older-executions" hidden>
+Load older attempts</button><div id="execution-result"></div>
 </section></section></section></main>
 <script src="/assets/account.js" defer></script></body></html>"""
     )
