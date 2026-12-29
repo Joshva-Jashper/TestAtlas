@@ -11,10 +11,13 @@ REF = "a" * 20
 KEY = "sb_publishable_fixture"
 
 
-def application(*, storage=True, creation=False):
+def application(*, storage=True, creation=False, recovery=False):
     app = create_app(
         settings=Settings(
-            _env_file=None, tenant_project_ref=REF, tenant_publishable_key=SecretStr(KEY)
+            _env_file=None,
+            tenant_project_ref=REF,
+            tenant_publishable_key=SecretStr(KEY),
+            tenant_password_recovery_enabled=recovery,
         )
     )
     app.state.tenant_postgres_connection_factory = object() if storage else None
@@ -49,6 +52,7 @@ def test_config_contains_only_validated_public_settings():
             "url": f"https://{REF}.supabase.co",
             "publishable_key": KEY,
             "plan_creation_enabled": True,
+            "password_recovery_enabled": False,
         }
         assert response.headers["cache-control"] == "no-store"
         assert client.get("/", follow_redirects=False).headers["location"] == "/account"
@@ -71,3 +75,8 @@ def test_account_routes_do_not_accept_passwords_or_owner_ids_as_api_input():
     with TestClient(application()) as client:
         response = client.post("/account", data={"password": "private-fixture", "owner_id": "x"})
         assert response.status_code == 405 and "private-fixture" not in response.text
+
+
+def test_recovery_must_be_explicitly_enabled_in_public_configuration():
+    with TestClient(application(recovery=True)) as client:
+        assert client.get("/api/v2/auth/config").json()["password_recovery_enabled"] is True

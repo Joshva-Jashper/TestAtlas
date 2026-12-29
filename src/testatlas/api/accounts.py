@@ -27,6 +27,7 @@ async def configuration(request: Request):
     return {
         **request.app.state.account_public_config,
         "plan_creation_enabled": request.app.state.tenant_plan_creation_enabled,
+        "password_recovery_enabled": request.app.state.tenant_password_recovery_enabled,
     }
 
 
