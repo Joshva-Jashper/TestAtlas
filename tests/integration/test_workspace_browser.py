@@ -104,6 +104,9 @@ def test_repository_intake_filters_setup_queue_mobile_and_errors(
                 storage = page.locator("[data-storage-policy]")
                 apply = page.get_by_role("button", name="Apply storage limit", exact=True)
                 apply.click()
+                playwright.expect(storage.locator("[role=status]")).to_contain_text(
+                    "authorize the change before applying"
+                )
                 assert app.state.run_plan_store.owner_id is not None
                 assert page.request.get(base + "/api/v1/evidence-storage").json()["revision"] == 0
                 page.get_by_role("button", name="Use 100 MiB", exact=True).click()

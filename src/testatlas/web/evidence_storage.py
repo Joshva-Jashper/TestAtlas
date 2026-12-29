@@ -69,6 +69,9 @@ def storage_page(capacity):
 SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
   const form = document.querySelector("[data-storage-policy]");
   if (!form) return;
+  // Handle missing consent inline: Firefox's native checkbox validation popup can
+  // consume the next click on a preset. Keep required semantics and numeric validation.
+  form.noValidate = true;
   const limit = form.elements.limit_bytes;
   const reviewed = form.elements.reviewed;
   const status = form.querySelector("[role=status]");
@@ -88,7 +91,13 @@ SCRIPT = r"""document.addEventListener("DOMContentLoaded", () => {
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (busy || stale || !form.reportValidity()) return;
+    if (busy || stale) return;
+    if (!reviewed.checked) {
+      status.textContent = "Review current usage and authorize the change before applying.";
+      reviewed.focus();
+      return;
+    }
+    if (!form.reportValidity()) return;
     reviewed.checked = false;
     const revision = Number(form.dataset.revision);
     const value = Number(limit.value);

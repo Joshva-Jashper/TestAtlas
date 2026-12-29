@@ -654,6 +654,7 @@ def test_workbench_desktop_mobile_and_keyboard_layout(account_browser):
     login(page, base)
     workspace = page.locator("#personal-workspace")
     expect(workspace).to_be_visible()
+    expect(page.locator("#personal-plans li")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     if output:
         page.screenshot(path=str(Path(output) / "02-workbench-desktop.png"), full_page=True)
