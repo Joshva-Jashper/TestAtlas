@@ -11,30 +11,84 @@ def account_page(*, register=False):
         "<title>Your account · TestAtlas</title><style>"
         + CSS
         + """
-.auth-shell{max-width:1040px;margin:48px auto;padding:20px;display:grid;
-grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px}
-.auth-shell fieldset{min-width:0;margin:12px 0;border:1px solid var(--line)}
+.auth-shell{max-width:1120px;margin:64px auto;padding:32px;display:grid;
+grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:64px;align-items:start}
+.auth-shell>section{min-width:0}.auth-shell .panel{margin:0;padding:32px}
+.auth-shell .account-intro{padding:32px 0}.account-intro h1{font-size:40px;
+max-width:520px;line-height:1.15;margin:24px 0;letter-spacing:-.02em;font-weight:500}
+.account-wordmark{font-size:18px;font-weight:600;margin:0;color:var(--ink)}
+.account-note{color:var(--muted);font-size:13px;line-height:1.6;max-width:72ch}
+.account-principle{border-left:2px solid var(--accent);padding-left:16px;margin-top:32px}
+.auth-shell fieldset{min-width:0;margin:24px 0;border:1px solid var(--line);
+border-radius:8px;padding:16px;background:#f7f8fa}
+.auth-shell legend{font-weight:500;padding:0 8px;color:var(--ink)}
 .auth-shell input,.auth-shell select{width:100%;box-sizing:border-box}
-.auth-shell input[type=checkbox]{width:auto}
-.auth-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.auth-shell input[type=checkbox]{width:18px;flex:none}
+.auth-shell label{display:block;margin:16px 0 8px;font-size:14px}
+.auth-shell label:has(input[type=checkbox]){display:flex;gap:8px;align-items:flex-start;
+font-weight:400;line-height:1.6}
+.auth-shell input[type=checkbox]{margin:4px 0 0}
+.auth-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;
+background:#f1f3f6;padding:16px;border-radius:4px;font-size:13px;line-height:1.6}
 .source-case,#source-evidence,#execution-result{overflow-wrap:anywhere}
-.source-case{border-top:1px solid var(--line);padding:10px 0}
-.auth-shell label{display:block;margin:14px 0}
+.source-case{border-top:1px solid var(--line);padding:16px 0}
 .auth-shell [hidden]{display:none!important}.auth-shell ul{padding-left:20px;overflow-wrap:anywhere}
-.auth-shell .account-intro{padding:24px}.account-intro h1{font-size:2.5rem;line-height:1.15}
-.account-note{color:var(--muted);font-size:.9rem}.auth-shell button{margin:8px 8px 8px 0}
-@media(max-width:680px){.auth-shell{grid-template-columns:minmax(0,1fr);margin:12px auto;gap:12px}}
+.auth-shell button{margin:8px 8px 8px 0;max-width:100%;overflow-wrap:anywhere}
+.auth-shell button[type=button],.auth-shell .row-action{background:#fff;
+color:var(--ink);border-color:#c9d1dc}
+.auth-shell button[type=button]:hover,.auth-shell .row-action:hover{background:#eef2f6;
+border-color:#a8b3c2;color:#202733}
+.auth-shell #queue-tests,.auth-shell #analyze-source{background:var(--accent);color:#fff;
+border-color:var(--accent)}
+.auth-shell #queue-tests:hover,.auth-shell #analyze-source:hover{background:#173da6}
+#account-status{color:#526072;font-size:14px;margin:0 0 24px;line-height:1.6}
+#personal-workspace>h2{font-size:28px;margin:0 0 16px}
+#plan-form{border-top:1px solid var(--line);padding-top:24px;margin:24px 0;max-width:720px}
+#personal-plans,#execution-jobs,#execution-history{list-style:none;padding:0;margin:16px 0 24px}
+#personal-plans>li,#execution-jobs>li,#execution-history>li{border-bottom:1px solid var(--line);
+padding:16px 0;min-width:0;line-height:1.6}
+.repository-name{display:block;font-size:16px;font-weight:500;margin-bottom:8px;
+color:var(--ink);overflow-wrap:anywhere}
+.row-actions{display:flex;flex-wrap:wrap;gap:8px}.auth-shell .row-actions button{margin:0}
+#source-review,#execution-workspace{border-top:1px solid var(--line);margin-top:32px;
+padding-top:32px}
+#source-heading,#execution-heading{font-size:24px;margin:0 0 16px}
+#source-summary,.identity-stamp{font-family:var(--mono);font-size:12px;color:#526072;
+line-height:1.8;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#source-evidence details{border:1px solid var(--line);padding:16px;margin:16px 0;border-radius:8px}
+#source-evidence summary{font-size:14px;font-weight:500}
+#execution-result{border-top:1px solid var(--line);padding-top:24px;margin-top:24px}
+#execution-result h4{font-size:20px;margin:8px 0 16px}
+#execution-explanation{border-left:2px solid #c5cedb;padding-left:16px;margin-top:24px}
+#execution-explanation h5{font-size:16px;margin:24px 0 8px}
+#execution-history-status,#source-status,#execution-status{font-size:14px;color:#526072;
+line-height:1.6;margin:16px 0}
+body.workspace-open .auth-shell{display:block;max-width:1480px;margin:0 auto;padding:32px}
+body.workspace-open .account-intro{padding:0 0 24px;border-bottom:1px solid var(--line);
+margin-bottom:24px;display:flex;gap:32px;justify-content:space-between;align-items:center}
+body.workspace-open .account-intro h1{display:none}
+body.workspace-open .account-intro>p:not(.account-wordmark){max-width:560px;margin:0}
+body.workspace-open .account-intro .account-principle{display:none}
+body.workspace-open .auth-shell>.panel{padding:32px}
+@media(min-width:1000px){body.workspace-open #personal-workspace{position:relative}
+body.workspace-open #sign-out{position:absolute;right:0;top:-8px}}
+@media(max-width:680px){.auth-shell{grid-template-columns:minmax(0,1fr);margin:16px auto;
+padding:16px;gap:24px}.auth-shell .account-intro{padding:8px 0}.account-intro h1{font-size:32px;
+margin:16px 0}.auth-shell .panel{padding:20px}.account-principle{margin-top:16px}
+body.workspace-open .auth-shell{padding:16px}body.workspace-open .auth-shell>.panel{padding:16px}
+body.workspace-open .account-intro{display:block;padding-bottom:16px}
+body.workspace-open .account-intro>p:not(.account-wordmark){margin-top:12px}}
 </style></head><body data-account-mode="""
         + '"'
         + mode
         + '"'
         + """>
 <a href="#account-content">Skip to account</a><main class="auth-shell" id="account-content">
-<section class="account-intro"><p>TESTATLAS</p><h1>Your tests.<br>Your workspace.</h1>
-<p>Plan checks for your repository and keep your saved work in your own account.</p>
-<p class="account-note">Review repository source, select supported checks
-and download reviewed plans.
-Execution remains available through the operator workspace.</p>
+<section class="account-intro"><p class="account-wordmark">TestAtlas</p>
+<h1>From repository<br>to recorded results</h1>
+<p>Review source, choose test expectations and inspect execution evidence in your own workspace.</p>
+<p class="account-note account-principle">Evidence before conclusions.<br>
+A saved plan is not a passed test. Review the source, then inspect the recorded outcome.</p>
 </section><section class="panel"><p id="account-status" role="status" aria-live="polite">
 Loading account…</p><noscript>JavaScript is required to sign in.</noscript>
 <div id="account-forms">

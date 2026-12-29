@@ -110,6 +110,7 @@ jobs:
         env:
           TESTATLAS_DASHBOARD_BROWSER: "1"
           TESTATLAS_BENCHMARK_OUTPUT: ${{ runner.temp }}/known-defects
+          TESTATLAS_DESIGN_OUTPUT: ${{ runner.temp }}/workbench-design
         run: uv run --no-sync pytest tests/integration/test_account_browser.py tests/integration/test_source_dashboard.py tests/integration/test_workspace_browser.py tests/integration/test_evidence_dashboard_browser.py tests/integration/test_private_workspace_browser.py tests/integration/test_contract_runner.py tests/integration/test_api_workflow_runner.py tests/integration/test_ui_select_options_browser.py tests/integration/test_live_select_browser.py tests/integration/test_checked_browser.py tests/integration/test_form_browser.py tests/integration/test_known_defects_browser.py --junitxml=${{ runner.temp }}/workspace-chromium.xml -q
 
       - name: Archive known-defect benchmark and synthetic evidence
@@ -120,6 +121,15 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           path: ${{ runner.temp }}/known-defects
+
+      - name: Archive controlled workbench design renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbench-design
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/workbench-design
 
       - name: Archive Chromium workspace and runner results
         if: always()

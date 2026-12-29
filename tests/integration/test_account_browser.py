@@ -636,3 +636,33 @@ def test_personal_history_pages_direct_attempts_explains_and_exports(account_bro
     login(page, base, "b@example.com")
     page.get_by_role("button", name="Execution", exact=True).click()
     expect(page.locator("#execution-history-status")).to_contain_text("No saved attempts yet")
+
+
+def test_workbench_desktop_mobile_and_keyboard_layout(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, _ = account_browser
+    output = os.environ.get("TESTATLAS_DESIGN_OUTPUT")
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(base + "/login")
+    expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_enabled()
+    if output:
+        Path(output).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(output) / "01-login-desktop.png"), full_page=True)
+    login(page, base)
+    workspace = page.locator("#personal-workspace")
+    expect(workspace).to_be_visible()
+    expect(page.locator("#personal-plans li")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if output:
+        page.screenshot(path=str(Path(output) / "02-workbench-desktop.png"), full_page=True)
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.get_by_role("button", name="Review source", exact=True).click()
+    expect(page.locator("#source-heading")).to_be_focused()
+    if output:
+        page.screenshot(path=str(Path(output) / "03-workbench-mobile.png"), full_page=True)
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(workspace).to_be_hidden()
