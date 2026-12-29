@@ -230,3 +230,5 @@ Account entry is available at `/login` and `/register` when Supabase Auth and Po
 Signed-in users can now [create private repository plans, review pinned public or private source and compile selected proposals](docs/personal-source-review.md) into a separate owned plan. Compilation preserves the reviewed revision and does not execute tests.
 
 The personal source-review screen also supports [request-only AI drafting](docs/personal-source-review.md#bring-your-own-ai-model) with a chosen registered provider and exact model ID. Sharing source is explicit, generated expectations require review, and concurrent refreshes invalidate older drafts.
+
+The personal workspace supports [queued public execution and owned results/evidence](docs/personal-execution.md), disabled by default. Dedicated workers remain explicitly scoped to an owner; enabling the API does not provision workers or enable private queued checkout.

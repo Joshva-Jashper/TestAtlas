@@ -38,7 +38,7 @@ privateIntakeMode();
 function clearWorkspace() {
   generation++;
   for (const controller of pending) controller.abort();
-  pending.clear(); cursor = null; closeReview();
+  pending.clear(); cursor = null; closeReview(); closeExecution();
   $('plan-form').reset(); privateIntakeMode(); clearPrivateAccess('private-plan-access');
   $('personal-plans').replaceChildren();
   $('personal-workspace').hidden = true;
@@ -111,7 +111,9 @@ async function loadPlans(append = false) {
     const review = document.createElement('button');
     review.type = 'button'; review.textContent = 'Review source';
     review.addEventListener('click', () => openReview(plan));
-    li.append(label, document.createTextNode(' '), download, review); $('personal-plans').append(li);
+    const execute = document.createElement('button'); execute.type = 'button'; execute.textContent = 'Execution';
+    execute.addEventListener('click', () => openExecution(plan));
+    li.append(label, document.createTextNode(' '), download, review, execute); $('personal-plans').append(li);
   }
   cursor = uuid.test(data.next_before || '') ? data.next_before : null;
   $('more-plans').hidden = !cursor;
@@ -192,6 +194,7 @@ function renderReview(data) {
     'Select up to 25 supported checks, then confirm your review.' : 'No supported checks. These observations need manual test design.');
 }
 async function openReview(plan) {
+  closeExecution();
   closeReview(); reviewPlan = plan; reviewRun = plan.run_id; $('source-review').hidden = false;
   $('source-heading').focus();
   const stamp = generation, sequence = reviewSequence;
@@ -360,6 +363,115 @@ for (const [id, append] of [['reload-plans', false], ['more-plans', true]]) {
     finally { $(id).disabled = false; }
   });
 }
+
+let executionLoadSequence = 0, executionResultSequence = 0;
+let executionPlan = null, executionSequence = 0, executionBusy = false, executionEnabled = false;
+function currentExecution(stamp, sequence) { return stamp === generation && sequence === executionSequence; }
+function executionStatus(message) { $('execution-status').textContent = message; }
+function closeExecution() {
+  executionSequence++; executionLoadSequence++; executionResultSequence++; executionPlan = null; executionBusy = false; executionEnabled = false;
+  $('execution-workspace').hidden = true; $('execution-jobs').replaceChildren();
+  $('execution-result').replaceChildren(); $('worker-contact').textContent = ''; executionStatus('');
+  $('queue-tests').disabled = true;
+}
+function queueControls() {
+  $('queue-tests').disabled = executionBusy || !executionEnabled || !executionPlan ||
+    executionPlan.repository_access === 'private' || !executionPlan.tests.length || executionPlan.tests.length > 25;
+}
+async function loadJobs() {
+  const stamp = generation, sequence = executionSequence, loadSequence = ++executionLoadSequence, run = executionPlan.run_id;
+  const [response, statusResponse] = await Promise.all([api('/runs/' + run + '/jobs'), api('/execution-status')]);
+  const data = await response.json(), observation = await statusResponse.json();
+  if (!currentExecution(stamp, sequence) || loadSequence !== executionLoadSequence) return;
+  if (!Array.isArray(data.items) || data.items.some(item => !uuid.test(item.job_id) || item.run_id !== run)) throw new Error();
+  executionEnabled = observation.enabled === true;
+  $('worker-contact').textContent = observation.queue.explanation;
+  $('execution-jobs').replaceChildren();
+  for (const job of data.items) {
+    const row = textElement('li', job.status + (job.cancel_requested ? ' · cancellation requested' : '') +
+      (job.reason_code ? ' · ' + job.reason_code : ''));
+    if (['queued', 'running'].includes(job.status)) {
+      const cancel = textElement('button', 'Cancel job'); cancel.type = 'button';
+      cancel.disabled = job.cancel_requested;
+      cancel.addEventListener('click', () => changeJob('/jobs/' + job.job_id + '/cancel'));
+      row.append(cancel);
+    }
+    if (uuid.test(job.attempt_id || '')) {
+      const show = textElement('button', 'View result'); show.type = 'button';
+      show.addEventListener('click', () => showResult(run, job.attempt_id)); row.append(show);
+    }
+    $('execution-jobs').append(row);
+  }
+  queueControls();
+  executionStatus(executionPlan.repository_access === 'private' ?
+    'Private execution requires immediate credentials and cannot use this queue.' :
+    !executionEnabled ? 'New execution requests are disabled. Saved results and cancellation remain available.' :
+    data.items.length ? 'Jobs loaded. Refresh to check for worker updates.' : 'No jobs yet. Queue tests to save a request.');
+}
+async function openExecution(plan) {
+  closeReview(); closeExecution(); executionPlan = plan; $('execution-workspace').hidden = false;
+  $('execution-heading').focus(); executionStatus('Loading jobs…');
+  const stamp = generation, sequence = executionSequence;
+  try { await loadJobs(); } catch { if (currentExecution(stamp, sequence)) executionStatus('Jobs unavailable. Refresh to try again.'); }
+}
+async function changeJob(suffix) {
+  if (!executionPlan || executionBusy) return;
+  const stamp = generation, sequence = executionSequence, run = executionPlan.run_id;
+  executionBusy = true; queueControls(); executionStatus('Saving execution request…');
+  try {
+    await api('/runs/' + run + suffix, {method: 'POST', body: '{}'});
+    if (currentExecution(stamp, sequence)) await loadJobs();
+  } catch { if (currentExecution(stamp, sequence)) executionStatus('Execution request unavailable. Refresh jobs before trying again.'); }
+  finally { if (currentExecution(stamp, sequence)) { executionBusy = false; queueControls(); } }
+}
+async function showResult(run, attemptId) {
+  const stamp = generation, sequence = executionSequence, resultSequence = ++executionResultSequence;
+  const current = () => currentExecution(stamp, sequence) && resultSequence === executionResultSequence;
+  $('execution-result').replaceChildren(); executionStatus('Loading saved result…');
+  try {
+    const data = await (await api('/runs/' + run + '/executions/' + attemptId)).json();
+    if (!current()) return;
+    const result = data.attempt;
+    if (result.run_id !== run || result.attempt_id !== attemptId) throw new Error();
+    $('execution-result').append(textElement('h4', 'Result: ' + result.status),
+      textElement('p', 'Cleanup confirmed: ' + result.cleanup_confirmed + ' · Reason: ' + (result.reason_code || 'none')),
+      textElement('p', 'Phases: ' + result.events.map(event => event.phase).join(' → ')));
+    for (const outcome of result.outcomes) {
+      const test = executionPlan.tests.find(test => test.test_id === outcome.test_id);
+      $('execution-result').append(textElement('p', (test?.title || outcome.test_id) + ': ' + outcome.status +
+        (outcome.error_code ? ' · ' + outcome.error_code : '')));
+    }
+    if (!result.outcomes.length) $('execution-result').append(textElement('p', 'No verified test outcomes.'));
+    if (data.evidence_expired) $('execution-result').append(textElement('p', 'Evidence expired under retention.'));
+    else for (const artifact of result.artifacts) {
+      if (!/^[0-9a-f]{32}$/.test(artifact.artifact_id)) throw new Error();
+      const download = textElement('button', 'Download evidence ' + artifact.relative_path); download.type = 'button';
+      download.addEventListener('click', async () => {
+        download.disabled = true;
+        try {
+          const response = await api('/runs/' + run + '/executions/' + attemptId + '/artifacts/' + artifact.artifact_id);
+          const blob = await response.blob();
+          if (!current()) return;
+          if (blob.size > 5 * 1024 * 1024) throw new Error();
+          const url = URL.createObjectURL(blob), link = document.createElement('a');
+          link.href = url; link.download = 'evidence-' + artifact.artifact_id; link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch { if (current()) executionStatus('Evidence unavailable or expired. Refresh the result.'); }
+        finally { download.disabled = false; }
+      });
+      $('execution-result').append(download);
+    }
+    executionStatus('Saved result loaded.');
+  } catch { if (current()) executionStatus('Result unavailable. Refresh jobs to try again.'); }
+}
+$('queue-tests').addEventListener('click', () => { if (!$('queue-tests').disabled) changeJob('/jobs'); });
+$('close-execution').addEventListener('click', closeExecution);
+$('refresh-jobs').addEventListener('click', async () => {
+  if (!executionPlan || executionBusy) return;
+  const stamp = generation, sequence = executionSequence;
+  try { await loadJobs(); } catch { if (currentExecution(stamp, sequence)) executionStatus('Jobs unavailable. Refresh to try again.'); }
+});
+
 $('plan-form').addEventListener('submit', async event => {
   event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button');
   if (!form.reportValidity() || button.disabled) return;

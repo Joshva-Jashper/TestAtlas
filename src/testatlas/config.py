@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     tenant_database_password: SecretStr | None = Field(default=None, repr=False)
     tenant_database_ca: Path | None = None
     tenant_plan_creation_enabled: bool = False
+    tenant_execution_enabled: bool = False
 
     @model_validator(mode="after")
     def tenant_configuration(self):

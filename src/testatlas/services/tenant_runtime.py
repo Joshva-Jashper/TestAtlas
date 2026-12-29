@@ -35,7 +35,9 @@ def validate_tenant_settings(settings):
             raise ValueError(
                 "Tenant CA requires a configured database and an absolute certificate file."
             )
-    if settings.tenant_plan_creation_enabled and settings.tenant_database_host is None:
+    if (
+        settings.tenant_plan_creation_enabled or settings.tenant_execution_enabled
+    ) and settings.tenant_database_host is None:
         raise ValueError("Tenant creation requires complete database configuration.")
 
 
