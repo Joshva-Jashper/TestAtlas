@@ -9,6 +9,7 @@ import socket
 import threading
 import time
 import zipfile
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -16,8 +17,10 @@ import uvicorn
 from pg_fixtures import owner_for, store_for
 from test_postgres_runs import plan
 
+from testatlas.ai.source_planning import SourceProposalSet
 from testatlas.config import Settings
 from testatlas.main import create_app
+from testatlas.services.source_analysis import contract_proposals
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TESTATLAS_DASHBOARD_BROWSER") != "1",
@@ -25,6 +28,7 @@ pytestmark = pytest.mark.skipif(
 )
 REF = "a" * 20
 PASSWORD = "private-fixture-password-9371"
+MODEL_KEY = "request-only-browser-model-key"
 
 
 @pytest.fixture
@@ -110,7 +114,25 @@ def account_browser(tmp_path, launch_dashboard_browser):
             },
         )
 
+    state["ai_calls"] = []
+
+    class DraftAgent:
+        async def run(self, *args, **kwargs):
+            analysis = kwargs["deps"]
+            state["ai_calls"].append(analysis)
+            if state.get("ai_error"):
+                raise RuntimeError(MODEL_KEY)
+            return SimpleNamespace(
+                output=SourceProposalSet(
+                    proposals=tuple(
+                        p.model_copy(update={"goal": "AI draft: " + p.goal})
+                        for p in contract_proposals(analysis).proposals
+                    )
+                )
+            )
+
     app = create_app(
+        source_test_agent=DraftAgent(),
         settings=Settings(
             _env_file=None, tenant_project_ref=REF, tenant_publishable_key="sb_publishable_fixture"
         ),
@@ -345,6 +367,15 @@ def test_private_intake_review_compilation_and_account_switch(account_browser):
     before = len(state["private_calls"])
     page.get_by_role("button", name="Reload saved review", exact=True).click()
     expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    ai = page.locator("#ai-proposal-form")
+    ai.get_by_label("Exact model ID").fill("fixture-model")
+    ai.get_by_label("Provider API key").fill(MODEL_KEY)
+    ai.locator("input[type=checkbox]").check()
+    ai.get_by_role("button", name="Generate AI proposals", exact=True).click()
+    expect(page.locator("#source-proposals")).to_contain_text("AI draft:")
+    expect(ai.get_by_label("Provider API key")).to_have_value("")
+    expect(ai.locator("input[type=checkbox]")).not_to_be_checked()
+    assert state["ai_calls"][0].repository == "example/vault"
     page.locator("#source-proposals input:not([disabled])").first.check()
     page.locator("#source-reviewed").check()
     page.get_by_role("button", name="Save reviewed plan", exact=True).click()
@@ -371,3 +402,58 @@ def test_private_intake_review_compilation_and_account_switch(account_browser):
     login(page, base, "b@example.com")
     expect(page.locator("#personal-plans li")).to_have_count(1)
     expect(page.locator("#personal-plans")).not_to_contain_text("example/vault")
+
+
+def test_personal_ai_consent_failure_recovery_and_key_clearing(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    login(page, base)
+    page.get_by_role("button", name="Review source", exact=True).click()
+    page.get_by_role("button", name="Analyze pinned source", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    expect(page.locator("#source-proposals")).not_to_contain_text("undefined")
+    ai = page.locator("#ai-proposal-form")
+    ai.get_by_label("AI provider", exact=True).select_option("anthropic")
+    expect(ai.get_by_label("API format", exact=True)).to_be_disabled()
+    ai.get_by_label("AI provider", exact=True).select_option("openai")
+    ai.get_by_label("API format", exact=True).select_option("responses")
+    ai.get_by_label("Exact model ID").fill("exact-fixture-model-id")
+    key = ai.get_by_label("Provider API key")
+    key.fill(MODEL_KEY)
+    consent = ai.locator("input[type=checkbox]")
+    generate = ai.get_by_role("button", name="Generate AI proposals", exact=True)
+    generate.click()
+    assert not state["ai_calls"]
+    consent.check()
+    state["ai_error"] = True
+    generate.click()
+    expect(page.locator("#source-status")).to_contain_text("Reload the saved review")
+    expect(key).to_have_value("")
+    expect(consent).not_to_be_checked()
+    expect(generate).to_be_disabled()
+    assert MODEL_KEY not in page.locator("body").inner_text()
+    page.get_by_role("button", name="Reload saved review", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    expect(page.locator("#source-proposals")).not_to_contain_text("AI draft:")
+    state["ai_error"] = False
+    ai.get_by_label("Exact model ID").fill("exact-fixture-model-id")
+    key.fill(MODEL_KEY)
+    consent.check()
+    generate.click()
+    expect(page.locator("#source-proposals")).to_contain_text("AI draft:")
+    expect(page.locator("#source-summary")).to_contain_text("openai / exact-fixture-model-id")
+    expect(key).to_have_value("")
+    expect(consent).not_to_be_checked()
+    expect(page.locator("#source-reviewed")).not_to_be_checked()
+    assert len(state["ai_calls"]) == 2
+    key.fill(MODEL_KEY)
+    page.get_by_role("button", name="Close review", exact=True).click()
+    expect(key).to_have_value("")
+    assert page.evaluate("Object.keys(localStorage)") == []
+    assert page.evaluate("Object.keys(sessionStorage)") == []
+    assert MODEL_KEY not in page.url
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    login(page, base, "b@example.com")
+    expect(page.locator("#source-review")).to_be_hidden()
+    expect(page.locator("#personal-plans li")).to_have_count(1)
