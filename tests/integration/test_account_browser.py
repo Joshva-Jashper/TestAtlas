@@ -662,6 +662,9 @@ def test_workbench_desktop_mobile_and_keyboard_layout(account_browser):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     page.get_by_role("button", name="Review source", exact=True).click()
     expect(page.locator("#source-heading")).to_be_focused()
+    page.get_by_role("button", name="Analyze pinned source", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Select up to 25")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     if output:
         page.screenshot(path=str(Path(output) / "03-workbench-mobile.png"), full_page=True)
     page.get_by_role("button", name="Sign out", exact=True).click()

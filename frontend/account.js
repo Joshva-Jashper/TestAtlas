@@ -91,8 +91,10 @@ async function loadPlans(append = false) {
   for (const plan of data.items) {
     const li = document.createElement('li');
     const label = document.createElement('span'); label.className = 'repository-name';
-    label.textContent = plan.inventory.repository +
-      (plan.repository_access === 'private' ? ' [private]' : '') + ' · ' + plan.suite_kind;
+    label.textContent = plan.inventory.repository;
+    const badge = textElement('span', plan.suite_kind + ' · ' + (plan.repository_access === 'private' ? '[private]' : 'public'));
+    badge.className = 'repository-badge';
+    const identity = textElement('p', 'PLAN / ' + plan.run_id); identity.className = 'repository-meta';
     const download = document.createElement('button');
     download.type = 'button'; download.textContent = 'Download bundle';
     download.addEventListener('click', async () => {
@@ -114,7 +116,7 @@ async function loadPlans(append = false) {
     const execute = document.createElement('button'); execute.type = 'button'; execute.textContent = 'Execution';
     execute.addEventListener('click', () => openExecution(plan));
     const actions = document.createElement('div'); actions.className = 'row-actions';
-    actions.append(download, review, execute); li.append(label, actions); $('personal-plans').append(li);
+    actions.append(download, review, execute); li.append(badge, label, identity, actions); $('personal-plans').append(li);
   }
   cursor = uuid.test(data.next_before || '') ? data.next_before : null;
   $('more-plans').hidden = !cursor;
@@ -486,8 +488,9 @@ async function showResult(run, attemptId) {
       textElement('p', 'Phases: ' + result.events.map(event => event.phase).join(' → ')));
     for (const outcome of result.outcomes) {
       const test = executionPlan.tests.find(test => test.test_id === outcome.test_id);
-      $('execution-result').append(textElement('p', (test?.title || outcome.test_id) + ': ' + outcome.status +
-        (outcome.error_code ? ' · ' + outcome.error_code : '')));
+      const row = textElement('p', (test?.title || outcome.test_id) + ': ' + outcome.status +
+        (outcome.error_code ? ' · ' + outcome.error_code : ''));
+      row.className = 'outcome-row'; $('execution-result').append(row);
     }
     if (!result.outcomes.length) $('execution-result').append(textElement('p', 'No verified test outcomes.'));
     if (data.evidence_expired) $('execution-result').append(textElement('p', 'Evidence expired under retention.'));

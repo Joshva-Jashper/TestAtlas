@@ -78,15 +78,132 @@ margin:16px 0}.auth-shell .panel{padding:20px}.account-principle{margin-top:16px
 body.workspace-open .auth-shell{padding:16px}body.workspace-open .auth-shell>.panel{padding:16px}
 body.workspace-open .account-intro{display:block;padding-bottom:16px}
 body.workspace-open .account-intro>p:not(.account-wordmark){margin-top:12px}}
+
+/* The account and workspace share a visual language, not a single form layout. */
+body{background:#f3f5f8}
+body>a[href="#account-content"]{position:absolute;left:16px;top:-60px;z-index:10;
+background:white;padding:12px;border:1px solid var(--accent);border-radius:6px}
+body>a[href="#account-content"]:focus{top:12px}
+.auth-shell{max-width:1240px;margin:56px auto;gap:80px;align-items:center}
+.account-wordmark{display:flex;align-items:center;gap:12px;font-size:20px;letter-spacing:-.03em}
+.atlas-mark{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:10px;
+background:var(--ink);color:white;flex:none;box-shadow:0 3px 0 #c7d1e2}
+.atlas-mark svg{width:24px;height:24px}
+.account-intro h1{font-size:clamp(36px,4vw,52px);line-height:1.08;letter-spacing:-.045em;
+font-weight:600;margin:36px 0 24px}
+.account-intro>p:not(.account-wordmark){max-width:48ch;line-height:1.7;color:var(--muted)}
+.auth-shell>.panel{border:1px solid #d3dce8;border-radius:18px;
+box-shadow:0 16px 48px #2027330a,0 2px 4px #20273304}
+.auth-shell #account-status{background:transparent;border:0;padding:0;margin-bottom:24px;
+font-family:var(--mono);font-size:12px;letter-spacing:.02em}
+#account-forms h2{font-size:28px;letter-spacing:-.025em;margin:0 0 24px;font-weight:600}
+#account-forms form>button{width:100%;margin-top:24px}
+#account-forms form>p{font-size:14px;text-align:center}
+#account-forms>.account-note{border-top:1px solid var(--line);padding-top:20px;margin-top:24px}
+.workflow-illustration{margin:32px 0;max-width:470px;background:#fff;border:1px solid #d3dce8;
+border-radius:12px;box-shadow:0 8px 24px #20273305;overflow:hidden}
+.workflow-caption{font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;
+padding:14px 20px;border-bottom:1px solid var(--line);color:var(--muted)}
+.workflow-step{display:flex;gap:16px;align-items:center;padding:16px 20px;position:relative}
+.workflow-step+.workflow-step{border-top:1px solid #edf0f5}
+.workflow-step>span{font:12px var(--mono);color:var(--accent);border:1px solid #c9d6f2;
+background:#f2f6ff;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;flex:none}
+.workflow-step strong{display:block;font-size:14px;font-weight:600}
+.workflow-step small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.account-principle{border:0!important;padding:0!important;font-size:12px;max-width:52ch!important}
+.workspace-label{font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase;
+color:var(--muted)}
+body.workspace-open .auth-shell{max-width:1560px;padding:0 40px 48px}
+body.workspace-open .account-intro{margin:0 -40px 32px;padding:24px 40px;background:#fff;
+border-bottom:1px solid #d3dce8;gap:24px}
+body.workspace-open .account-intro>p:not(.account-wordmark){font-size:13px;max-width:440px}
+body.workspace-open .workflow-illustration{display:none}
+body.workspace-open .auth-shell>.panel{background:transparent;border:0;padding:0;box-shadow:none}
+body.workspace-open #account-status{display:flex;align-items:center;gap:8px;margin:0 0 20px}
+body.workspace-open #account-status:before{content:"";width:6px;height:6px;background:#73839b;
+border-radius:50%;flex:none}
+#personal-workspace>h2{font-size:32px;font-weight:600;letter-spacing:-.035em;margin:0}
+.workspace-intro{font-size:14px;line-height:1.6;color:var(--muted);margin:8px 0 28px}
+#plan-form,.plan-collection{background:#fff;border:1px solid #d3dce8;border-radius:12px;
+padding:24px;min-width:0;margin:0;max-width:none;box-shadow:0 3px 10px #20273303}
+#plan-form{border-top:3px solid var(--accent)}
+#plan-form h3,.plan-collection h3{font-size:19px;letter-spacing:-.025em;margin:8px 0;
+font-weight:600}
+.section-description{font-size:13px;color:var(--muted);line-height:1.6;margin:0 0 24px}
+.collection-heading{display:flex;justify-content:space-between;gap:16px;align-items:center}
+.auth-shell .collection-heading button{margin:0;font-size:13px;padding:8px 12px}
+#personal-plans{margin:20px 0 0;display:grid;gap:12px}
+#personal-plans>li{border:1px solid var(--line);border-left:3px solid #b9c9e7;
+border-radius:8px;padding:20px;background:#fcfdff}
+.repository-name{font-size:17px;font-weight:600;letter-spacing:-.015em;margin:0 0 8px}
+.repository-meta{font:11px var(--mono);color:var(--muted);margin:0 0 16px;
+overflow-wrap:anywhere;line-height:1.7}
+.repository-badge{display:inline-block;font:11px var(--mono);background:#edf2fa;color:#415575;
+padding:3px 7px;border-radius:4px;margin-bottom:12px}
+.auth-shell .row-actions button{font-size:12px;min-height:36px;padding:8px 10px;border-radius:6px}
+#source-review,#execution-workspace{border:1px solid #d3dce8;border-radius:12px;margin-top:28px;
+padding:28px;background:#fff;box-shadow:0 3px 10px #20273303;min-width:0}
+.dossier-label{font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;
+color:var(--accent);margin:0 0 12px;display:flex;align-items:center;gap:12px}
+.dossier-label:after{content:"";height:1px;background:#dce4f2;flex:1}
+#source-heading,#execution-heading{font-size:28px;letter-spacing:-.03em;font-weight:600}
+.auth-shell pre{background:#202b3c;color:#e2eaf8;border-left:3px solid #789ee9;
+border-radius:6px;padding:20px;font-size:12px;line-height:1.8}
+#source-summary:not(:empty){background:#f4f6fa;padding:16px;
+border:1px solid var(--line);border-radius:6px}
+#source-evidence details{background:#fbfcfe;border-radius:8px}
+#source-evidence summary{cursor:pointer;line-height:1.6}
+.source-case{border:1px solid var(--line);border-left:3px solid #93aedc;border-radius:6px;
+padding:20px;margin-top:16px;background:#fcfdff}
+#execution-jobs>li,#execution-history>li{padding:16px;border:1px solid var(--line);
+border-radius:6px;margin:8px 0;background:#fbfcfe;font-size:14px}
+#execution-result:empty{display:none}
+#execution-result{border:1px solid #c5d3eb;border-top:3px solid var(--accent);border-radius:8px;
+padding:24px;background:#f8faff}
+#execution-result h4{font-size:28px;font-weight:600;letter-spacing:-.03em}
+#execution-result>.identity-stamp{border-bottom:1px solid #d9e2f2;padding-bottom:16px}
+#execution-result>.outcome-row{padding:14px 0;margin:0;border-bottom:1px solid #d9e2f2;
+font-size:14px;line-height:1.6}
+@media(min-width:1000px){#personal-workspace{display:grid;
+grid-template-columns:minmax(280px,.7fr) minmax(0,1.3fr);gap:0 28px;align-items:start}
+#personal-workspace>h2,#personal-workspace>.workspace-intro,
+#source-review,#execution-workspace{grid-column:1/-1}
+#personal-workspace>#sign-out{right:0;top:-4px}
+#plan-form{grid-column:1}.plan-collection{grid-column:2}}
+@media(max-width:999px){.plan-collection{margin-top:20px}
+#personal-workspace>#sign-out{margin:8px 0 24px}.workspace-intro{margin-bottom:16px}}
+@media(max-width:680px){.auth-shell{margin:16px auto;gap:24px;padding:20px}
+.auth-shell .account-intro{padding:0}.account-intro h1{font-size:36px;margin:28px 0 20px}
+.workflow-illustration{margin:24px 0}.workflow-step{padding:12px 16px}
+body.workspace-open .auth-shell{padding:0 16px 32px}
+body.workspace-open .account-intro{margin:0 -16px 24px;padding:20px 16px}
+body.workspace-open .account-intro>p:not(.account-wordmark){font-size:12px}
+body.workspace-open .auth-shell>.panel{padding:0}
+#plan-form,.plan-collection,#source-review,#execution-workspace{padding:20px}
+#personal-workspace>h2{font-size:28px}.collection-heading{align-items:flex-start;flex-wrap:wrap}
+#personal-plans>li{padding:16px}.row-actions{gap:6px}#execution-result{padding:16px}
+#source-heading,#execution-heading{font-size:25px}.account-wordmark{font-size:19px}}
 </style></head><body data-account-mode="""
         + '"'
         + mode
         + '"'
         + """>
 <a href="#account-content">Skip to account</a><main class="auth-shell" id="account-content">
-<section class="account-intro"><p class="account-wordmark">TestAtlas</p>
+<section class="account-intro">
+<p class="account-wordmark"><span class="atlas-mark" aria-hidden="true">
+<svg viewBox="0 0 24 24" fill="none"><path d="M4 17V7l8-3 8 3v10l-8 3-8-3Z"
+stroke="currentColor" stroke-width="1.4"/><path d="m8 12 3 3 5-6" stroke="currentColor"
+stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>TestAtlas</p>
 <h1>From repository<br>to recorded results</h1>
 <p>Review source, choose test expectations and inspect execution evidence in your own workspace.</p>
+<div class="workflow-illustration" aria-label="The TestAtlas workflow">
+<div class="workflow-caption">The evidence trail</div>
+<div class="workflow-step"><span>01</span><div><strong>Pin the source</strong>
+<small>A repository. A specific commit.</small></div></div>
+<div class="workflow-step"><span>02</span><div><strong>Review the expectations</strong>
+<small>Trace each check to its source evidence.</small></div></div>
+<div class="workflow-step"><span>03</span><div><strong>Inspect recorded outcomes</strong>
+<small>Execution history, artifacts and explanations.</small></div></div></div>
 <p class="account-note account-principle">Evidence before conclusions.<br>
 A saved plan is not a passed test. Review the source, then inspect the recorded outcome.</p>
 </section><section class="panel"><p id="account-status" role="status" aria-live="polite">
@@ -110,8 +227,12 @@ autocomplete="new-password"></label>
 <p>Already registered? <a href="/login">Sign in</a></p></form>
 <p class="account-note">Your session stays in this tab. Reloading requires signing in again.</p>
 </div><section id="personal-workspace" hidden><h2>Your saved plans</h2>
+<p class="workspace-intro">A clear trail from repository source to reviewed expectations
+and recorded evidence.</p>
 <button type="button" id="sign-out">Sign out</button>
-<form id="plan-form"><label>Repository access
+<form id="plan-form"><span class="workspace-label">Start with source</span>
+<h3>Connect a repository</h3><p class="section-description">Create a saved plan from
+a public or private GitHub repository.</p><label>Repository access
 <select id="plan-access" name="repository_access"><option value="public">Public</option>
 <option value="private">Private</option></select></label><label>GitHub repository URL
 <input type="url" name="repository_url" required placeholder="https://github.com/owner/repository"></label>
@@ -123,9 +244,14 @@ I authorize reading this private repository and saving its plan.</label>
 <p class="account-note">The token is used only for this request. Refreshing private source
 requires entering it again.</p></fieldset>
 <button>Create plan</button></form>
-<button type="button" id="reload-plans">Refresh plans</button>
-<ul id="personal-plans"></ul><button type="button" id="more-plans" hidden>Load more</button>
+<section class="plan-collection" aria-labelledby="collection-heading">
+<div class="collection-heading"><div><span class="workspace-label">Repository library</span>
+<h3 id="collection-heading">Saved plans</h3></div>
+<button type="button" id="reload-plans">Refresh plans</button></div>
+<ul id="personal-plans"></ul>
+<button type="button" id="more-plans" hidden>Load more</button></section>
 <section id="source-review" hidden aria-labelledby="source-heading">
+<p class="dossier-label">01 / Source dossier</p>
 <h3 id="source-heading" tabindex="-1">Review pinned source</h3>
 <p id="source-status" role="status" aria-live="polite"></p>
 <p class="account-note">Analysis reads the saved commit. Analyzing again replaces its saved
@@ -164,6 +290,7 @@ I authorize sharing this saved analysis with the selected AI provider.</label>
 I reviewed the selected expectations and their source evidence.</label>
 <button id="compile-source" disabled>Save reviewed plan</button></form>
 </section><section id="execution-workspace" hidden aria-labelledby="execution-heading">
+<p class="dossier-label">02 / Execution ledger</p>
 <h3 id="execution-heading" tabindex="-1">Execution jobs</h3>
 <p id="execution-status" role="status" aria-live="polite"></p>
 <p id="worker-contact" class="account-note"></p>
