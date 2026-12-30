@@ -906,7 +906,9 @@ function attachEvidenceRetention(target, run, attemptId, isCurrent) {
   label.append(consent, document.createTextNode(' I reviewed this exact attempt and authorize removing its evidence files while keeping saved outcomes.'));
   label.hidden = true;
   const remove = textElement('button', 'Remove reviewed evidence'); remove.type = 'submit'; remove.disabled = true; remove.hidden = true;
-  fields.append(preview, reviewed, label, remove); form.append(fields);
+  const refresh = textElement('button', 'Refresh saved result'); refresh.type = 'button';
+  refresh.addEventListener('click', () => { if (isCurrent()) void showResult(run, attemptId); });
+  fields.append(preview, reviewed, label, remove, refresh); form.append(fields);
   const feedback = textElement('p', 'Preview the exact files and bytes before authorizing removal.');
   feedback.id = 'retention-status'; feedback.setAttribute('role', 'status');
   panel.append(form, feedback, textElement('p',

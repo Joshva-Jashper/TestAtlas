@@ -1625,6 +1625,9 @@ def test_personal_retention_recent_block_and_stale_review_preserve_evidence(acco
     expect(page.get_by_role("button", name="Remove reviewed evidence", exact=True)).to_be_hidden()
     assert own.artifact_purge(attempt.attempt_id) is None
     assert own.read_artifact(attempt.attempt_id, artifact.artifact_id) == raw
+    page.get_by_role("button", name="Refresh saved result", exact=True).click()
+    expect(page.locator("#retention-preview")).to_be_empty()
+    page.locator("#evidence-retention summary").click()
     preview.click()
     expect(page.locator("#retention-preview")).to_contain_text("Review evidence removal")
     page.locator("#retention-confirm").check()
