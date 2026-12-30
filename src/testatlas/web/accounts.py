@@ -3,6 +3,23 @@
 from testatlas.web.workspace import CSS
 
 
+def oauth_callback_page():
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        "<title>Complete sign-in · TestAtlas</title><style>"
+        + CSS
+        + ".callback-shell{max-width:560px;margin:64px auto;padding:24px}"
+        ".callback-shell h1{font-size:28px}.callback-shell p{line-height:1.6}"
+        '</style></head><body><main class="callback-shell panel">'
+        "<p>TestAtlas / Account</p><h1>Complete sign-in</h1>"
+        '<p id="callback-status" role="status" aria-live="polite">'
+        "Return to the original sign-in tab to continue.</p>"
+        '<p><a href="/login">Open sign-in</a></p></main>'
+        '<script src="/assets/oauth-callback.js" defer></script></body></html>'
+    )
+
+
 def account_page(*, register=False):
     mode = "register" if register else "login"
     return (
@@ -98,6 +115,9 @@ box-shadow:0 16px 48px #2027330a,0 2px 4px #20273304}
 font-family:var(--mono);font-size:12px;letter-spacing:.02em}
 #account-forms h2{font-size:28px;letter-spacing:-.025em;margin:0 0 24px;font-weight:600}
 #account-forms form>button{width:100%;margin-top:24px}
+#oauth-options{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:24px}
+#oauth-options>p{font-size:13px;color:var(--muted);line-height:1.6}
+.auth-shell #oauth-providers button{min-height:44px;font-size:14px;padding:10px 14px}
 #account-forms form>p{font-size:14px;text-align:center}
 #account-forms>.account-note{border-top:1px solid var(--line);padding-top:20px;margin-top:24px}
 .workflow-illustration{margin:32px 0;max-width:470px;background:#fff;border:1px solid #d3dce8;
@@ -209,6 +229,9 @@ A saved plan is not a passed test. Review the source, then inspect the recorded 
 </section><section class="panel"><p id="account-status" role="status" aria-live="polite">
 Loading account…</p><noscript>JavaScript is required to sign in.</noscript>
 <div id="account-forms">
+<div id="oauth-options" hidden><p>Sign in through your provider in a separate window.</p>
+<div id="oauth-providers" class="row-actions"></div>
+<button type="button" id="cancel-oauth" hidden>Cancel provider sign-in</button></div>
 <form id="login-form" method="post"><h2>Sign in</h2>
 <label>Email<input type="email" name="email" required maxlength="254"
 autocomplete="username"></label>

@@ -11,6 +11,7 @@ import time
 import zipfile
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
@@ -65,6 +66,8 @@ def account_browser(tmp_path, launch_dashboard_browser):
             "password": PASSWORD,
             "recovery_requests": [],
             "password_updates": [],
+            "oauth_authorizations": [],
+            "oauth_exchanges": [],
         },
     )
 
@@ -93,6 +96,8 @@ def account_browser(tmp_path, launch_dashboard_browser):
         }
 
     def identity(request):
+        if state.get("identity_error"):
+            return httpx.Response(401)
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
         return (
             httpx.Response(200, json=user(tokens[token]))
@@ -166,6 +171,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
             tenant_project_ref=REF,
             tenant_publishable_key="sb_publishable_fixture",
             tenant_password_recovery_enabled=True,
+            tenant_oauth_providers=("github", "google"),
         ),
         github_transport=httpx.MockTransport(github),
     )
@@ -272,9 +278,71 @@ def account_browser(tmp_path, launch_dashboard_browser):
                 if request.method == "OPTIONS":
                     route.fulfill(status=204, headers=headers)
                     return
+                if urlsplit(request.url).path.endswith("/authorize"):
+                    query = parse_qs(urlsplit(request.url).query)
+                    assert query["provider"][0] in {"github", "google"}
+                    assert query["code_challenge_method"] == ["s256"]
+                    assert "scopes" not in query
+                    redirect = query["redirect_to"][0]
+                    assert redirect.startswith(base + "/account/oauth/callback?state=")
+                    code = "fixture-oauth-code-" + str(len(state["oauth_authorizations"]))
+                    state["oauth_authorizations"].append(
+                        {
+                            "redirect": redirect,
+                            "code": code,
+                            "challenge": query["code_challenge"][0],
+                            "used": False,
+                        }
+                    )
+                    if state.get("oauth_hold"):
+                        route.fulfill(
+                            content_type="text/html", body="<h1>Fixture provider consent</h1>"
+                        )
+                    else:
+                        destination = redirect + (
+                            "&error=access_denied&error_description=private-provider-detail"
+                            if state.get("oauth_denied")
+                            else "#error=access_denied&error_description=private-provider-detail"
+                            if state.get("oauth_denied_fragment")
+                            else "&code=" + code
+                        )
+                        # WebKit cannot fulfill intercepted redirects. Navigate the
+                        # controlled provider document just as its completed UI would.
+                        route.fulfill(
+                            content_type="text/html",
+                            body="<script>location.replace("
+                            + json.dumps(destination)
+                            + ")</script>",
+                        )
+                    return
                 assert request.headers["apikey"] == "sb_publishable_fixture"
                 calls.append(request.url)
-                if "/recover" in request.url:
+                if "grant_type=pkce" in request.url:
+                    body = request.post_data_json
+                    item = next(
+                        item
+                        for item in state["oauth_authorizations"]
+                        if item["code"] == body["auth_code"]
+                    )
+                    challenge = (
+                        base64.urlsafe_b64encode(
+                            hashlib.sha256(body["code_verifier"].encode()).digest()
+                        )
+                        .decode()
+                        .rstrip("=")
+                    )
+                    assert challenge == item["challenge"]
+                    invalid = item["used"] or state.get("oauth_exchange_error")
+                    item["used"] = True
+                    state["oauth_exchanges"].append(body)
+                    route.fulfill(
+                        status=400 if invalid else 200,
+                        json={"msg": "private-provider-detail"}
+                        if invalid
+                        else session(state.get("oauth_owner", 0)),
+                        headers=headers,
+                    )
+                elif "/recover" in request.url:
                     state["recovery_requests"].append(request.post_data_json)
                     assert request.url.startswith(f"https://{REF}.supabase.co/auth/v1/recover")
                     route.fulfill(
@@ -879,6 +947,7 @@ def test_recovery_disabled_configuration_cannot_exchange_a_link(account_browser)
                 "publishable_key": "sb_publishable_fixture",
                 "plan_creation_enabled": True,
                 "password_recovery_enabled": False,
+                "oauth_providers": [],
             }
         ),
     )
@@ -887,4 +956,144 @@ def test_recovery_disabled_configuration_cannot_exchange_a_link(account_browser)
     expect(page.get_by_role("button", name="Forgot password?", exact=True)).to_be_hidden()
     expect(page.locator("#recovery-confirm")).to_be_hidden()
     expect(page.locator("#login-form")).to_be_visible()
+    expect(page.locator("#oauth-options")).to_be_hidden()
     assert not calls and page.url == base + "/account"
+
+
+@pytest.mark.parametrize("provider,owner", [("GitHub", 0), ("Google", 1)])
+def test_oauth_pkce_opens_only_online_verified_owned_plans(account_browser, provider, owner):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    state["oauth_owner"] = owner
+    page.goto(base + "/login")
+    password = page.locator("#login-form").get_by_label("Password", exact=True)
+    password.fill("unused-password-before-provider-choice")
+    with page.expect_popup():
+        page.get_by_role("button", name="Continue with " + provider, exact=True).click()
+    expect(page.locator("#personal-workspace")).to_be_visible()
+    expect(password).to_have_value("")
+    expect(page.locator("#personal-plans li")).to_have_count(1)
+    assert len(state["oauth_exchanges"]) == 1
+    expect(page.locator("#personal-plans")).to_contain_text(str(saved[owner].run_id))
+    expect(page.locator("#personal-plans")).not_to_contain_text(str(saved[1 - owner].run_id))
+    assert page.evaluate("Object.keys(localStorage)") == []
+    assert page.evaluate("Object.keys(sessionStorage)") == []
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(page.locator("#personal-plans li")).to_have_count(0)
+    page.reload()
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+
+
+def held_oauth(page, base, state):
+    from playwright.sync_api import expect
+
+    state["oauth_hold"] = True
+    page.goto(base + "/login")
+    with page.expect_popup() as opened:
+        page.get_by_role("button", name="Continue with GitHub", exact=True).click()
+    popup = opened.value
+    expect(popup.get_by_role("heading")).to_have_text("Fixture provider consent")
+    return popup, state["oauth_authorizations"][-1]
+
+
+def test_oauth_ignores_wrong_window_origin_and_state_before_accepting_real_callback(
+    account_browser,
+):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    popup, item = held_oauth(page, base, state)
+    nonce = parse_qs(urlsplit(item["redirect"]).query)["state"][0]
+    message = {"type": "testatlas-oauth", "state": nonce, "code": item["code"]}
+    page.evaluate("data => window.postMessage(data, location.origin)", message)
+    popup.evaluate(
+        "({data, origin}) => opener.postMessage(data, origin)", {"data": message, "origin": base}
+    )
+    popup.evaluate(
+        "url => location.replace(url)",
+        base + "/account/oauth/callback?state=" + "b" * 64 + "&code=" + item["code"],
+    )
+    expect(popup.get_by_role("status")).to_contain_text("Return to the original")
+    assert not state["oauth_exchanges"]
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+    popup.evaluate("url => location.replace(url)", item["redirect"] + "&code=" + item["code"])
+    expect(page.locator("#personal-workspace")).to_be_visible()
+    assert len(state["oauth_exchanges"]) == 1
+
+
+@pytest.mark.parametrize("ending", ["close", "cancel", "timeout"])
+def test_oauth_closed_cancelled_or_expired_popup_can_be_retried(account_browser, ending):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    if ending == "timeout":
+        page.clock.install()
+    popup, _ = held_oauth(page, base, state)
+    if ending == "close":
+        popup.close()
+    elif ending == "cancel":
+        page.get_by_role("button", name="Cancel provider sign-in", exact=True).click()
+    else:
+        page.clock.fast_forward(300001)
+    expect(page.get_by_role("status")).to_contain_text(
+        "cancelled" if ending == "cancel" else "ended or timed out"
+    )
+    expect(page.get_by_role("button", name="Continue with GitHub", exact=True)).to_be_enabled()
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+    assert not state["oauth_exchanges"]
+    state["oauth_hold"] = False
+    with page.expect_popup():
+        page.get_by_role("button", name="Continue with GitHub", exact=True).click()
+    expect(page.locator("#personal-workspace")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "failure", ["oauth_denied", "oauth_denied_fragment", "oauth_exchange_error", "identity_error"]
+)
+def test_oauth_failure_does_not_expose_upstream_details_or_personal_data(account_browser, failure):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    state[failure] = True
+    page.goto(base + "/register")
+    with page.expect_popup():
+        page.get_by_role("button", name="Continue with Google", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text(
+        "not completed" if failure.startswith("oauth_denied") else "could not be verified"
+    )
+    expect(page.locator("#personal-workspace")).to_be_hidden()
+    expect(page.locator("#personal-plans li")).to_have_count(0)
+    assert "private-provider-detail" not in page.content()
+    assert page.evaluate("Object.keys(localStorage)") == []
+    assert page.evaluate("Object.keys(sessionStorage)") == []
+
+
+def test_oauth_popup_blocked_does_not_start_authorization(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    page.goto(base + "/login")
+    page.evaluate("window.open = () => null")
+    page.get_by_role("button", name="Continue with GitHub", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("Allow popups")
+    assert not state["oauth_authorizations"] and not state["oauth_exchanges"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?state=" + "b" * 64 + "&code=standalone-code",
+        "?state=" + "b" * 64 + "&state=" + "b" * 64 + "&code=standalone-code",
+        "#access_token=untrusted&refresh_token=untrusted",
+    ],
+)
+def test_standalone_oauth_callback_scrubs_urls_without_authentication(account_browser, query):
+    from playwright.sync_api import expect
+
+    page, base, _, calls, state = account_browser
+    page.goto(base + "/account/oauth/callback" + query)
+    expect(page.get_by_role("status")).to_contain_text("Restart sign-in")
+    assert page.url == base + "/account/oauth/callback"
+    assert not calls and not state["oauth_exchanges"]
+    assert "standalone-code" not in page.content()

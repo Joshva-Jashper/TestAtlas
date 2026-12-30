@@ -12,7 +12,7 @@ Configure these values in a private ignored `.env` or secret manager:
 - `TESTATLAS_WORKSPACE_OWNER_ID`: an existing Supabase Auth user UUID for the operator dashboard and dedicated workers.
 - `TESTATLAS_RUN_ACCESS_TOKEN`: a separate random private token of at least 32 characters for the current operator dashboard.
 
-Tenant bearer APIs derive ownership from the online-verified Supabase user. The operator dashboard uses its explicitly configured owner UUID. Never populate that UUID from an unverified request or user-editable metadata. Email/password entry and a personal saved-plan workspace are available at `/account`; see [account setup](account-workspace.md). Opt-in password recovery requires the email-template and SMTP setup in that guide; OAuth remains pending.
+Tenant bearer APIs derive ownership from the online-verified Supabase user. The operator dashboard uses its explicitly configured owner UUID. Never populate that UUID from an unverified request or user-editable metadata. Email/password entry and a personal saved-plan workspace are available at `/account`; see [account setup](account-workspace.md). Opt-in password recovery requires the email-template and SMTP setup in that guide; Opt-in GitHub/Google OAuth requires provider and redirect setup plus hosted acceptance in the same guide.
 
 Apply both reviewed schema migrations before starting. Connections require hostname-verified TLS (`verify-full`), use direct or session-pooler port 5432, and impose connection, statement, lock and idle-transaction timeouts. No downgrade to unverified TLS is supported. Database errors returned to users omit raw connection details.
 

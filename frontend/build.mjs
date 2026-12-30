@@ -22,3 +22,12 @@ await build({
   legalComments: 'inline',
   banner: {js: '/*!\n' + notices.replace(/\*\//g, '* /') + '\n*/'},
 });
+await build({
+  absWorkingDir: root,
+  entryPoints: ['frontend/oauth-callback.js'],
+  outfile: 'src/testatlas/web/assets/oauth-callback.js',
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  target: 'es2022',
+});
