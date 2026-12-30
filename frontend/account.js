@@ -615,7 +615,7 @@ async function loadHistory(append = false) {
     if (executionPlan.suite_kind !== 'discovery') {
       for (const item of data.items.filter(item => ['succeeded', 'failed', 'blocked', 'cancelled', 'timed_out'].includes(item.status))) {
         for (const id of ['comparison-baseline', 'comparison-current']) {
-          const option = textElement('option', item.status + ' · ' + item.attempt_id.slice(0, 8) + '…' + item.attempt_id.slice(-6) + ' · ' + item.started_at);
+          const option = textElement('option', item.attempt_id.slice(0, 4) + '…' + item.attempt_id.slice(-6) + ' · ' + item.status + ' · ' + item.started_at);
           option.value = item.attempt_id; $(id).append(option);
         }
       }
@@ -671,18 +671,30 @@ $('execution-compare-form').addEventListener('submit', async event => {
     if (model.baseline.run_id !== run || model.current.run_id !== run || model.baseline.attempt_id !== before ||
         model.current.attempt_id !== after || !Array.isArray(model.cases) || model.cases.length > 50) throw new Error();
     const result = $('execution-comparison');
-    result.append(textElement('h4', 'Compared saved attempts'),
-      textElement('p', 'Baseline: ' + before + ' · ' + model.baseline.status + ' · commit ' + model.baseline.commit_sha),
-      textElement('p', 'Current: ' + after + ' · ' + model.current.status + ' · commit ' + model.current.commit_sha),
-      textElement('p', 'Baseline evidence: ' + (data.baseline_evidence_expired ? 'expired' : 'no purge recorded') +
-        ' · Current evidence: ' + (data.current_evidence_expired ? 'expired' : 'no purge recorded')),
-      textElement('p', 'Cleanup confirmed — baseline: ' + model.baseline.cleanup_confirmed + ' · current: ' + model.current.cleanup_confirmed),
-      textElement('p', 'Same commit: ' + model.same_commit + ' · Setup changed: ' + model.setup_changed +
-        ' · Credential profile changed: ' + model.credential_profile_changed));
-    for (const [key, label] of Object.entries(comparisonLabels)) {
-      if (model.counts[key]) result.append(textElement('p', label + ': ' + model.counts[key]));
+    result.append(textElement('h4', 'Compared saved attempts'));
+    const yesNo = value => value ? 'Yes' : 'No';
+    const identities = document.createElement('div'); identities.className = 'comparison-identities';
+    for (const [label, item, expired] of [['Baseline', model.baseline, data.baseline_evidence_expired],
+      ['Current', model.current, data.current_evidence_expired]]) {
+      const section = document.createElement('section');
+      const identity = textElement('p', 'Attempt: ' + item.attempt_id + '\nCommit: ' + item.commit_sha);
+      identity.className = 'identity-stamp';
+      section.append(textElement('h5', label), identity,
+        textElement('p', 'Status: ' + item.status + ' · Cleanup confirmed: ' + yesNo(item.cleanup_confirmed)),
+        textElement('p', 'Evidence: ' + (expired ? 'expired' : 'no purge recorded')));
+      identities.append(section);
     }
-    for (const note of model.notes) result.append(textElement('p', note));
+    result.append(identities, textElement('p', 'Same commit: ' + yesNo(model.same_commit) +
+      ' · Setup changed: ' + yesNo(model.setup_changed) +
+      ' · Credential profile changed: ' + yesNo(model.credential_profile_changed)));
+    const counts = document.createElement('div'); counts.className = 'comparison-counts';
+    for (const [key, label] of Object.entries(comparisonLabels)) {
+      if (model.counts[key]) counts.append(textElement('p', label + ': ' + model.counts[key]));
+    }
+    result.append(counts, textElement('p', model.notes[0]));
+    const limits = document.createElement('details'); limits.append(textElement('summary', 'Comparison limits'));
+    for (const note of model.notes.slice(1)) limits.append(textElement('p', note));
+    result.append(limits);
     const cases = document.createElement('ul');
     for (const item of model.cases) {
       const row = document.createElement('li');

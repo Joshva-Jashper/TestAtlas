@@ -182,9 +182,25 @@ border-radius:6px;margin:8px 0;background:#fbfcfe;font-size:14px}
 #execution-compare-form label{min-width:0}
 #execution-compare-form select{min-width:0;max-width:100%}
 #execution-comparison{overflow-wrap:anywhere}
+#comparison-workspace h4{font-size:22px;font-weight:600;letter-spacing:-.02em}
+#execution-comparison p{font-size:14px;line-height:1.65}
+#execution-comparison .comparison-identities{display:grid;
+grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}
+#execution-comparison .comparison-identities>section{background:#f4f6fa;
+border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+#execution-comparison .identity-stamp{font:12px var(--mono);line-height:1.8;white-space:pre-line}
+#execution-comparison .comparison-counts{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+#execution-comparison .comparison-counts p{margin:0;padding:8px 12px;
+background:#edf2fa;border-radius:6px;font-weight:500}
+#execution-comparison details{padding:12px 16px;border:1px solid var(--line);
+border-radius:6px;margin:16px 0;color:var(--muted);font-size:13px}
+#execution-comparison summary{cursor:pointer}
 #execution-comparison>ul{list-style:none;padding:0}
-#execution-comparison li{border-top:1px solid var(--line);padding:16px 0}
+#execution-comparison>ul>li{border:1px solid var(--line);border-left:3px solid #93aedc;
+padding:16px;border-radius:6px;margin:12px 0;background:#fcfdff}
 #execution-comparison h5{font-size:16px;margin:0 0 12px}
+@media(max-width:680px){#execution-comparison .comparison-identities{
+grid-template-columns:minmax(0,1fr)}}
 #execution-result{border:1px solid #c5d3eb;border-top:3px solid var(--accent);border-radius:8px;
 padding:24px;background:#f8faff}
 #execution-result h4{font-size:28px;font-weight:600;letter-spacing:-.03em}

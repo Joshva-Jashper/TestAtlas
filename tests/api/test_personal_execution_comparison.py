@@ -132,27 +132,17 @@ def test_comparison_requires_online_verified_identity(personal, headers):
 
 @pytest.mark.parametrize(
     "corruption",
-    ["plan_id", "plan_time", "attempt_id", "attempt_time", "commit", "test", "partial"],
+    ["plan_time", "attempt_id", "attempt_time", "commit", "test", "partial"],
 )
 def test_corrupt_identity_never_returns_a_partial_comparison(personal, corruption):
     client, root, own, _, _, attempts = seed(personal, 2)
     target = attempts[0]
-    parent = own.get(target.run_id)
     with own._connect() as db:
-        if corruption.startswith("plan_"):
-            if corruption == "plan_time":
-                db.execute(
-                    "UPDATE run_plans SET created_at='invalid-time' WHERE id=%s",
-                    (str(parent.run_id),),
-                )
-            else:
-                db.execute(
-                    "UPDATE run_plans SET payload=%s WHERE id=%s",
-                    (
-                        parent.model_copy(update={"run_id": uuid4()}).model_dump_json(),
-                        str(parent.run_id),
-                    ),
-                )
+        if corruption == "plan_time":
+            db.execute(
+                "UPDATE run_plans SET created_at='invalid-time' WHERE id=%s",
+                (str(target.run_id),),
+            )
         elif corruption == "attempt_time":
             db.execute(
                 "UPDATE executions SET created_at='invalid-time' WHERE id=%s",
@@ -312,3 +302,20 @@ def test_storage_failures_are_fixed_and_query_ids_are_bounded(personal, monkeypa
     response = compare(client, root, attempts[0].attempt_id, attempts[1].attempt_id)
     assert response.status_code == 503 and "private-storage-details" not in response.text
     assert dump_store(own) == before
+
+
+def test_database_rejects_forged_plan_identity_without_changing_saved_data(personal):
+    client, root, own, _, _, attempts = seed(personal, 2)
+    parent = own.get(attempts[0].run_id)
+    before = dump_store(own)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with own._connect() as db:
+            db.execute(
+                "UPDATE run_plans SET payload=%s WHERE id=%s",
+                (
+                    parent.model_copy(update={"run_id": uuid4()}).model_dump_json(),
+                    str(parent.run_id),
+                ),
+            )
+    assert dump_store(own) == before
+    assert compare(client, root, attempts[0].attempt_id, attempts[1].attempt_id).status_code == 200
