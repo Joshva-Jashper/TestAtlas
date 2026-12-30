@@ -22,7 +22,7 @@ Each page reads the owned parent plan, cursor, attempt records and retention fla
 
 **Download execution report** exports the existing standalone HTML metadata report. It uses one validated read snapshot, includes recorded outcomes and retention state, escapes repository-controlled text, and contains no scripts, raw captures, input payloads or temporary download grants. The report can still contain private repository names, check titles and paths; review it before sharing. Historical reports and explanations remain readable while new execution admissions are disabled.
 
-The browser resets history cursors, result selections and explanations when switching runs or signing out. Late page, result, explanation and download responses cannot restore another account's screen. AI failure prioritization, private/credentialed immediate execution and evidence administration remain follow-up work.
+The browser resets history cursors, result selections and explanations when switching runs or signing out. Late page, result, explanation and download responses cannot restore another account's screen. Private/credentialed immediate execution and evidence administration remain follow-up work.
 
 ## Results and evidence
 
@@ -93,3 +93,64 @@ cross-owner/run pair isolation, definition changes, outcome identity corruption,
 read-only behavior, retention changing between reads, expiry link removal, pagination,
 selection/clear/reset controls, late responses and 320px overflow. It does not add hosted
 Supabase or arbitrary-repository execution acceptance.
+
+
+## Optional AI failure prioritization
+
+After **Show explanation**, choose **Review AI prioritization** to inspect the failure
+metadata context and any latest compatible saved ordering. Previewing does not contact
+a model. The server provides a bounded context containing recorded facts and a closed
+set of unconfirmed hypothesis IDs; raw screenshots, traces, logs and response bodies
+are not loaded or sent. Fixed model instructions accompany that metadata. The privacy
+filter rejects known credential patterns and oversized context; it is not a complete
+secret scanner, so review private names/paths before authorizing sharing.
+
+Choose a registered provider, its exact model ID and supported API format. Supply a
+request-only provider key and explicitly authorize sharing the reviewed metadata.
+Provider changes clear the key and sharing consent. Other input changes reset consent.
+Submission clears the key and checkbox immediately; refreshing/changing/closing the
+result or signing out clears any unsent key. No key or session is placed in persistent
+browser storage. The server excludes credentials from saved rankings and rejects keys
+aliased into model IDs, report metadata or provider output.
+
+The model may order up to three existing hypotheses in each of up to ten scopes. It
+must cite included observation/execution facts and cannot invent tests, hypotheses,
+facts, prose, commands or tools. The existing one-request, token and time budgets
+apply. Returned IDs are validated and bound to the report before storage. The screen
+shows **AI prioritization — unconfirmed**, original hypothesis titles and cited facts.
+No priority is a verified diagnosis, severity score, proven defect, fix or permission
+to execute anything. Recorded outcomes and original explanations are unchanged.
+
+The API uses verified bearer ownership and same-origin checks for submission:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/v2/runs/{run_id}/executions/{attempt_id}/explanation/ai-context` | Review context and latest compatible saved ranking; no model call |
+| POST | `/api/v2/runs/{run_id}/executions/{attempt_id}/explanation/ai` | Explicitly consented BYOK prioritization with `report_digest` |
+
+POST accepts `provider`, `model`, `api_key`, `api_format`, literal boolean
+`share_evidence_with_ai: true` and the reviewed `report_digest`. Arbitrary endpoints,
+owner overrides, absent/coerced consent and stale digests are rejected before a model
+request. Only terminal reports with existing failure hypotheses qualify. A final
+owner-scoped write rechecks the saved digest so work completed against a changed report
+cannot replace its priorities. Failed provider/budget/validation requests preserve any
+previous compatible ranking. A changed report makes an old ranking unavailable until
+reviewed again; only the latest ordering per attempt is stored.
+
+Registered providers are shared with source drafting, including administrator-defined
+compatible endpoints. Native providers use their default protocol; compatible providers
+support the existing chat/responses selection. No server model key or new admission
+flag is introduced. This operation uses the account's key and consent and is independent
+of plan-creation/execution admission flags. No new tables or migrations are needed.
+
+Reads retain the existing personal explanation/evidence boundary, and ranking lookup is
+read-only. Cross-owner runs, attempts and saved ranking identities cannot be returned.
+Storage and provider failures use fixed messages. Late preview or ranking responses
+cannot restore a closed/replaced result. Closing the UI or losing the client connection
+does not promise to undo an already authorized provider request or committed ranking.
+
+Controlled PostgreSQL/browser acceptance covers ownership, strict consent, privacy and
+revision checks, closed-list output validation, deadlines, adapter selection, stale
+writes/rankings, storage/provider errors, key clearing, saved advisory rendering, late
+responses and mobile overflow. It makes no claim of live provider quality, hosted
+Supabase acceptance or model accuracy on real application defects.

@@ -530,7 +530,12 @@ let comparisonSequence = 0, comparisonBusy = false;
 let executionPlan = null, executionSequence = 0, executionBusy = false, executionEnabled = false;
 function currentExecution(stamp, sequence) { return stamp === generation && sequence === executionSequence; }
 function executionStatus(message) { $('execution-status').textContent = message; }
+function clearFailureAI() {
+  if ($('failure-ai-key')) $('failure-ai-key').value = '';
+  if ($('failure-ai-consent')) $('failure-ai-consent').checked = false;
+}
 function closeExecution() {
+  clearFailureAI();
   resetComparison(true);
   executionHistorySequence++; executionHistoryCursor = null; executionHistoryBusy = false;
   $('execution-history').replaceChildren(); $('execution-history-status').textContent = '';
@@ -725,7 +730,107 @@ async function changeJob(suffix) {
   } catch { if (currentExecution(stamp, sequence)) executionStatus('Execution request unavailable. Refresh jobs before trying again.'); }
   finally { if (currentExecution(stamp, sequence)) { executionBusy = false; queueControls(); } }
 }
+function attachFailurePrioritization(explanation, report, run, attemptId, isCurrent) {
+  if (report.status === 'running' || !(report.run_hypotheses.length || report.cases.some(item => item.hypotheses.length))) return;
+  const preview = textElement('button', 'Review AI prioritization'); preview.type = 'button';
+  const feedback = textElement('p', 'Optional: review the exact failure metadata before sharing it with a provider.');
+  feedback.id = 'failure-ai-status'; feedback.setAttribute('role', 'status');
+  const workspace = document.createElement('section'); workspace.id = 'failure-ai-workspace';
+  explanation.append(preview, feedback, workspace);
+  let revision = 0;
+  function renderRanking(ranking, target) {
+    target.replaceChildren();
+    if (!ranking) return;
+    if (ranking.run_id !== run || ranking.attempt_id !== attemptId || ranking.report_digest !== report.digest) throw new Error();
+    target.append(textElement('h5', 'AI prioritization — unconfirmed'),
+      textElement('p', ranking.provider + ' · ' + ranking.model + ' · ' + ranking.created_at),
+      textElement('p', 'Advisory ordering only. Recorded outcomes and original hypotheses are unchanged.'));
+    const scopes = new Map([[null, {title: 'Execution', hypotheses: report.run_hypotheses}],
+      ...report.cases.map(item => [item.test_id, item])]);
+    for (const choice of ranking.rankings) {
+      const scope = scopes.get(choice.test_id); if (!scope) throw new Error();
+      target.append(textElement('h5', scope.title));
+      choice.hypothesis_ids.forEach((id, index) => {
+        const hypothesis = scope.hypotheses.find(item => item.hypothesis_id === id);
+        if (!hypothesis) throw new Error();
+        target.append(textElement('p', 'AI order ' + (index + 1) + ' · Unconfirmed: ' + hypothesis.title));
+      });
+      for (const id of choice.evidence_ids) {
+        const fact = report.facts.find(item => item.fact_id === id);
+        if (!fact) throw new Error();
+        target.append(textElement('p', 'Cited ' + fact.kind + ': ' + fact.text + ' · ' + id));
+      }
+    }
+    if (!ranking.rankings.length) target.append(textElement('p', 'The model returned no priorities.'));
+  }
+  preview.addEventListener('click', async () => {
+    if (preview.disabled) return;
+    clearFailureAI(); const selected = ++revision;
+    const current = () => isCurrent() && selected === revision;
+    preview.disabled = true; workspace.replaceChildren(); feedback.textContent = 'Loading metadata review…';
+    try {
+      const [contextResponse, providersResponse] = await Promise.all([
+        api('/runs/' + run + '/executions/' + attemptId + '/explanation/ai-context'), api('/source-providers')]);
+      const review = await contextResponse.json(), registry = await providersResponse.json();
+      if (!current()) return;
+      if (review.report_digest !== report.digest || typeof review.context !== 'string' ||
+          new TextEncoder().encode(review.context).length > 50 * 1024 || !Array.isArray(registry.providers)) throw new Error();
+      workspace.append(textElement('h5', 'Metadata shared with your model'), textElement('pre', review.context));
+      const ranked = document.createElement('section'); ranked.id = 'failure-ai-ranking';
+      renderRanking(review.ai, ranked); workspace.append(ranked);
+      const form = document.createElement('form'), fields = document.createElement('fieldset');
+      fields.append(textElement('legend', 'Prioritize unconfirmed hypotheses'),
+        textElement('p', 'Share the reviewed metadata, including private names or paths, with your chosen provider. Raw captures are not sent. Your key is used only for this request.'));
+      function input(labelText, type, id, maximum) {
+        const label = textElement('label', labelText), field = document.createElement('input');
+        field.type = type; field.id = id; field.required = true; field.maxLength = maximum;
+        field.autocomplete = 'off'; field.spellcheck = false; label.append(field); fields.append(label); return field;
+      }
+      function select(labelText, id, options) {
+        const label = textElement('label', labelText), field = document.createElement('select'); field.id = id;
+        for (const [value, name] of options) { const option = textElement('option', name); option.value = value; field.append(option); }
+        label.append(field); fields.append(label); return field;
+      }
+      const provider = select('AI provider for failure review', 'failure-ai-provider', registry.providers.map(item => [item.id, item.id]));
+      provider.required = true;
+      const model = input('Exact model ID for failure review', 'text', 'failure-ai-model', 200);
+      const format = select('Failure review API format', 'failure-ai-format', [['default', 'Provider default'], ['chat', 'Chat completions'], ['responses', 'Responses']]);
+      const key = input('Failure review API key', 'password', 'failure-ai-key', 8192);
+      const consentLabel = document.createElement('label'), consent = document.createElement('input');
+      consent.type = 'checkbox'; consent.id = 'failure-ai-consent'; consent.required = true;
+      consentLabel.append(consent, document.createTextNode(' I authorize sharing the reviewed failure metadata with this provider for advisory prioritization.'));
+      fields.append(consentLabel);
+      const submit = textElement('button', 'Prioritize hypotheses'); fields.append(submit); form.append(fields); workspace.append(form);
+      let busy = false;
+      function controls() {
+        format.disabled = registry.providers.find(item => item.id === provider.value)?.protocol !== 'openai';
+        submit.disabled = busy || !provider.value || !model.value || !key.value || !consent.checked;
+      }
+      provider.addEventListener('change', () => { key.value = ''; format.value = 'default'; consent.checked = false; controls(); });
+      for (const field of [model, format, key]) field.addEventListener('input', () => { consent.checked = false; controls(); });
+      consent.addEventListener('change', controls); controls();
+      form.addEventListener('submit', async event => {
+        event.preventDefault(); if (submit.disabled || !current() || !form.reportValidity()) return;
+        const payload = {provider: provider.value, model: model.value, api_format: format.value, api_key: key.value,
+          share_evidence_with_ai: consent.checked, report_digest: review.report_digest};
+        key.value = ''; consent.checked = false; busy = true; fields.disabled = true;
+        feedback.textContent = 'Requesting advisory prioritization…';
+        try {
+          const ranking = await (await api('/runs/' + run + '/executions/' + attemptId + '/explanation/ai',
+            {method: 'POST', body: JSON.stringify(payload)})).json();
+          if (!current()) return;
+          renderRanking(ranking, ranked); feedback.textContent = 'Advisory ranking saved. No outcomes changed and no tests ran.';
+        } catch { if (current()) feedback.textContent = 'Prioritization unavailable. Refresh the explanation and review metadata before trying again.'; }
+        finally { if (current()) { busy = false; fields.disabled = false; controls(); } }
+      });
+      feedback.textContent = 'Review the metadata above, choose a provider/model and explicitly authorize sharing.';
+    } catch { if (current()) { workspace.replaceChildren(); feedback.textContent = 'AI metadata review unavailable. Refresh the explanation or use its recorded observations.'; } }
+    finally { if (current()) preview.disabled = false; }
+  });
+}
+
 async function showResult(run, attemptId) {
+  clearFailureAI();
   const stamp = generation, sequence = executionSequence, resultSequence = ++executionResultSequence;
   const current = () => currentExecution(stamp, sequence) && resultSequence === executionResultSequence;
   $('execution-result').replaceChildren(); executionStatus('Loading saved result…');
@@ -766,11 +871,14 @@ async function showResult(run, attemptId) {
     }
     const explain = textElement('button', 'Show explanation'); explain.type = 'button';
     const explanation = document.createElement('section'); explanation.id = 'execution-explanation';
+    let explanationSequence = 0;
     explain.addEventListener('click', async () => {
+      clearFailureAI(); const selected = ++explanationSequence;
+      const explanationCurrent = () => current() && selected === explanationSequence;
       explain.disabled = true; explanation.replaceChildren(textElement('p', 'Loading explanation…'));
       try {
         const data = await (await api('/runs/' + run + '/executions/' + attemptId + '/explanation')).json();
-        if (!current()) return;
+        if (!explanationCurrent()) return;
         const report = data.report;
         if (report.run_id !== run || report.attempt_id !== attemptId) throw new Error();
         explanation.replaceChildren(textElement('h4', 'Recorded observations'), textElement('p', report.summary));
@@ -791,8 +899,9 @@ async function showResult(run, attemptId) {
         const facts = document.createElement('ul');
         for (const fact of report.facts) facts.append(textElement('li', fact.kind + ': ' + fact.text));
         explanation.append(facts);
-      } catch { if (current()) explanation.replaceChildren(textElement('p', 'Explanation unavailable. Refresh the saved result.')); }
-      finally { explain.disabled = false; }
+        attachFailurePrioritization(explanation, report, run, attemptId, explanationCurrent);
+      } catch { if (explanationCurrent()) explanation.replaceChildren(textElement('p', 'Explanation unavailable. Refresh the saved result.')); }
+      finally { if (explanationCurrent()) explain.disabled = false; }
     });
     const reportDownload = textElement('button', 'Download execution report'); reportDownload.type = 'button';
     reportDownload.addEventListener('click', async () => {
