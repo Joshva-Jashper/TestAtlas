@@ -215,8 +215,8 @@ padding:24px;background:#f8faff}
 #execution-result>.identity-stamp{border-bottom:1px solid #d9e2f2;padding-bottom:16px}
 #execution-result>.outcome-row{padding:14px 0;margin:0;border-bottom:1px solid #d9e2f2;
 font-size:14px;line-height:1.6}
-#personal-storage{grid-column:1/-1;border-top:1px solid #d9e2f2;
-border-bottom:1px solid #d9e2f2;padding:16px 0;margin:24px 0}
+#personal-storage{grid-column:1/-1;border:1px solid #d9e2f2;border-radius:8px;
+padding:20px 24px;margin:24px 0;background:#fff}
 #personal-storage>summary{font-size:16px;font-weight:600;cursor:pointer}
 #personal-storage .account-note{max-width:76ch}
 .storage-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;
@@ -225,9 +225,9 @@ margin:20px 0 12px}.storage-values dt{font-size:12px;text-transform:uppercase;co
 #storage-observation meter{display:block;width:100%;height:12px;accent-color:var(--accent)}
 #storage-observation time{display:block;font-size:12px;color:#526072;margin:8px 0}
 #storage-status{font-size:14px}
-@media(max-width:680px){.storage-values{grid-template-columns:1fr;gap:12px}
-.storage-values>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
-.storage-values dd{font-size:16px;text-align:right}}
+@media(max-width:680px){#personal-storage{padding:16px}
+.storage-values{grid-template-columns:1fr;gap:12px}
+.storage-values dd{font-size:18px}}
 @media(min-width:1000px){#personal-workspace{display:grid;
 grid-template-columns:minmax(280px,.7fr) minmax(0,1.3fr);gap:0 28px;align-items:start}
 #personal-workspace>h2,#personal-workspace>.workspace-intro,

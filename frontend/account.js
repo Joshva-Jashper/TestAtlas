@@ -507,7 +507,7 @@ async function loadCapacity() {
     const meter = document.createElement('meter');
     meter.min = 0; meter.max = capacity.limit_bytes; meter.value = Math.min(capacity.used_bytes, capacity.limit_bytes);
     meter.setAttribute('aria-label', 'Stored evidence usage');
-    target.append(values, meter, textElement('p', capacity.artifact_count.toLocaleString() + ' stored artifacts · Policy revision ' + capacity.revision));
+    target.append(values, meter, textElement('p', 'Artifacts stored: ' + capacity.artifact_count.toLocaleString() + ' · Policy revision ' + capacity.revision));
     const observed = document.createElement('time'); observed.dateTime = data.observed_at;
     observed.textContent = 'Observed ' + new Date(data.observed_at).toLocaleString(); target.append(observed);
     $('storage-status').textContent = capacity.over_limit ?

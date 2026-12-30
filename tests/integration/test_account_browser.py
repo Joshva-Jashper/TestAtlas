@@ -1383,7 +1383,7 @@ def test_personal_evidence_capacity_refresh_and_account_isolation(account_browse
     page.get_by_role("button", name="Refresh capacity", exact=True).click()
     expect(page.locator("#storage-status")).to_contain_text("Evidence capacity observed")
     expect(page.locator("#storage-observation")).to_contain_text(str(len(raw)) + " bytes")
-    expect(page.locator("#storage-observation")).to_contain_text("1 stored artifacts")
+    expect(page.locator("#storage-observation")).to_contain_text("Artifacts stored: 1")
     expect(page.get_by_role("meter", name="Stored evidence usage")).to_have_attribute(
         "value", str(len(raw))
     )
