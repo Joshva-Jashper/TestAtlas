@@ -787,9 +787,10 @@ function attachFailurePrioritization(explanation, report, run, attemptId, isCurr
         field.autocomplete = 'off'; field.spellcheck = false; label.append(field); fields.append(label); return field;
       }
       function select(labelText, id, options) {
-        const label = textElement('label', labelText), field = document.createElement('select'); field.id = id;
+        const label = textElement('label', labelText), field = document.createElement('select');
+        field.id = id; label.htmlFor = id;
         for (const [value, name] of options) { const option = textElement('option', name); option.value = value; field.append(option); }
-        label.append(field); fields.append(label); return field;
+        fields.append(label, field); return field;
       }
       const provider = select('AI provider for failure review', 'failure-ai-provider', registry.providers.map(item => [item.id, item.id]));
       provider.required = true;
