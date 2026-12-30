@@ -9,7 +9,7 @@ import socket
 import threading
 import time
 import zipfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -275,6 +275,42 @@ def account_browser(tmp_path, launch_dashboard_browser):
 
     state["seed_history_fixture"] = seed_history_fixture
     state["finish_queued_fixture"] = finish_queued_fixture
+
+    def seed_retention_fixture():
+        # Old, owned synthetic result; no live application or user capture is removed.
+        own = store_for(owners[0])
+        own.initialize_executions()
+        old = datetime.now(UTC) - timedelta(days=40)
+        raw = b'{"controlled_retention_fixture":true}'
+        artifact = StoredArtifact(
+            artifact_id="d" * 32,
+            relative_path="results.json",
+            media_type="application/json",
+            size_bytes=len(raw),
+            sha256=hashlib.sha256(raw).hexdigest(),
+        )
+        attempt = ExecutionAttempt(
+            attempt_id=uuid4(),
+            run_id=saved[0].run_id,
+            commit_sha=saved[0].inventory.commit_sha,
+            status="succeeded",
+            cleanup_confirmed=True,
+            events=(ExecutionEvent(phase="testing", occurred_at=old),),
+            outcomes=tuple(
+                Outcome(test_id=t.test_id, status="passed", actual_http_status=200, duration_ms=1)
+                for t in saved[0].tests
+            ),
+            artifacts=(artifact,),
+        )
+        own.save_execution(attempt, ((artifact, raw),))
+        with own._connect() as db:
+            db.execute(
+                "UPDATE evidence_retention_clocks SET saved_at=%s WHERE attempt_id=%s",
+                (old.isoformat(), str(attempt.attempt_id)),
+            )
+        return own, attempt, artifact, raw
+
+    state["seed_retention_fixture"] = seed_retention_fixture
     app.state.tenant_plan_creation_enabled = True
     app.state.tenant_postgres_connection_factory = store_for(owners[0]).connection_factory
     app.state.tenant_identity_verifier._transport = httpx.MockTransport(identity)
@@ -1487,3 +1523,159 @@ def test_late_capacity_cannot_restore_closed_or_signed_out_observation(account_b
         login(page, base, "b@example.com")
         storage.locator("summary").click()
         expect(page.locator("#storage-status")).to_contain_text("No evidence policy")
+
+
+def open_retention_result(page, base, state):
+    seeded = state["seed_retention_fixture"]()
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Open attempt", exact=True).click()
+    page.locator("#evidence-retention summary").click()
+    return seeded
+
+
+def test_personal_reviewed_removal_preserves_outcomes_and_refreshes_capacity(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    own, attempt, artifact, raw = open_retention_result(page, base, state)
+    storage = page.locator("#personal-storage")
+    storage.locator("summary").click()
+    expect(page.locator("#storage-observation")).to_contain_text("Artifacts stored: 1")
+    panel = page.locator("#evidence-retention")
+    preview = panel.get_by_role("button", name="Preview evidence removal", exact=True)
+    preview.click()
+    expect(page.locator("#retention-preview")).to_contain_text("Bytes to remove: " + str(len(raw)))
+    expect(page.locator("#retention-preview")).to_contain_text(str(attempt.attempt_id))
+    remove = panel.get_by_role("button", name="Remove reviewed evidence", exact=True)
+    expect(remove).to_be_disabled()
+    consent = page.locator("#retention-confirm")
+    consent.check()
+    page.locator("#retention-age").fill("31")
+    expect(page.locator("#retention-preview")).to_be_empty()
+    expect(consent).not_to_be_checked()
+    expect(remove).to_be_hidden()
+    preview.click()
+    expect(page.locator("#retention-preview")).to_contain_text("Minimum age: 31 days")
+    # Re-preview does not require or reuse removal confirmation.
+    preview.click()
+    expect(page.locator("#retention-status")).to_contain_text("explicitly authorize")
+    consent.check()
+    panel.locator("summary").click()
+    expect(consent).not_to_be_checked()
+    panel.locator("summary").click()
+    expect(page.locator("#retention-preview")).to_be_empty()
+    preview.click()
+    expect(page.locator("#retention-preview")).to_contain_text("Minimum age: 31 days")
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    output = os.environ.get("TESTATLAS_DESIGN_OUTPUT")
+    if output:
+        Path(output).mkdir(parents=True, exist_ok=True)
+        panel.screenshot(path=str(Path(output) / "10-evidence-retention-desktop.png"))
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if output:
+        panel.screenshot(path=str(Path(output) / "11-evidence-retention-mobile.png"))
+    consent.check()
+    remove.click()
+    expect(page.locator("#execution-result")).to_contain_text("Evidence expired under retention.")
+    expect(page.locator("#execution-result")).to_contain_text(": passed")
+    expect(page.locator("#evidence-retention")).to_have_count(0)
+    expect(page.locator("#storage-observation")).to_contain_text("Artifacts stored: 0")
+    assert own.get_execution(attempt.run_id, attempt.attempt_id) == attempt
+    assert own.read_artifact(attempt.attempt_id, artifact.artifact_id) is None
+    response = page.request.get(
+        base
+        + "/api/v2/runs/"
+        + str(attempt.run_id)
+        + "/executions/"
+        + str(attempt.attempt_id)
+        + "/artifacts/"
+        + artifact.artifact_id,
+        headers={"Authorization": "Bearer " + state["token0"]},
+    )
+    assert response.status == 410
+
+
+def test_personal_retention_recent_block_and_stale_review_preserve_evidence(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    own, attempt, artifact, raw = open_retention_result(page, base, state)
+    preview = page.get_by_role("button", name="Preview evidence removal", exact=True)
+    page.locator("#retention-age").fill("3650")
+    preview.click()
+    expect(page.locator("#retention-status")).to_contain_text("Evidence is newer")
+    expect(page.locator("#retention-preview")).to_be_empty()
+    page.locator("#retention-age").fill("30")
+    preview.click()
+    expect(page.locator("#retention-preview")).to_contain_text("Review evidence removal")
+    with own._connect() as db:
+        db.execute(
+            "UPDATE evidence_retention_clocks SET saved_at=%s WHERE attempt_id=%s",
+            ((datetime.now(UTC) - timedelta(days=39)).isoformat(), str(attempt.attempt_id)),
+        )
+    page.locator("#retention-confirm").check()
+    page.get_by_role("button", name="Remove reviewed evidence", exact=True).click()
+    expect(page.locator("#retention-status")).to_contain_text("conditions changed")
+    expect(page.locator("#retention-confirm")).not_to_be_checked()
+    expect(page.locator("#retention-preview")).to_be_empty()
+    expect(page.get_by_role("button", name="Remove reviewed evidence", exact=True)).to_be_hidden()
+    assert own.artifact_purge(attempt.attempt_id) is None
+    assert own.read_artifact(attempt.attempt_id, artifact.artifact_id) == raw
+    preview.click()
+    expect(page.locator("#retention-preview")).to_contain_text("Review evidence removal")
+    page.locator("#retention-confirm").check()
+    page.get_by_role("button", name="Close execution", exact=True).click()
+    expect(page.locator("#evidence-retention")).to_have_count(0)
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    login(page, base, "b@example.com")
+    expect(page.locator("#execution-result")).to_be_empty()
+
+
+@pytest.mark.parametrize("action", ["close", "sign_out"])
+@pytest.mark.parametrize("stage", ["preview", "removal"])
+def test_late_retention_responses_cannot_restore_closed_or_signed_out_result(
+    account_browser, action, stage
+):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    own, attempt, artifact, raw = open_retention_result(page, base, state)
+    held = []
+    if stage == "removal":
+        page.get_by_role("button", name="Preview evidence removal", exact=True).click()
+        expect(page.locator("#retention-preview")).to_contain_text("Review evidence removal")
+        page.locator("#retention-confirm").check()
+
+    def hold(route):
+        response = route.fetch()
+        assert response.status == 200 and response.json()["status"] == (
+            "eligible" if stage == "preview" else "purged"
+        )
+        held.append((route, response))
+        page.locator("#evidence-retention").evaluate("node => node.dataset.responseHeld = 'true'")
+
+    page.route("**/evidence-retention?**" if stage == "preview" else "**/evidence-retention", hold)
+    page.get_by_role(
+        "button",
+        name="Preview evidence removal" if stage == "preview" else "Remove reviewed evidence",
+        exact=True,
+    ).click()
+    expect(page.locator("#evidence-retention")).to_have_attribute("data-response-held", "true")
+    page.get_by_role(
+        "button", name="Close execution" if action == "close" else "Sign out", exact=True
+    ).click()
+    route, response = held.pop()
+    route.fulfill(response=response)
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(page.locator("#evidence-retention")).to_have_count(0)
+    expect(page.locator("#execution-result")).to_be_empty()
+    assert (own.artifact_purge(attempt.attempt_id) is not None) is (stage == "removal")
+    assert own.read_artifact(attempt.attempt_id, artifact.artifact_id) == (
+        None if stage == "removal" else raw
+    )

@@ -588,7 +588,11 @@ function clearFailureAI() {
   if ($('failure-ai-key')) $('failure-ai-key').value = '';
   if ($('failure-ai-consent')) $('failure-ai-consent').checked = false;
 }
+function clearEvidenceReview() {
+  if ($('retention-confirm')) $('retention-confirm').checked = false;
+}
 function closeExecution() {
+  clearEvidenceReview();
   clearFailureAI();
   resetComparison(true);
   executionHistorySequence++; executionHistoryCursor = null; executionHistoryBusy = false;
@@ -884,7 +888,91 @@ function attachFailurePrioritization(explanation, report, run, attemptId, isCurr
   });
 }
 
+function attachEvidenceRetention(target, run, attemptId, isCurrent) {
+  const accountStamp = generation, executionStamp = executionSequence;
+  const panel = document.createElement('details'); panel.id = 'evidence-retention';
+  panel.append(textElement('summary', 'Remove old evidence'), textElement('p',
+    'Preview removal of all stored captures for this exact attempt. Saved outcomes remain. Removal cannot be undone here; existing downloads and backups are separate.'));
+  const form = document.createElement('form'), fields = document.createElement('fieldset');
+  fields.append(textElement('legend', 'Review one attempt'));
+  const ageLabel = textElement('label', 'Minimum evidence age (days)'), age = document.createElement('input');
+  age.type = 'number'; age.id = 'retention-age'; age.min = 1; age.max = 3650; age.step = 1; age.value = 30; age.required = true;
+  ageLabel.append(age); fields.append(ageLabel, textElement('p',
+    'Choose 1–3650 days. Age is measured from the most recent terminal save. Cleanup, job ownership and file integrity must also be verified.'));
+  const preview = textElement('button', 'Preview evidence removal'); preview.type = 'button';
+  const reviewed = document.createElement('div'); reviewed.id = 'retention-preview';
+  const label = document.createElement('label'), consent = document.createElement('input');
+  consent.type = 'checkbox'; consent.id = 'retention-confirm'; consent.required = true; consent.disabled = true;
+  label.append(consent, document.createTextNode(' I reviewed this exact attempt and authorize removing its evidence files while keeping saved outcomes.'));
+  label.hidden = true;
+  const remove = textElement('button', 'Remove reviewed evidence'); remove.type = 'submit'; remove.disabled = true; remove.hidden = true;
+  fields.append(preview, reviewed, label, remove); form.append(fields);
+  const feedback = textElement('p', 'Preview the exact files and bytes before authorizing removal.');
+  feedback.id = 'retention-status'; feedback.setAttribute('role', 'status');
+  panel.append(form, feedback, textElement('p',
+    'A submitted removal may finish after this view closes. Refresh the result before retrying an unconfirmed request.'));
+  target.append(panel);
+  let revision = 0, review = null, busy = false;
+  const reset = message => {
+    revision++; review = null; busy = false; consent.checked = false; consent.disabled = true;
+    label.hidden = true; remove.hidden = true; remove.disabled = true; fields.disabled = false;
+    reviewed.replaceChildren(); feedback.textContent = message;
+  };
+  age.addEventListener('input', () => reset('Minimum age changed. Preview again before authorizing removal.'));
+  consent.addEventListener('change', () => { remove.disabled = busy || !review || !consent.checked; });
+  panel.querySelector('summary').addEventListener('click', () => {
+    if (panel.open) reset('Preview again before authorizing removal.');
+  });
+  panel.addEventListener('toggle', () => { if (!panel.open) reset('Preview again before authorizing removal.'); });
+  preview.addEventListener('click', async () => {
+    if (busy || !isCurrent() || !panel.open || !age.reportValidity()) return;
+    reset('Checking evidence eligibility…');
+    const selected = ++revision, days = Number(age.value);
+    const current = () => isCurrent() && panel.open && selected === revision;
+    busy = true; fields.disabled = true;
+    try {
+      const data = await (await api('/runs/' + run + '/executions/' + attemptId + '/evidence-retention?minimum_age_days=' + days)).json();
+      if (!current()) return;
+      if (data.run_id !== run || data.attempt_id !== attemptId) throw new Error();
+      if (data.status === 'blocked') {
+        if (typeof data.reason !== 'string' || data.reason.length > 200) throw new Error();
+        feedback.textContent = 'Removal blocked: ' + data.reason; return;
+      }
+      if (data.status !== 'eligible' || data.minimum_age_days !== days || !/^[0-9a-f]{64}$/.test(data.proof_digest) ||
+          !Number.isSafeInteger(data.artifact_count) || data.artifact_count < 1 || data.artifact_count > 100 ||
+          !Number.isSafeInteger(data.bytes_to_remove) || data.bytes_to_remove < 0 || !Number.isFinite(Date.parse(data.terminal_saved_at))) throw new Error();
+      review = data;
+      reviewed.append(textElement('h5', 'Review evidence removal'),
+        Object.assign(textElement('p', 'Attempt ' + attemptId), {className: 'identity-stamp'}),
+        textElement('p', 'Artifacts to remove: ' + data.artifact_count + ' · Bytes to remove: ' + data.bytes_to_remove.toLocaleString()),
+        textElement('p', 'Minimum age: ' + days + ' days · Terminal save: ' + new Date(data.terminal_saved_at).toLocaleString()),
+        textElement('p', 'Saved tests, outcomes and original artifact metadata will remain.'));
+      label.hidden = false; consent.disabled = false; remove.hidden = false;
+      feedback.textContent = 'Review the attempt, age, file count and bytes, then explicitly authorize removal.';
+    } catch { if (current()) reset('Removal preview unavailable. Refresh the saved result before trying again.'); }
+    finally { if (current()) { busy = false; fields.disabled = false; } }
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || !review || !consent.checked || !isCurrent() || !panel.open || !form.reportValidity()) return;
+    const proof = review, selected = ++revision;
+    const current = () => isCurrent() && panel.open && selected === revision;
+    consent.checked = false; review = null; busy = true; fields.disabled = true;
+    feedback.textContent = 'Removing reviewed evidence…';
+    try {
+      const audit = await (await api('/runs/' + run + '/executions/' + attemptId + '/evidence-retention', {
+        method: 'POST', body: JSON.stringify({expected_digest: proof.proof_digest, minimum_age_days: proof.minimum_age_days, confirm_removal: true})})).json();
+      if (!current()) return;
+      if (audit.run_id !== run || audit.attempt_id !== attemptId || audit.status !== 'purged' ||
+          audit.proof_digest !== proof.proof_digest || audit.artifact_count !== proof.artifact_count || audit.bytes_to_remove !== proof.bytes_to_remove) throw new Error();
+      await Promise.all([showResult(run, attemptId), loadHistory()]);
+      if (currentExecution(accountStamp, executionStamp) && $('personal-storage').open) void loadCapacity();
+    } catch { if (current()) reset('Removal could not be confirmed or its conditions changed. Refresh the saved result and preview again.'); }
+  });
+}
+
 async function showResult(run, attemptId) {
+  clearEvidenceReview();
   clearFailureAI();
   const stamp = generation, sequence = executionSequence, resultSequence = ++executionResultSequence;
   const current = () => currentExecution(stamp, sequence) && resultSequence === executionResultSequence;
@@ -974,6 +1062,9 @@ async function showResult(run, attemptId) {
     });
     $('execution-result').append(explain, reportDownload, textElement('p',
       'The report contains saved metadata and may include private names, titles and paths. Review it before sharing.'), explanation);
+    if (!data.evidence_expired && result.status !== 'running' && result.artifacts.length) {
+      attachEvidenceRetention($('execution-result'), run, attemptId, current);
+    }
     executionStatus('Saved result loaded.');
   } catch { if (current()) executionStatus('Result unavailable. Refresh jobs to try again.'); }
 }
