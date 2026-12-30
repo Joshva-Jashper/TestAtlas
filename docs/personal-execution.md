@@ -154,3 +154,40 @@ revision checks, closed-list output validation, deadlines, adapter selection, st
 writes/rankings, storage/provider errors, key clearing, saved advisory rendering, late
 responses and mobile overflow. It makes no claim of live provider quality, hosted
 Supabase acceptance or model accuracy on real application defects.
+
+## Personal evidence capacity
+
+Open **Evidence capacity** in the signed-in workspace to inspect account-wide stored
+artifact bytes, configured limit, available bytes, artifact count, policy revision and
+observation time. Opening the panel or choosing **Refresh capacity** makes one read;
+there is no polling. Values are exact bytes across all owned attempts. They describe
+stored artifact payloads, not total database size, backups, metadata or runner output
+budgets. The meter stops at the configured limit; exact used bytes and an over-limit
+message remain visible when usage exceeds it.
+
+`GET /api/v2/evidence-storage` requires the online-verified personal bearer identity.
+It reads policy and aggregate byte lengths/counts within one owner-scoped,
+repeatable-read, read-only PostgreSQL transaction. Raw captures are not fetched.
+Neither query parameters nor operator Basic credentials can select a different owner.
+Reads remain available when plan creation and execution admission are disabled.
+
+The response contains `observed_at` and `capacity`. Capacity is `null` when this
+account has no initialized policy; the screen states that explicitly and does not
+invent a default quota. The assigned worker's existing initialization establishes
+the policy. This endpoint never initializes policy, acquires a write lock, provisions
+workers, changes limits or deletes artifacts. Quota changes and reviewed retention
+remain operator tasks scoped to the same account UUID.
+
+A full or over-limit policy can block later evidence writes while saved evidence and
+outcomes remain retained. Available bytes do not reserve space or guarantee admission,
+worker readiness or that a complete result bundle will fit. Refresh after execution
+or operator maintenance to obtain another observation. Closing the panel clears its
+contents; signing out also closes it. Pending responses cannot restore a closed panel
+or another account's view. Failed or invalid refreshes remove old numbers and offer
+an explicit retry instead of presenting stale capacity as current.
+
+Acceptance covers real PostgreSQL owner isolation, uninitialized policy, exact byte
+usage, full/over-limit limits, unchanged storage, read-only query behavior, fixed errors
+and absence of personal mutation routes. Three-engine browser checks cover manual
+refresh, attention/error recovery, late responses, sign-out/account switching and
+320px overflow. Hosted Supabase and operator deployment acceptance remain separate.

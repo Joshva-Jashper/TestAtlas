@@ -1362,3 +1362,128 @@ def test_late_failure_review_responses_cannot_restore_closed_result(account_brow
     )
     assert page.locator("#failure-ai-workspace").count() == 0
     assert page.locator("#execution-result").inner_text() == ""
+
+
+def test_personal_evidence_capacity_refresh_and_account_isolation(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    login(page, base)
+    storage = page.locator("#personal-storage")
+    storage.locator("summary").click()
+    expect(page.locator("#storage-status")).to_contain_text("No evidence policy")
+    expect(page.locator("#storage-observation")).to_be_empty()
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#execution-status")).to_contain_text("No jobs yet")
+    page.get_by_role("button", name="Queue tests", exact=True).click()
+    expect(page.locator("#execution-jobs li")).to_have_count(1)
+    raw = state["finish_queued_fixture"]()
+    page.get_by_role("button", name="Refresh capacity", exact=True).click()
+    expect(page.locator("#storage-status")).to_contain_text("Evidence capacity observed")
+    expect(page.locator("#storage-observation")).to_contain_text(str(len(raw)) + " bytes")
+    expect(page.locator("#storage-observation")).to_contain_text("1 stored artifacts")
+    expect(page.get_by_role("meter", name="Stored evidence usage")).to_have_attribute(
+        "value", str(len(raw))
+    )
+    assert page.locator("#storage-observation dl").inner_text().count("bytes") == 3
+    assert raw.decode() not in storage.inner_text()
+    output = os.environ.get("TESTATLAS_DESIGN_OUTPUT")
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    if output:
+        Path(output).mkdir(parents=True, exist_ok=True)
+        storage.screenshot(path=str(Path(output) / "08-evidence-capacity-desktop.png"))
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if output:
+        storage.screenshot(path=str(Path(output) / "09-evidence-capacity-mobile.png"))
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(page.locator("#storage-observation")).to_be_empty()
+    login(page, base, "b@example.com")
+    expect(storage).not_to_have_attribute("open", "")
+    storage.locator("summary").click()
+    expect(page.locator("#storage-status")).to_contain_text("No evidence policy")
+    expect(page.locator("#storage-observation")).to_be_empty()
+
+
+@pytest.mark.parametrize("mode", ["full", "over_limit", "malformed", "error"])
+def test_personal_capacity_attention_and_refresh_recovery(account_browser, mode):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    state["seed_history_fixture"](1)
+    login(page, base)
+    storage = page.locator("#personal-storage")
+    storage.locator("summary").click()
+    expect(page.locator("#storage-status")).to_contain_text("Evidence capacity observed")
+
+    def respond(route):
+        response = route.fetch()
+        data = response.json()
+        capacity = data["capacity"]
+        capacity.update(
+            used_bytes=capacity["limit_bytes"] + (mode == "over_limit"),
+            available_bytes=0,
+            over_limit=mode == "over_limit",
+        )
+        if mode == "malformed":
+            capacity["used_bytes"] = "private-database-detail"
+        route.fulfill(status=503 if mode == "error" else 200, json=data)
+
+    page.route("**/api/v2/evidence-storage", respond)
+    page.get_by_role("button", name="Refresh capacity", exact=True).click()
+    expected = (
+        "No evidence capacity is available"
+        if mode == "full"
+        else "Usage exceeds"
+        if mode == "over_limit"
+        else "Evidence capacity unavailable"
+    )
+    expect(page.locator("#storage-status")).to_contain_text(expected)
+    if mode in {"malformed", "error"}:
+        expect(page.locator("#storage-observation")).to_be_empty()
+    assert "private-database-detail" not in storage.inner_text()
+    expect(page.get_by_role("button", name="Refresh capacity", exact=True)).to_be_enabled()
+    page.unroute("**/api/v2/evidence-storage", respond)
+    page.get_by_role("button", name="Refresh capacity", exact=True).click()
+    expect(page.locator("#storage-status")).to_contain_text("Evidence capacity observed")
+    expect(page.locator("#storage-observation")).to_contain_text("0 bytes")
+
+
+@pytest.mark.parametrize("action", ["close", "sign_out"])
+def test_late_capacity_cannot_restore_closed_or_signed_out_observation(account_browser, action):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    state["seed_history_fixture"](1)
+    login(page, base)
+    held = []
+
+    def hold(route):
+        response = route.fetch()
+        assert response.status == 200
+        held.append((route, response))
+        page.locator("#personal-storage").evaluate("node => node.dataset.responseHeld = 'true'")
+
+    page.route("**/api/v2/evidence-storage", hold)
+    storage = page.locator("#personal-storage")
+    storage.locator("summary").click()
+    expect(storage).to_have_attribute("data-response-held", "true")
+    if action == "close":
+        storage.locator("summary").click()
+    else:
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        expect(page.locator("#personal-workspace")).to_be_hidden()
+    route, response = held.pop()
+    route.fulfill(response=response)
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(page.locator("#storage-observation")).to_be_empty()
+    expect(page.locator("#storage-status")).to_be_empty()
+    if action == "sign_out":
+        page.unroute("**/api/v2/evidence-storage", hold)
+        login(page, base, "b@example.com")
+        storage.locator("summary").click()
+        expect(page.locator("#storage-status")).to_contain_text("No evidence policy")

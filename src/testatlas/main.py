@@ -25,6 +25,7 @@ from testatlas.api.repositories import router as repositories_router
 from testatlas.api.runs import router as runs_router
 from testatlas.api.source_plans import router as source_plans_router
 from testatlas.api.tenant_ai_proposals import router as tenant_ai_router
+from testatlas.api.tenant_evidence_storage import router as tenant_storage_router
 from testatlas.api.tenant_execution import router as tenant_execution_router
 from testatlas.api.tenant_execution_history import router as tenant_history_router
 from testatlas.api.tenant_failure_prioritization import router as tenant_failure_router
@@ -243,6 +244,7 @@ def create_app(
     app.include_router(tenant_execution_router)
     app.include_router(tenant_history_router)
     app.include_router(tenant_failure_router)
+    app.include_router(tenant_storage_router)
     app.include_router(runs_router)
     app.include_router(private_repository_router)
     app.include_router(evidence_download_router)

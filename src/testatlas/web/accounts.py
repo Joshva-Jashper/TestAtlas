@@ -215,6 +215,19 @@ padding:24px;background:#f8faff}
 #execution-result>.identity-stamp{border-bottom:1px solid #d9e2f2;padding-bottom:16px}
 #execution-result>.outcome-row{padding:14px 0;margin:0;border-bottom:1px solid #d9e2f2;
 font-size:14px;line-height:1.6}
+#personal-storage{grid-column:1/-1;border-top:1px solid #d9e2f2;
+border-bottom:1px solid #d9e2f2;padding:16px 0;margin:24px 0}
+#personal-storage>summary{font-size:16px;font-weight:600;cursor:pointer}
+#personal-storage .account-note{max-width:76ch}
+.storage-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;
+margin:20px 0 12px}.storage-values dt{font-size:12px;text-transform:uppercase;color:#526072}
+.storage-values dd{margin:4px 0 0;font-size:20px;font-weight:600;overflow-wrap:anywhere}
+#storage-observation meter{display:block;width:100%;height:12px;accent-color:var(--accent)}
+#storage-observation time{display:block;font-size:12px;color:#526072;margin:8px 0}
+#storage-status{font-size:14px}
+@media(max-width:680px){.storage-values{grid-template-columns:1fr;gap:12px}
+.storage-values>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.storage-values dd{font-size:16px;text-align:right}}
 @media(min-width:1000px){#personal-workspace{display:grid;
 grid-template-columns:minmax(280px,.7fr) minmax(0,1.3fr);gap:0 28px;align-items:start}
 #personal-workspace>h2,#personal-workspace>.workspace-intro,
@@ -324,6 +337,15 @@ requires entering it again.</p></fieldset>
 <button type="button" id="reload-plans">Refresh plans</button></div>
 <ul id="personal-plans"></ul>
 <button type="button" id="more-plans" hidden>Load more</button></section>
+<details id="personal-storage"><summary>Evidence capacity</summary>
+<p class="account-note">Storage for your account's saved evidence. Available space is a
+current observation; it does not guarantee that another bundle will fit or that a worker
+is ready. Limits and retention are managed by the operator.</p>
+<button type="button" id="refresh-storage">Refresh capacity</button>
+<p id="storage-status" role="status" aria-live="polite"></p>
+<div id="storage-observation"></div>
+<p class="account-note">Refreshing does not change limits or delete evidence. Saved
+outcomes remain available after evidence expires. Backup retention is separate.</p></details>
 <section id="source-review" hidden aria-labelledby="source-heading">
 <p class="dossier-label">01 / Source dossier</p>
 <h3 id="source-heading" tabindex="-1">Review pinned source</h3>
