@@ -105,7 +105,8 @@ lost opener is an unavailable sign-in, not a fallback to accepting URL tokens.
 
 The callback page removes its query/fragment immediately and relays only a bounded
 code and correlation value to its opener at the exact application origin. It rejects
-unknown/duplicate parameters and access/refresh-token fragments. The original tab
+unknown/duplicate parameters and access/refresh-token fragments. Bounded error-only
+fragments report denied consent without displaying raw provider details. The original tab
 checks window identity, origin, correlation and lifetime before exchanging the code
 with its matching SDK verifier. The callback page never calls Auth or loads plans.
 Reverse-proxy/access logs must redact callback query strings: the code arrives in an

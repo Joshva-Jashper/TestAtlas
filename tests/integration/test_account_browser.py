@@ -302,6 +302,8 @@ def account_browser(tmp_path, launch_dashboard_browser):
                         destination = redirect + (
                             "&error=access_denied&error_description=private-provider-detail"
                             if state.get("oauth_denied")
+                            else "#error=access_denied&error_description=private-provider-detail"
+                            if state.get("oauth_denied_fragment")
                             else "&code=" + code
                         )
                         # WebKit cannot fulfill intercepted redirects. Navigate the
@@ -1043,7 +1045,9 @@ def test_oauth_closed_cancelled_or_expired_popup_can_be_retried(account_browser,
     expect(page.locator("#personal-workspace")).to_be_visible()
 
 
-@pytest.mark.parametrize("failure", ["oauth_denied", "oauth_exchange_error", "identity_error"])
+@pytest.mark.parametrize(
+    "failure", ["oauth_denied", "oauth_denied_fragment", "oauth_exchange_error", "identity_error"]
+)
 def test_oauth_failure_does_not_expose_upstream_details_or_personal_data(account_browser, failure):
     from playwright.sync_api import expect
 
@@ -1053,7 +1057,7 @@ def test_oauth_failure_does_not_expose_upstream_details_or_personal_data(account
     with page.expect_popup():
         page.get_by_role("button", name="Continue with Google", exact=True).click()
     expect(page.get_by_role("status")).to_contain_text(
-        "not completed" if failure == "oauth_denied" else "could not be verified"
+        "not completed" if failure.startswith("oauth_denied") else "could not be verified"
     )
     expect(page.locator("#personal-workspace")).to_be_hidden()
     expect(page.locator("#personal-plans li")).to_have_count(0)

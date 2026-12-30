@@ -115,6 +115,9 @@ box-shadow:0 16px 48px #2027330a,0 2px 4px #20273304}
 font-family:var(--mono);font-size:12px;letter-spacing:.02em}
 #account-forms h2{font-size:28px;letter-spacing:-.025em;margin:0 0 24px;font-weight:600}
 #account-forms form>button{width:100%;margin-top:24px}
+#oauth-options{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:24px}
+#oauth-options>p{font-size:13px;color:var(--muted);line-height:1.6}
+.auth-shell #oauth-providers button{min-height:44px;font-size:14px;padding:10px 14px}
 #account-forms form>p{font-size:14px;text-align:center}
 #account-forms>.account-note{border-top:1px solid var(--line);padding-top:20px;margin-top:24px}
 .workflow-illustration{margin:32px 0;max-width:470px;background:#fff;border:1px solid #d3dce8;
