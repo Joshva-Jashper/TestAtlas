@@ -233,7 +233,11 @@ body.workspace-open .auth-shell>.panel{padding:0}
 #plan-form,.plan-collection,#source-review,#execution-workspace{padding:20px}
 #personal-workspace>h2{font-size:28px}.collection-heading{align-items:flex-start;flex-wrap:wrap}
 #personal-plans>li{padding:16px}.row-actions{gap:6px}#execution-result{padding:16px}
-#source-heading,#execution-heading{font-size:25px}.account-wordmark{font-size:19px}}
+#source-heading,#execution-heading{font-size:25px}.account-wordmark{font-size:19px}
+#execution-workspace{padding:16px}#execution-result{padding:12px}
+#execution-explanation{border-left:0;padding-left:0}
+#failure-ai-ranking{padding:12px}#failure-ai-workspace fieldset{padding:12px}
+#failure-ai-workspace pre{padding:12px;font-size:11px}}
 </style></head><body data-account-mode="""
         + '"'
         + mode
