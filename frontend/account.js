@@ -526,10 +526,12 @@ for (const [id, append] of [['reload-plans', false], ['more-plans', true]]) {
 
 let executionLoadSequence = 0, executionResultSequence = 0;
 let executionHistorySequence = 0, executionHistoryCursor = null, executionHistoryBusy = false;
+let comparisonSequence = 0, comparisonBusy = false;
 let executionPlan = null, executionSequence = 0, executionBusy = false, executionEnabled = false;
 function currentExecution(stamp, sequence) { return stamp === generation && sequence === executionSequence; }
 function executionStatus(message) { $('execution-status').textContent = message; }
 function closeExecution() {
+  resetComparison(true);
   executionHistorySequence++; executionHistoryCursor = null; executionHistoryBusy = false;
   $('execution-history').replaceChildren(); $('execution-history-status').textContent = '';
   $('older-executions').hidden = true; $('refresh-history').disabled = false;
@@ -576,6 +578,7 @@ async function loadJobs() {
 }
 async function openExecution(plan) {
   closeReview(); closeExecution(); executionPlan = plan; $('execution-workspace').hidden = false;
+  $('execution-compare-form').hidden = plan.suite_kind === 'discovery';
   $('execution-heading').focus(); executionStatus('Loading jobs…');
   const stamp = generation, sequence = executionSequence;
   await Promise.all([loadHistory(), (async () => {
@@ -584,6 +587,7 @@ async function openExecution(plan) {
 }
 async function loadHistory(append = false) {
   if (!executionPlan || executionHistoryBusy) return;
+  if (!append) resetComparison(true);
   const stamp = generation, sequence = executionSequence, historySequence = ++executionHistorySequence;
   const run = executionPlan.run_id, cursor = append ? executionHistoryCursor : null;
   const current = () => currentExecution(stamp, sequence) && historySequence === executionHistorySequence;
@@ -608,6 +612,15 @@ async function loadHistory(append = false) {
     });
     if (!append) $('execution-history').replaceChildren();
     $('execution-history').append(...rows); executionHistoryCursor = data.next_before;
+    if (executionPlan.suite_kind !== 'discovery') {
+      for (const item of data.items.filter(item => ['succeeded', 'failed', 'blocked', 'cancelled', 'timed_out'].includes(item.status))) {
+        for (const id of ['comparison-baseline', 'comparison-current']) {
+          const option = textElement('option', item.attempt_id.slice(0, 4) + '…' + item.attempt_id.slice(-6) + ' · ' + item.status + ' · ' + item.started_at);
+          option.value = item.attempt_id; $(id).append(option);
+        }
+      }
+      comparisonControls();
+    }
     $('older-executions').hidden = !executionHistoryCursor;
     $('execution-history-status').textContent = $('execution-history').children.length ?
       'Saved attempts loaded. Queued jobs without an attempt are listed above.' : 'No saved attempts yet.';
@@ -619,6 +632,89 @@ async function loadHistory(append = false) {
 }
 $('refresh-history').addEventListener('click', () => loadHistory());
 $('older-executions').addEventListener('click', () => { if (executionHistoryCursor) loadHistory(true); });
+function comparisonControls() {
+  const before = $('comparison-baseline').value, after = $('comparison-current').value;
+  $('compare-attempts').disabled = comparisonBusy || !uuid.test(before) || !uuid.test(after) || before === after;
+}
+function invalidateComparison() {
+  comparisonSequence++; comparisonBusy = false;
+  $('execution-comparison').replaceChildren(); $('comparison-status').textContent = '';
+  comparisonControls();
+}
+function resetComparison(clearOptions) {
+  for (const id of ['comparison-baseline', 'comparison-current']) {
+    if (clearOptions) { const option = textElement('option', 'Choose a saved attempt'); option.value = ''; $(id).replaceChildren(option); }
+    $(id).value = '';
+  }
+  invalidateComparison();
+}
+for (const id of ['comparison-baseline', 'comparison-current']) $(id).addEventListener('change', () => {
+  invalidateComparison();
+  $('comparison-status').textContent = 'Choose distinct baseline and current attempts, then compare.';
+});
+$('clear-comparison').addEventListener('click', () => resetComparison(false));
+const comparisonLabels = {new_failure: 'New failure', recovered: 'Recovered', still_failing: 'Still failing',
+  still_passing: 'Still passing', inconclusive: 'Inconclusive', definition_changed: 'Check definition changed',
+  added: 'Added check', removed: 'Removed check', ambiguous: 'Ambiguous match'};
+$('execution-compare-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if ($('compare-attempts').disabled || !executionPlan) return;
+  const before = $('comparison-baseline').value, after = $('comparison-current').value;
+  const stamp = generation, sequence = executionSequence, selected = ++comparisonSequence, run = executionPlan.run_id;
+  const current = () => currentExecution(stamp, sequence) && selected === comparisonSequence;
+  comparisonBusy = true; comparisonControls(); $('execution-comparison').replaceChildren();
+  $('comparison-status').textContent = 'Loading saved comparison…';
+  try {
+    const data = await (await api('/runs/' + run + '/executions/' + after + '/comparison?baseline_attempt_id=' + before)).json();
+    if (!current()) return;
+    const model = data.comparison;
+    if (model.baseline.run_id !== run || model.current.run_id !== run || model.baseline.attempt_id !== before ||
+        model.current.attempt_id !== after || !Array.isArray(model.cases) || model.cases.length > 50) throw new Error();
+    const result = $('execution-comparison');
+    result.append(textElement('h4', 'Compared saved attempts'));
+    const yesNo = value => value ? 'Yes' : 'No';
+    const identities = document.createElement('div'); identities.className = 'comparison-identities';
+    for (const [label, item, expired] of [['Baseline', model.baseline, data.baseline_evidence_expired],
+      ['Current', model.current, data.current_evidence_expired]]) {
+      const section = document.createElement('section');
+      const identity = textElement('p', 'Attempt: ' + item.attempt_id + '\nCommit: ' + item.commit_sha);
+      identity.className = 'identity-stamp';
+      section.append(textElement('h5', label), identity,
+        textElement('p', 'Status: ' + item.status + ' · Cleanup confirmed: ' + yesNo(item.cleanup_confirmed)),
+        textElement('p', 'Evidence: ' + (expired ? 'expired' : 'no purge recorded')));
+      identities.append(section);
+    }
+    result.append(identities, textElement('p', 'Same commit: ' + yesNo(model.same_commit) +
+      ' · Setup changed: ' + yesNo(model.setup_changed) +
+      ' · Credential profile changed: ' + yesNo(model.credential_profile_changed)));
+    const counts = document.createElement('div'); counts.className = 'comparison-counts';
+    for (const [key, label] of Object.entries(comparisonLabels)) {
+      if (model.counts[key]) counts.append(textElement('p', label + ': ' + model.counts[key]));
+    }
+    result.append(counts, textElement('p', model.notes[0]));
+    const limits = document.createElement('details'); limits.append(textElement('summary', 'Comparison limits'));
+    for (const note of model.notes.slice(1)) limits.append(textElement('p', note));
+    result.append(limits);
+    const cases = document.createElement('ul');
+    for (const item of model.cases) {
+      const row = document.createElement('li');
+      row.append(textElement('h5', comparisonLabels[item.change] + ' · ' + item.path));
+      for (const side of ['baseline', 'current']) {
+        if (!item[side].length) row.append(textElement('p', side + ': no matching check'));
+        for (const check of item[side]) row.append(textElement('p', side + ': ' + check.title + ' · ' + (check.outcome?.status || 'not recorded')));
+      }
+      if (item.duration_change_ms !== null) row.append(textElement('p', 'Recorded duration difference: ' + item.duration_change_ms + ' ms'));
+      cases.append(row);
+    }
+    result.append(cases);
+    for (const [label, attempt] of [['Open baseline result', before], ['Open current result', after]]) {
+      const button = textElement('button', label); button.type = 'button';
+      button.addEventListener('click', () => showResult(run, attempt)); result.append(button);
+    }
+    $('comparison-status').textContent = 'Saved comparison loaded. No tests were run.';
+  } catch { if (current()) { $('execution-comparison').replaceChildren(); $('comparison-status').textContent = 'Comparison unavailable. Choose distinct terminal attempts and refresh history.'; } }
+  finally { if (current()) { comparisonBusy = false; comparisonControls(); } }
+});
 async function changeJob(suffix) {
   if (!executionPlan || executionBusy) return;
   const stamp = generation, sequence = executionSequence, run = executionPlan.run_id;

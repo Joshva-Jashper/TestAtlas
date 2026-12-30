@@ -245,3 +245,8 @@ and SMTP delivery. Hosted Auth acceptance remains required before release.
 Personal accounts also support opt-in [GitHub/Google sign-in](docs/account-workspace.md#provider-sign-in-oauth)
 with a bounded PKCE popup flow and online identity verification. Configure and verify each
 hosted provider before enabling it. OAuth sign-in does not grant private-repository access.
+
+
+Personal execution history now includes [saved-attempt comparisons](docs/personal-execution.md#compare-saved-attempts),
+with explicit baseline/current selection, observed outcome changes and per-side evidence
+retention from one owner-scoped PostgreSQL snapshot. Comparisons do not execute tests.

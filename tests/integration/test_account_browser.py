@@ -1097,3 +1097,106 @@ def test_standalone_oauth_callback_scrubs_urls_without_authentication(account_br
     assert page.url == base + "/account/oauth/callback"
     assert not calls and not state["oauth_exchanges"]
     assert "standalone-code" not in page.content()
+
+
+def test_personal_comparison_selects_history_pages_and_preserves_observations(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    attempts = state["seed_history_fixture"]()
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#execution-history li")).to_have_count(20)
+    baseline = page.get_by_label("Baseline attempt", exact=True)
+    selected = page.get_by_label("Current attempt", exact=True)
+    compare = page.get_by_role("button", name="Compare attempts", exact=True)
+    expect(compare).to_be_disabled()
+    # The oldest attempt is not selected implicitly from an unseen history page.
+    assert str(attempts[0]) not in baseline.locator("option").evaluate_all(
+        "items => items.map(item => item.value)"
+    )
+    page.get_by_role("button", name="Load older attempts", exact=True).click()
+    expect(baseline.locator("option")).to_have_count(24)
+    baseline.select_option(str(attempts[0]))
+    selected.select_option(str(attempts[0]))
+    expect(compare).to_be_disabled()
+    selected.select_option(str(attempts[-1]))
+    compare.click()
+    expect(page.locator("#comparison-status")).to_have_text(
+        "Saved comparison loaded. No tests were run."
+    )
+    result = page.locator("#execution-comparison")
+    expect(result).to_contain_text("New failure:")
+    expect(result).to_contain_text("not confirmed code regressions")
+    expect(result).to_contain_text(str(attempts[0]))
+    expect(result).to_contain_text(str(attempts[-1]))
+    page.get_by_role("button", name="Open baseline result", exact=True).click()
+    expect(page.locator("#execution-result")).to_contain_text("Result: succeeded")
+    page.get_by_role("button", name="Open current result", exact=True).click()
+    expect(page.locator("#execution-result")).to_contain_text("Result: failed")
+    output = os.environ.get("TESTATLAS_DESIGN_OUTPUT")
+    if output:
+        Path(output).mkdir(parents=True, exist_ok=True)
+        page.locator("#comparison-workspace").screenshot(
+            path=str(Path(output) / "04-comparison-desktop.png")
+        )
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if output:
+        page.locator("#comparison-workspace").screenshot(
+            path=str(Path(output) / "05-comparison-mobile.png")
+        )
+    selected.select_option(str(attempts[1]))
+    expect(result).to_be_empty()
+    compare.click()
+    expect(result).to_contain_text("Still passing:")
+    page.get_by_role("button", name="Clear comparison", exact=True).click()
+    expect(result).to_be_empty()
+    expect(compare).to_be_disabled()
+    baseline.select_option(str(attempts[0]))
+    selected.select_option(str(attempts[1]))
+    page.get_by_role("button", name="Refresh history", exact=True).click()
+    expect(baseline.locator("option")).to_have_count(21)
+    expect(baseline).to_have_value("")
+    expect(selected).to_have_value("")
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(result).to_be_empty()
+    login(page, base, "b@example.com")
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(baseline.locator("option")).to_have_count(1)
+    expect(compare).to_be_disabled()
+
+
+@pytest.mark.parametrize("action", ["clear", "close"])
+def test_late_comparison_response_cannot_restore_cleared_state(account_browser, action):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    attempts = state["seed_history_fixture"](3)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#comparison-baseline option")).to_have_count(4)
+    held = []
+    page.route(
+        "**/comparison?baseline_attempt_id=*", lambda route: held.append((route, route.fetch()))
+    )
+    page.get_by_label("Baseline attempt", exact=True).select_option(str(attempts[0]))
+    page.get_by_label("Current attempt", exact=True).select_option(str(attempts[-1]))
+    page.get_by_role("button", name="Compare attempts", exact=True).click()
+    expect(page.locator("#comparison-status")).to_contain_text("Loading saved comparison")
+    page.get_by_role(
+        "button", name="Clear comparison" if action == "clear" else "Close execution", exact=True
+    ).click()
+    assert held
+    route, response = held.pop()
+    with page.expect_response("**/comparison?baseline_attempt_id=*") as delivered:
+        route.fulfill(response=response)
+    delivered.value.finished()
+    # Let the fulfilled JSON and its render microtasks run before checking the guard.
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(page.locator("#execution-comparison")).to_be_empty()
+    expect(page.locator("#comparison-status")).to_have_text("")

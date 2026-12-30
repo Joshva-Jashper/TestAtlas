@@ -22,13 +22,13 @@ Each page reads the owned parent plan, cursor, attempt records and retention fla
 
 **Download execution report** exports the existing standalone HTML metadata report. It uses one validated read snapshot, includes recorded outcomes and retention state, escapes repository-controlled text, and contains no scripts, raw captures, input payloads or temporary download grants. The report can still contain private repository names, check titles and paths; review it before sharing. Historical reports and explanations remain readable while new execution admissions are disabled.
 
-The browser resets history cursors, result selections and explanations when switching runs or signing out. Late page, result, explanation and download responses cannot restore another account's screen. Comparisons, AI failure prioritization, private/credentialed immediate execution and evidence administration remain follow-up work.
+The browser resets history cursors, result selections and explanations when switching runs or signing out. Late page, result, explanation and download responses cannot restore another account's screen. AI failure prioritization, private/credentialed immediate execution and evidence administration remain follow-up work.
 
 ## Results and evidence
 
 A job with an attempt opens **View result**, showing saved status, reason, phases, cleanup confirmation and individual test outcomes. Plans retain their proposal status; the UI does not turn queued, blocked or cancelled work into passed checks. The result API validates run, attempt, commit and test identities, outcome status expectations and complete successful suites before returning records. It refuses inconsistent stored identities.
 
-Evidence downloads use bearer-authenticated requests and the existing owner/attempt scope, retention checks, metadata/size/SHA-256 verification and attachment-only response headers. Downloads do not create shareable capability links. Expired artifacts stay unavailable while saved outcomes remain visible. Evidence quota changes, purge/recovery administration, private/credentialed immediate execution and broader result comparisons are separate follow-up work.
+Evidence downloads use bearer-authenticated requests and the existing owner/attempt scope, retention checks, metadata/size/SHA-256 verification and attachment-only response headers. Downloads do not create shareable capability links. Expired artifacts stay unavailable while saved outcomes remain visible. Evidence quota changes, purge/recovery administration and private/credentialed immediate execution are separate follow-up work.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
@@ -46,3 +46,50 @@ Evidence downloads use bearer-authenticated requests and the existing owner/atte
 Mutations require a verified bearer and same-origin checks. Read paths use the observation store without initializing quotas or touching worker leases. Storage errors return fixed messages. The browser clears job/result DOM state on sign-out and discards late responses after changing plans, results or accounts.
 
 Acceptance uses real disposable PostgreSQL, mocked Auth/GitHub and a controlled saved-result fixture for browser evidence downloads. API checks exercise the existing queue worker with an unconfigured backend to verify blocked results and cross-owner claim isolation. These checks do not claim new live Docker, hosted Supabase or arbitrary-repository execution acceptance; the existing container fixtures and release/security gates remain separate.
+
+
+## Compare saved attempts
+
+**Compare saved attempts** uses explicitly chosen baseline and current attempts from
+the plan's loaded history. Load older history pages to extend the choices; no unseen
+baseline is chosen automatically. Only terminal functional attempts are offered.
+Selecting the same attempt on both sides disables comparison. Changing selections,
+clearing, refreshing history, changing plans or signing out invalidates the displayed
+comparison and any late response. Loading older pages preserves current selections.
+
+The comparison reports new failures, recovered checks, unchanged pass/fail outcomes,
+inconclusive observations, changed definitions, added/removed checks and ambiguous
+matches. Only identical reviewed definitions with recorded passed/failed outcomes are
+compared directly. Missing or skipped observations stay inconclusive; definition
+changes are not treated as regressions. Counts, duration differences and cleanup flags
+are recorded observations, not proof of defects, fixes, flakiness or performance change.
+
+Baseline/current IDs, commits, snapshot digests and cleanup/credential-profile context
+come from the saved records. Separate retention flags distinguish expired evidence
+from no purge being recorded. Expired sides omit artifact links without changing saved
+outcomes. **Open baseline result** and **Open current result** use the existing validated
+result/evidence controls; downloads still independently check ownership, retention and
+byte integrity at request time.
+
+The bearer API is:
+
+`GET /api/v2/runs/{run_id}/executions/{attempt_id}/comparison?baseline_attempt_id={id}`
+
+An optional `baseline_run_id` supports another owned plan from the same repository.
+The first UI slice selects attempts within one plan. Both plans must contain one to 25
+functional tests and both attempts must be terminal and distinct. Discovery plans,
+inconsistent IDs/commits/timestamps/outcomes, different repositories and unsupported
+suites return a fixed conflict response. Missing and foreign runs/attempts return the
+same not-found response; operator Basic credentials are not accepted.
+
+Plans, attempts and retention flags are read in one owner-scoped, repeatable-read,
+read-only PostgreSQL transaction. No worker, test, model call, source read, quota
+initialization, storage repair, capability grant or evidence BLOB read occurs. Reads
+remain available while new execution admissions are disabled. Comparison explanations
+and retained artifact URLs use only bearer-protected personal routes.
+
+Acceptance uses real disposable PostgreSQL and controlled browser fixtures. It covers
+cross-owner/run pair isolation, definition changes, outcome identity corruption,
+read-only behavior, retention changing between reads, expiry link removal, pagination,
+selection/clear/reset controls, late responses and 320px overflow. It does not add hosted
+Supabase or arbitrary-repository execution acceptance.

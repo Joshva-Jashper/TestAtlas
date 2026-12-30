@@ -12,10 +12,40 @@ from testatlas.api.tenant_source_plans import OwnedStore
 from testatlas.services.execution_identity import validate_execution_identity
 from testatlas.services.execution_report import execution_report
 from testatlas.services.failure_explanations import build_failure_report
+from testatlas.services.personal_execution_comparison import execution_comparison
 from testatlas.services.personal_execution_history import execution_history
 from testatlas.web.execution_report import REPORT_CSP, report_document
 
 router = APIRouter(tags=["personal execution history"])
+
+
+@router.get("/api/v2/runs/{run_id}/executions/{attempt_id}/comparison")
+async def comparison(
+    run_id: UUID,
+    attempt_id: UUID,
+    baseline_attempt_id: UUID,
+    plans: OwnedStore,
+    baseline_run_id: UUID | None = None,
+):
+    try:
+        return await asyncio.to_thread(
+            execution_comparison,
+            plans,
+            run_id,
+            attempt_id,
+            baseline_attempt_id,
+            baseline_run_id=baseline_run_id,
+        )
+    except LookupError:
+        raise HTTPException(404, "Comparison run or attempt not found.") from None
+    except (ValueError, TypeError):
+        raise HTTPException(
+            409,
+            "Choose distinct terminal functional attempts from the same repository; "
+            "saved identities must be consistent.",
+        ) from None
+    except Exception:
+        raise HTTPException(503, "Execution comparison unavailable.") from None
 
 
 @router.get("/api/v2/runs/{run_id}/executions")
