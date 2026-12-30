@@ -185,7 +185,9 @@ def test_ineligible_previews_and_changed_conditions_never_remove_files(personal,
         else:
             payload = attempt.model_dump(mode="json")
             if change == "cleanup":
-                payload["cleanup_confirmed"] = False
+                payload.update(
+                    status="failed", reason_code="cleanup_unconfirmed", cleanup_confirmed=False
+                )
             else:
                 payload["outcomes"][0]["test_id"] = "f" * 24
             db.execute("UPDATE executions SET payload=%s", (json.dumps(payload),))

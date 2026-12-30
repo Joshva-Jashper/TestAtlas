@@ -1529,7 +1529,7 @@ def open_retention_result(page, base, state):
     seeded = state["seed_retention_fixture"]()
     login(page, base)
     page.get_by_role("button", name="Execution", exact=True).click()
-    page.get_by_role("button", name="Open attempt", exact=True).click()
+    page.get_by_role("button", name="Open attempt " + str(seeded[1].attempt_id), exact=True).click()
     page.locator("#evidence-retention summary").click()
     return seeded
 
