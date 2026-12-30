@@ -61,6 +61,10 @@ function clearWorkspace() {
   generation++; document.body.classList.remove('workspace-open');
   for (const controller of pending) controller.abort();
   pending.clear(); cursor = null; closeReview(); closeExecution();
+  capacitySequence++;
+  $('personal-storage').open = false;
+  $('storage-observation').replaceChildren(); $('storage-status').textContent = '';
+  $('refresh-storage').disabled = false;
   $('plan-form').reset(); privateIntakeMode(); clearPrivateAccess('private-plan-access');
   $('personal-plans').replaceChildren();
   $('personal-workspace').hidden = true;
@@ -475,6 +479,56 @@ async function openWorkspace(stamp) {
   $('plan-form').hidden = !config.plan_creation_enabled;
   await loadPlans();
 }
+let capacitySequence = 0;
+async function loadCapacity() {
+  const stamp = generation, sequence = ++capacitySequence;
+  const current = () => stamp === generation && sequence === capacitySequence && $('personal-storage').open;
+  $('refresh-storage').disabled = true; $('storage-observation').replaceChildren();
+  $('storage-status').textContent = 'Reading account evidence capacity…';
+  try {
+    const data = await (await api('/evidence-storage')).json();
+    if (!current()) return;
+    if (typeof data.observed_at !== 'string' || !Number.isFinite(Date.parse(data.observed_at))) throw new Error();
+    const target = $('storage-observation'), capacity = data.capacity;
+    if (capacity === null) {
+      $('storage-status').textContent = 'No evidence policy has been initialized for this account. Ask the operator to configure the assigned worker.';
+      return;
+    }
+    for (const name of ['limit_bytes', 'used_bytes', 'available_bytes', 'artifact_count', 'revision']) {
+      if (!Number.isSafeInteger(capacity?.[name]) || capacity[name] < 0) throw new Error();
+    }
+    if (!capacity.limit_bytes || capacity.available_bytes !== Math.max(0, capacity.limit_bytes - capacity.used_bytes) ||
+        capacity.over_limit !== (capacity.used_bytes > capacity.limit_bytes)) throw new Error();
+    const values = document.createElement('dl'); values.className = 'storage-values';
+    for (const [name, value] of [['Used', capacity.used_bytes], ['Limit', capacity.limit_bytes], ['Available', capacity.available_bytes]]) {
+      const item = document.createElement('div');
+      item.append(textElement('dt', name), textElement('dd', value.toLocaleString() + ' bytes')); values.append(item);
+    }
+    const meter = document.createElement('meter');
+    meter.min = 0; meter.max = capacity.limit_bytes; meter.value = Math.min(capacity.used_bytes, capacity.limit_bytes);
+    meter.setAttribute('aria-label', 'Stored evidence usage');
+    target.append(values, meter, textElement('p', 'Artifacts stored: ' + capacity.artifact_count.toLocaleString() + ' · Policy revision ' + capacity.revision));
+    const observed = document.createElement('time'); observed.dateTime = data.observed_at;
+    observed.textContent = 'Observed ' + new Date(data.observed_at).toLocaleString(); target.append(observed);
+    $('storage-status').textContent = capacity.over_limit ?
+      'Usage exceeds the configured limit. Existing evidence is retained; new result bundles may be blocked.' :
+      capacity.available_bytes === 0 ? 'No evidence capacity is available. New result bundles may be blocked.' :
+      'Evidence capacity observed. New writes recheck the available space.';
+  } catch {
+    if (current()) {
+      $('storage-observation').replaceChildren();
+      $('storage-status').textContent = 'Evidence capacity unavailable. Refresh to try again.';
+    }
+  } finally { if (current()) $('refresh-storage').disabled = false; }
+}
+$('personal-storage').addEventListener('toggle', () => {
+  if ($('personal-storage').open) void loadCapacity();
+  else {
+    capacitySequence++; $('storage-observation').replaceChildren();
+    $('storage-status').textContent = ''; $('refresh-storage').disabled = false;
+  }
+});
+$('refresh-storage').addEventListener('click', () => { if (!$('refresh-storage').disabled) void loadCapacity(); });
 for (const id of ['login-form', 'register-form']) {
   $(id).addEventListener('submit', async event => {
     event.preventDefault();

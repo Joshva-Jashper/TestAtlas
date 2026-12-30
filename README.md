@@ -255,3 +255,7 @@ retention from one owner-scoped PostgreSQL snapshot. Comparisons do not execute 
 Personal failure explanations now offer optional [AI prioritization](docs/personal-execution.md#optional-ai-failure-prioritization):
 review the metadata, choose a provider/model and explicitly share it with a request-only key.
 Saved orderings cite existing facts and remain advisory; verified outcomes are unchanged.
+
+Signed-in users can inspect [personal evidence capacity](docs/personal-execution.md#personal-evidence-capacity)
+with exact account-wide bytes, available space and explicit full/uninitialized states.
+The panel refreshes on request and does not change quotas or delete evidence.
