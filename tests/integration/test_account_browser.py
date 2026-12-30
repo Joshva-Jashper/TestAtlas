@@ -298,16 +298,20 @@ def account_browser(tmp_path, launch_dashboard_browser):
                         route.fulfill(
                             content_type="text/html", body="<h1>Fixture provider consent</h1>"
                         )
-                    elif state.get("oauth_denied"):
-                        route.fulfill(
-                            status=302,
-                            headers={
-                                "Location": redirect
-                                + "&error=access_denied&error_description=private-provider-detail"
-                            },
-                        )
                     else:
-                        route.fulfill(status=302, headers={"Location": redirect + "&code=" + code})
+                        destination = redirect + (
+                            "&error=access_denied&error_description=private-provider-detail"
+                            if state.get("oauth_denied")
+                            else "&code=" + code
+                        )
+                        # WebKit cannot fulfill intercepted redirects. Navigate the
+                        # controlled provider document just as its completed UI would.
+                        route.fulfill(
+                            content_type="text/html",
+                            body="<script>location.replace("
+                            + json.dumps(destination)
+                            + ")</script>",
+                        )
                     return
                 assert request.headers["apikey"] == "sb_publishable_fixture"
                 calls.append(request.url)
@@ -1001,11 +1005,14 @@ def test_oauth_ignores_wrong_window_origin_and_state_before_accepting_real_callb
     popup.evaluate(
         "({data, origin}) => opener.postMessage(data, origin)", {"data": message, "origin": base}
     )
-    popup.goto(base + "/account/oauth/callback?state=" + "b" * 64 + "&code=" + item["code"])
+    popup.evaluate(
+        "url => location.replace(url)",
+        base + "/account/oauth/callback?state=" + "b" * 64 + "&code=" + item["code"],
+    )
     expect(popup.get_by_role("status")).to_contain_text("Return to the original")
     assert not state["oauth_exchanges"]
     expect(page.locator("#personal-workspace")).to_be_hidden()
-    popup.goto(item["redirect"] + "&code=" + item["code"])
+    popup.evaluate("url => location.replace(url)", item["redirect"] + "&code=" + item["code"])
     expect(page.locator("#personal-workspace")).to_be_visible()
     assert len(state["oauth_exchanges"]) == 1
 

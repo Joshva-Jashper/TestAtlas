@@ -99,7 +99,7 @@ recovery; no arbitrary destination is accepted by this UI.
 
 **Continue with GitHub/Google** opens a separate window during the user's click. The
 pinned Auth SDK creates an S256 PKCE challenge and keeps its verifier only in the
-original tab's memory. There is one active provider attempt per tab, bounded to five
+original tab's memory. There is one active provider attempt per tab. Its callback must arrive within five
 minutes, with explicit cancellation and closed-window detection. A blocked popup or
 lost opener is an unavailable sign-in, not a fallback to accepting URL tokens.
 
@@ -120,8 +120,8 @@ credentials remain required. Supabase's configured identity-linking/email polici
 control whether provider identities belong to an existing Auth user; this change does
 not implement manual account linking or merge tenants.
 
-Sessions remain in memory. Reloading or leaving the original tab discards the pending
-flow/session. Sign-out retains the existing local-scope revocation semantics.
+Sessions remain in memory. Reloading discards the pending flow and session; navigating
+away cancels a pending flow. Sign-out retains the existing local-scope revocation semantics.
 Deployment/browser policies must preserve the popup's opener until callback; provider
 or COOP policies that sever it fail closed. Real GitHub/Google consent, denial, mobile
 popup behavior, redirect allow-lists, cross-user ownership and revocation require hosted
