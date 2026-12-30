@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     tenant_plan_creation_enabled: bool = False
     tenant_execution_enabled: bool = False
     tenant_password_recovery_enabled: bool = False
+    tenant_oauth_providers: tuple[Literal["github", "google"], ...] = ()
+
+    @field_validator("tenant_oauth_providers")
+    @classmethod
+    def unique_oauth_providers(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("OAuth providers must be unique.")
+        return value
 
     @model_validator(mode="after")
     def tenant_configuration(self):

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
 from testatlas.api.runs import _page
-from testatlas.web.accounts import account_page
+from testatlas.web.accounts import account_page, oauth_callback_page
 
 router = APIRouter(tags=["accounts"])
 
@@ -28,6 +28,7 @@ async def configuration(request: Request):
         **request.app.state.account_public_config,
         "plan_creation_enabled": request.app.state.tenant_plan_creation_enabled,
         "password_recovery_enabled": request.app.state.tenant_password_recovery_enabled,
+        "oauth_providers": request.app.state.tenant_oauth_providers,
     }
 
 
@@ -49,6 +50,22 @@ async def account(request: Request):
 async def script():
     return Response(
         files("testatlas.web").joinpath("assets/account.js").read_bytes(),
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/account/oauth/callback", include_in_schema=False)
+async def oauth_callback():
+    response = _page(oauth_callback_page())
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@router.get("/assets/oauth-callback.js", include_in_schema=False)
+async def oauth_script():
+    return Response(
+        files("testatlas.web").joinpath("assets/oauth-callback.js").read_bytes(),
         media_type="text/javascript",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )

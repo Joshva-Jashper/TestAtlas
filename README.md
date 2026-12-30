@@ -240,3 +240,8 @@ Personal accounts now include opt-in [password recovery](docs/account-workspace.
 with explicit link confirmation, direct Supabase password updates and in-memory reset
 sessions. Enable it only after configuring and testing the documented email template
 and SMTP delivery. Hosted Auth acceptance remains required before release.
+
+
+Personal accounts also support opt-in [GitHub/Google sign-in](docs/account-workspace.md#provider-sign-in-oauth)
+with a bounded PKCE popup flow and online identity verification. Configure and verify each
+hosted provider before enabling it. OAuth sign-in does not grant private-repository access.

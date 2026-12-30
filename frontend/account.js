@@ -21,8 +21,10 @@ window.addEventListener('hashchange', () => {
   if (location.hash !== '#account-content') location.reload();
 });
 let config, client, subscription, generation = 0, cursor = null;
+let authBusy = false, oauth = null;
 let recoveryVerified = false;
 function recoveryScreen(id) {
+  $('oauth-options').hidden = !['login-form', 'register-form'].includes(id) || !config?.oauth_providers?.length;
   for (const name of ['login-form', 'register-form', 'recovery-request-form', 'recovery-confirm', 'recovery-password-form']) {
     $(name).hidden = name !== id;
   }
@@ -81,7 +83,7 @@ async function endRecovery(message) {
   }
 }
 $('forgot-password').addEventListener('click', () => {
-  if (!config?.password_recovery_enabled) return;
+  if (!config?.password_recovery_enabled || authBusy) return;
   recoveryScreen('recovery-request-form'); status('Request a password reset email.');
   $('recovery-request-form').elements.email.focus();
 });
@@ -137,9 +139,9 @@ $('recovery-password-form').addEventListener('submit', async event => {
   } catch { status('Password change could not be confirmed. Try signing in or request a new reset email.'); }
   finally { button.disabled = false; }
 });
-function newClient() {
+function newClient(flowType = 'implicit') {
   client = new AuthClient({url: config.url + '/auth/v1', headers: {apikey: config.publishable_key},
-    persistSession: false, autoRefreshToken: true, detectSessionInUrl: false, fetch: boundedFetch});
+    persistSession: false, autoRefreshToken: true, detectSessionInUrl: false, flowType, fetch: boundedFetch});
   subscription = client.onAuthStateChange(event => {
     if (event === 'SIGNED_OUT') { clearWorkspace(); status('Session ended. Sign in again.'); }
   }).data.subscription;
@@ -149,6 +151,65 @@ async function discardClient() {
   subscription?.unsubscribe(); subscription = null;
   if (previous) await previous.dispose();
 }
+function authButtons(disabled) {
+  for (const button of document.querySelectorAll('#account-forms button')) button.disabled = disabled;
+  $('cancel-oauth').disabled = false;
+}
+async function stopOAuth(message, discard = true) {
+  const flow = oauth;
+  if (!flow) return;
+  oauth = null; clearInterval(flow.monitor); flow.popup.close();
+  if (discard) { clearWorkspace(); await discardClient(); }
+  authBusy = false; authButtons(false); $('cancel-oauth').hidden = true;
+  if (message) status(message);
+}
+async function startOAuth(provider) {
+  if (authBusy || !config.oauth_providers.includes(provider)) return;
+  // Open during the user's click, before awaiting anything, to support popup policies.
+  const popup = window.open('about:blank', '_blank', 'popup,width=520,height=700');
+  if (!popup) { status('Allow popups for this site, then try provider sign-in again.'); return; }
+  const state = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const flow = {popup, state, stamp: ++generation, started: Date.now()};
+  oauth = flow; authBusy = true; authButtons(true); $('cancel-oauth').hidden = false;
+  status('Complete provider sign-in in the separate window.');
+  flow.monitor = setInterval(() => {
+    if (oauth === flow && (popup.closed || Date.now() - flow.started >= 300000)) {
+      void stopOAuth('Provider sign-in ended or timed out. Please try again.');
+    }
+  }, 500);
+  try {
+    await discardClient();
+    if (oauth !== flow) return;
+    newClient('pkce'); flow.client = client;
+    const {data, error} = await client.signInWithOAuth({provider,
+      options: {redirectTo: location.origin + '/account/oauth/callback?state=' + state, skipBrowserRedirect: true}});
+    if (oauth !== flow) return;
+    if (error || !data.flowId) throw new Error();
+    const url = new URL(data.url);
+    if (url.origin !== config.url || url.pathname !== '/auth/v1/authorize' ||
+        url.searchParams.get('code_challenge_method') !== 's256') throw new Error();
+    flow.flowId = data.flowId; popup.location.replace(url.href);
+  } catch { if (oauth === flow) await stopOAuth('Provider sign-in unavailable. Please try again.'); }
+}
+$('cancel-oauth').addEventListener('click', () => { void stopOAuth('Provider sign-in cancelled.'); });
+window.addEventListener('pagehide', () => { if (oauth) void stopOAuth('Provider sign-in ended.'); });
+window.addEventListener('message', async event => {
+  const flow = oauth, data = event.data;
+  if (!flow || flow.exchanging || !flow.flowId || event.origin !== location.origin || event.source !== flow.popup ||
+      !data || data.type !== 'testatlas-oauth' || data.state !== flow.state || Date.now() - flow.started >= 300000) return;
+  const code = data.code;
+  if (data.error === true) { await stopOAuth('Provider sign-in was not completed. Please try again.'); return; }
+  if (Object.keys(data).length !== 3 || typeof code !== 'string' || !/^[A-Za-z0-9_-]{8,2048}$/.test(code)) return;
+  flow.exchanging = true; clearInterval(flow.monitor); flow.popup.close();
+  status('Verifying provider sign-in…');
+  try {
+    const result = await flow.client.exchangeCodeForSession(code, {flowId: flow.flowId});
+    if (oauth !== flow || flow.stamp !== generation) return;
+    if (result.error || !result.data.session) throw new Error();
+    await openWorkspace(flow.stamp);
+    if (oauth === flow) await stopOAuth(null, false);
+  } catch { if (oauth === flow) await stopOAuth('Provider identity could not be verified. Please sign in again.'); }
+});
 async function api(path, options = {}, allowMissing = false) {
   const current = client, stamp = generation;
   if (!current) throw new Error('Sign in again to continue.');
@@ -403,16 +464,26 @@ $('compile-form').addEventListener('submit', async event => {
     }
   }
 });
+async function openWorkspace(stamp) {
+  // Only the API's online-verified identity may unlock the personal workspace.
+  const identity = await (await api('/me')).json();
+  if (stamp !== generation) return;
+  if (!uuid.test(identity.user_id)) throw new Error('Identity verification unavailable.');
+  $('account-forms').hidden = true; $('personal-workspace').hidden = false;
+  document.body.classList.add('workspace-open');
+  $('plan-form').hidden = !config.plan_creation_enabled;
+  await loadPlans();
+}
 for (const id of ['login-form', 'register-form']) {
   $(id).addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget, button = form.querySelector('button');
-    if (!form.reportValidity() || button.disabled) return;
+    if (!form.reportValidity() || button.disabled || authBusy) return;
     const email = form.elements.email.value.trim(), password = form.elements.password.value;
     if (id === 'register-form' && password !== form.elements.confirmation.value) {
       status('Passwords must match.'); return;
     }
-    const stamp = ++generation; button.disabled = true; status('Contacting sign-in service…');
+    const stamp = ++generation; authBusy = true; authButtons(true); status('Contacting sign-in service…');
     try {
       if (!client) newClient();
       const result = id === 'register-form' ? await client.signUp({email, password,
@@ -420,18 +491,11 @@ for (const id of ['login-form', 'register-form']) {
       if (stamp !== generation) return;
       if (result.error) throw new Error(result.error.status === 429 ? 'Too many attempts. Please wait before trying again.' : 'Unable to sign in or register. Check your details and email confirmation.');
       if (!result.data.session) { status('Check your email to confirm your account, then sign in.'); return; }
-      // Only the API's online-verified identity may unlock the personal workspace.
-      const identity = await (await api('/me')).json();
-      if (stamp !== generation) return;
-      if (!uuid.test(identity.user_id)) throw new Error('Identity verification unavailable.');
-      $('account-forms').hidden = true; $('personal-workspace').hidden = false;
-      document.body.classList.add('workspace-open');
-      $('plan-form').hidden = !config.plan_creation_enabled;
-      await loadPlans();
+      await openWorkspace(stamp);
     } catch (error) { if (stamp === generation) status(error.message); }
     finally {
       for (const field of form.querySelectorAll('input[type=password]')) field.value = '';
-      button.disabled = false;
+      authBusy = false; authButtons(false);
     }
   });
 }
@@ -686,6 +750,15 @@ $('plan-form').addEventListener('submit', async event => {
     if (!response.ok) throw new Error();
     config = await response.json();
     if (!/^https:\/\/[a-z]{20}\.supabase\.co$/.test(config.url) || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishable_key)) throw new Error();
+    if (!Array.isArray(config.oauth_providers) || config.oauth_providers.length > 2 ||
+        new Set(config.oauth_providers).size !== config.oauth_providers.length ||
+        config.oauth_providers.some(provider => !['github', 'google'].includes(provider))) throw new Error();
+    for (const provider of config.oauth_providers) {
+      const button = textElement('button', 'Continue with ' + (provider === 'github' ? 'GitHub' : 'Google'));
+      button.type = 'button'; button.addEventListener('click', () => { void startOAuth(provider); });
+      $('oauth-providers').append(button);
+    }
+    $('oauth-options').hidden = recoveryLink || !config.oauth_providers.length;
     newClient();
     for (const button of document.querySelectorAll('#account-forms button')) button.disabled = false;
     $('forgot-password').hidden = config.password_recovery_enabled !== true;

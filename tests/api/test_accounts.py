@@ -11,13 +11,14 @@ REF = "a" * 20
 KEY = "sb_publishable_fixture"
 
 
-def application(*, storage=True, creation=False, recovery=False):
+def application(*, storage=True, creation=False, recovery=False, providers=()):
     app = create_app(
         settings=Settings(
             _env_file=None,
             tenant_project_ref=REF,
             tenant_publishable_key=SecretStr(KEY),
             tenant_password_recovery_enabled=recovery,
+            tenant_oauth_providers=providers,
         )
     )
     app.state.tenant_postgres_connection_factory = object() if storage else None
@@ -53,6 +54,7 @@ def test_config_contains_only_validated_public_settings():
             "publishable_key": KEY,
             "plan_creation_enabled": True,
             "password_recovery_enabled": False,
+            "oauth_providers": [],
         }
         assert response.headers["cache-control"] == "no-store"
         assert client.get("/", follow_redirects=False).headers["location"] == "/account"
@@ -80,3 +82,24 @@ def test_account_routes_do_not_accept_passwords_or_owner_ids_as_api_input():
 def test_recovery_must_be_explicitly_enabled_in_public_configuration():
     with TestClient(application(recovery=True)) as client:
         assert client.get("/api/v2/auth/config").json()["password_recovery_enabled"] is True
+
+
+def test_oauth_config_is_explicit_and_callback_never_reflects_credentials():
+    with TestClient(application(providers=("github", "google"))) as client:
+        assert client.get("/api/v2/auth/config").json()["oauth_providers"] == ["github", "google"]
+        response = client.get("/account/oauth/callback?code=private-code&state=private-state")
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert "script-src 'self'" in response.headers["content-security-policy"]
+        assert "private-code" not in response.text and "private-state" not in response.text
+        assert "account.js" not in response.text
+        script = client.get("/assets/oauth-callback.js")
+        assert script.status_code == 200 and "postMessage" in script.text
+        assert KEY not in script.text
+
+
+@pytest.mark.parametrize("providers", [("github", "github"), ("unconfigured",)])
+def test_oauth_configuration_rejects_unknown_or_duplicate_providers(providers):
+    with pytest.raises(ValueError):
+        application(providers=providers)
