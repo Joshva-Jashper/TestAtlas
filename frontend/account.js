@@ -615,7 +615,7 @@ async function loadHistory(append = false) {
     if (executionPlan.suite_kind !== 'discovery') {
       for (const item of data.items.filter(item => ['succeeded', 'failed', 'blocked', 'cancelled', 'timed_out'].includes(item.status))) {
         for (const id of ['comparison-baseline', 'comparison-current']) {
-          const option = textElement('option', item.started_at + ' · ' + item.status + ' · ' + item.attempt_id);
+          const option = textElement('option', item.status + ' · ' + item.attempt_id.slice(0, 8) + '…' + item.attempt_id.slice(-6) + ' · ' + item.started_at);
           option.value = item.attempt_id; $(id).append(option);
         }
       }

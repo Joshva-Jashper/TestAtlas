@@ -137,9 +137,9 @@ def test_comparison_requires_online_verified_identity(personal, headers):
 def test_corrupt_identity_never_returns_a_partial_comparison(personal, corruption):
     client, root, own, _, _, attempts = seed(personal, 2)
     target = attempts[0]
+    parent = own.get(target.run_id)
     with own._connect() as db:
         if corruption.startswith("plan_"):
-            parent = own.get(target.run_id)
             if corruption == "plan_time":
                 db.execute(
                     "UPDATE run_plans SET created_at='invalid-time' WHERE id=%s",
