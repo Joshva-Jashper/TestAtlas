@@ -1335,7 +1335,9 @@ def test_late_failure_review_responses_cannot_restore_closed_result(account_brow
         response = route.fetch()
         assert response.status == (200 if stage == "preview" else 201)
         held.append((route, response))
-        page.evaluate("window.__testatlasFailureResponseHeld = true")
+        page.locator("#execution-explanation").evaluate(
+            "node => node.dataset.failureResponseHeld = 'true'"
+        )
 
     page.route(pattern, hold_response)
     page.get_by_role("button", name="Review AI prioritization", exact=True).click()
@@ -1346,7 +1348,9 @@ def test_late_failure_review_responses_cannot_restore_closed_result(account_brow
         expect(page.locator("#failure-ai-status")).to_contain_text("Requesting advisory")
     else:
         expect(page.locator("#failure-ai-status")).to_contain_text("Loading metadata review")
-    page.wait_for_function("window.__testatlasFailureResponseHeld === true")
+    expect(page.locator("#execution-explanation")).to_have_attribute(
+        "data-failure-response-held", "true"
+    )
     page.get_by_role("button", name="Close execution", exact=True).click()
     assert held
     route, response = held.pop()
