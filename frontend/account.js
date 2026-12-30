@@ -168,6 +168,7 @@ async function startOAuth(provider) {
   // Open during the user's click, before awaiting anything, to support popup policies.
   const popup = window.open('about:blank', '_blank', 'popup,width=520,height=700');
   if (!popup) { status('Allow popups for this site, then try provider sign-in again.'); return; }
+  for (const field of document.querySelectorAll('#account-forms input[type=password]')) field.value = '';
   const state = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
   const flow = {popup, state, stamp: ++generation, started: Date.now()};
   oauth = flow; authBusy = true; authButtons(true); $('cancel-oauth').hidden = false;

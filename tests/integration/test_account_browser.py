@@ -967,9 +967,12 @@ def test_oauth_pkce_opens_only_online_verified_owned_plans(account_browser, prov
     page, base, saved, _, state = account_browser
     state["oauth_owner"] = owner
     page.goto(base + "/login")
+    password = page.locator("#login-form").get_by_label("Password", exact=True)
+    password.fill("unused-password-before-provider-choice")
     with page.expect_popup():
         page.get_by_role("button", name="Continue with " + provider, exact=True).click()
     expect(page.locator("#personal-workspace")).to_be_visible()
+    expect(password).to_have_value("")
     expect(page.locator("#personal-plans li")).to_have_count(1)
     assert len(state["oauth_exchanges"]) == 1
     expect(page.locator("#personal-plans")).to_contain_text(str(saved[owner].run_id))
