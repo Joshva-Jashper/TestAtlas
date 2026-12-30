@@ -24,6 +24,7 @@ from testatlas.ai.source_planning import SourceProposalSet
 from testatlas.config import Settings
 from testatlas.domain.execution import ExecutionAttempt, ExecutionEvent, StoredArtifact
 from testatlas.domain.execution import TestOutcome as Outcome
+from testatlas.domain.failure_explanation import FailureSelection, HypothesisRanking
 from testatlas.domain.modules import discover_repository_modules
 from testatlas.domain.repository import GitHubRepositoryRef
 from testatlas.main import create_app
@@ -38,6 +39,7 @@ pytestmark = pytest.mark.skipif(
 REF = "a" * 20
 PASSWORD = "private-fixture-password-9371"
 MODEL_KEY = "request-only-browser-model-key"
+FAILURE_KEY = "request-only-browser-failure-key"
 RECOVERY_HASH = "fixture-recovery-hash-1234567890"
 
 
@@ -148,6 +150,30 @@ def account_browser(tmp_path, launch_dashboard_browser):
         )
 
     state["ai_calls"] = []
+    state["failure_calls"] = []
+
+    class FailureAgent:
+        async def run(self, *args, deps, **kwargs):
+            state["failure_calls"].append(deps)
+            if state.get("failure_error"):
+                raise RuntimeError(FAILURE_KEY)
+            case = next(item for item in deps.cases if item.hypotheses)
+            observation = next(
+                f.fact_id
+                for f in deps.facts
+                if f.test_id == case.test_id and f.kind == "observation"
+            )
+            return SimpleNamespace(
+                output=FailureSelection(
+                    rankings=(
+                        HypothesisRanking(
+                            test_id=case.test_id,
+                            hypothesis_ids=(case.hypotheses[0].hypothesis_id,),
+                            evidence_ids=(observation,),
+                        ),
+                    )
+                )
+            )
 
     class DraftAgent:
         async def run(self, *args, **kwargs):
@@ -165,6 +191,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
             )
 
     app = create_app(
+        failure_test_agent=FailureAgent(),
         source_test_agent=DraftAgent(),
         settings=Settings(
             _env_file=None,
@@ -1200,3 +1227,138 @@ def test_late_comparison_response_cannot_restore_cleared_state(account_browser, 
     )
     expect(page.locator("#execution-comparison")).to_be_empty()
     expect(page.locator("#comparison-status")).to_have_text("")
+
+
+def open_failure_review(page, base, state):
+    from playwright.sync_api import expect
+
+    attempts = state["seed_history_fixture"](3)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Open attempt " + str(attempts[-1]), exact=True).click()
+    page.get_by_role("button", name="Show explanation", exact=True).click()
+    expect(page.locator("#execution-explanation")).to_contain_text("Recorded observations")
+    return attempts
+
+
+def fill_failure_review(page):
+    page.get_by_label("Exact model ID for failure review", exact=True).fill(
+        "fixture-priority-model"
+    )
+    page.get_by_label("Failure review API key", exact=True).fill(FAILURE_KEY)
+    page.locator("#failure-ai-consent").check()
+
+
+def test_personal_ai_failure_ordering_is_opt_in_persisted_and_advisory(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    open_failure_review(page, base, state)
+    assert not state["failure_calls"]
+    page.get_by_role("button", name="Review AI prioritization", exact=True).click()
+    expect(page.locator("#failure-ai-workspace pre")).to_contain_text("UNTRUSTED OBSERVATION DATA")
+    submit = page.get_by_role("button", name="Prioritize hypotheses", exact=True)
+    expect(submit).to_be_disabled()
+    fill_failure_review(page)
+    submit.click()
+    expect(page.locator("#failure-ai-status")).to_have_text(
+        "Advisory ranking saved. No outcomes changed and no tests ran."
+    )
+    expect(page.locator("#failure-ai-key")).to_have_value("")
+    expect(page.locator("#failure-ai-consent")).not_to_be_checked()
+    expect(page.locator("#failure-ai-ranking")).to_contain_text("AI order 1 · Unconfirmed:")
+    expect(page.locator("#execution-result")).to_contain_text("Result: failed")
+    assert len(state["failure_calls"]) == 1
+    assert FAILURE_KEY not in state["failure_calls"][0].model_dump_json()
+    page.get_by_role("button", name="Show explanation", exact=True).click()
+    page.get_by_role("button", name="Review AI prioritization", exact=True).click()
+    expect(page.locator("#failure-ai-ranking")).to_contain_text("AI prioritization — unconfirmed")
+    assert len(state["failure_calls"]) == 1
+    fill_failure_review(page)
+    page.get_by_label("AI provider for failure review", exact=True).select_option("google")
+    expect(page.locator("#failure-ai-key")).to_have_value("")
+    expect(page.locator("#failure-ai-consent")).not_to_be_checked()
+    expect(page.get_by_label("Failure review API format", exact=True)).to_be_disabled()
+    output = os.environ.get("TESTATLAS_DESIGN_OUTPUT")
+    if output:
+        Path(output).mkdir(parents=True, exist_ok=True)
+        page.locator("#failure-ai-workspace").screenshot(
+            path=str(Path(output) / "06-failure-priorities-desktop.png")
+        )
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if output:
+        page.locator("#failure-ai-workspace").screenshot(
+            path=str(Path(output) / "07-failure-priorities-mobile.png")
+        )
+    key = page.locator("#failure-ai-key")
+    key.fill(FAILURE_KEY)
+    handle = key.element_handle()
+    page.get_by_role("button", name="Close execution", exact=True).click()
+    assert handle.evaluate("node => node.value") == ""
+    assert page.evaluate("Object.keys(localStorage)") == []
+    assert page.evaluate("Object.keys(sessionStorage)") == []
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    login(page, base, "b@example.com")
+    assert page.locator("#failure-ai-workspace").count() == 0
+
+
+def test_personal_failure_provider_errors_keep_observations_and_clear_key(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    open_failure_review(page, base, state)
+    page.get_by_role("button", name="Review AI prioritization", exact=True).click()
+    expect(page.locator("#failure-ai-key")).to_be_visible()
+    state["failure_error"] = True
+    fill_failure_review(page)
+    page.get_by_role("button", name="Prioritize hypotheses", exact=True).click()
+    expect(page.locator("#failure-ai-status")).to_contain_text("Prioritization unavailable")
+    expect(page.locator("#failure-ai-key")).to_have_value("")
+    expect(page.locator("#failure-ai-consent")).not_to_be_checked()
+    expect(page.locator("#execution-explanation")).to_contain_text("Recorded observations")
+    assert FAILURE_KEY not in page.content()
+
+
+@pytest.mark.parametrize("stage", ["preview", "ranking"])
+def test_late_failure_review_responses_cannot_restore_closed_result(account_browser, stage):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    open_failure_review(page, base, state)
+    held = []
+    pattern = "**/explanation/ai-context" if stage == "preview" else "**/explanation/ai"
+
+    def hold_response(route):
+        response = route.fetch()
+        assert response.status == (200 if stage == "preview" else 201)
+        held.append((route, response))
+        page.locator("#execution-explanation").evaluate(
+            "node => node.dataset.failureResponseHeld = 'true'"
+        )
+
+    page.route(pattern, hold_response)
+    page.get_by_role("button", name="Review AI prioritization", exact=True).click()
+    if stage == "ranking":
+        expect(page.locator("#failure-ai-key")).to_be_visible()
+        fill_failure_review(page)
+        page.get_by_role("button", name="Prioritize hypotheses", exact=True).click()
+        expect(page.locator("#failure-ai-status")).to_contain_text("Requesting advisory")
+    else:
+        expect(page.locator("#failure-ai-status")).to_contain_text("Loading metadata review")
+    expect(page.locator("#execution-explanation")).to_have_attribute(
+        "data-failure-response-held", "true"
+    )
+    page.get_by_role("button", name="Close execution", exact=True).click()
+    assert held
+    route, response = held.pop()
+    with page.expect_response(pattern) as delivered:
+        route.fulfill(response=response)
+    delivered.value.finished()
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    assert page.locator("#failure-ai-workspace").count() == 0
+    assert page.locator("#execution-result").inner_text() == ""

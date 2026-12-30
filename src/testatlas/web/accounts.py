@@ -78,6 +78,14 @@ line-height:1.8;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #execution-result h4{font-size:20px;margin:8px 0 16px}
 #execution-explanation{border-left:2px solid #c5cedb;padding-left:16px;margin-top:24px}
 #execution-explanation h5{font-size:16px;margin:24px 0 8px}
+#failure-ai-status{font-size:14px;line-height:1.6;color:var(--muted)}
+#failure-ai-workspace{margin-top:20px;overflow-wrap:anywhere}
+#failure-ai-workspace h5{font-size:18px;margin:20px 0 12px}
+#failure-ai-workspace fieldset p{font-size:14px;line-height:1.65}
+#failure-ai-ranking:empty{display:none}
+#failure-ai-ranking{border:1px solid var(--line);border-left:3px solid #93aedc;
+background:#f8faff;border-radius:8px;padding:16px;margin:20px 0}
+#failure-ai-ranking p{font-size:14px;line-height:1.65}
 #execution-history-status,#source-status,#execution-status{font-size:14px;color:#526072;
 line-height:1.6;margin:16px 0}
 body.workspace-open .auth-shell{display:block;max-width:1480px;margin:0 auto;padding:32px}
@@ -225,7 +233,11 @@ body.workspace-open .auth-shell>.panel{padding:0}
 #plan-form,.plan-collection,#source-review,#execution-workspace{padding:20px}
 #personal-workspace>h2{font-size:28px}.collection-heading{align-items:flex-start;flex-wrap:wrap}
 #personal-plans>li{padding:16px}.row-actions{gap:6px}#execution-result{padding:16px}
-#source-heading,#execution-heading{font-size:25px}.account-wordmark{font-size:19px}}
+#source-heading,#execution-heading{font-size:25px}.account-wordmark{font-size:19px}
+#execution-workspace{padding:16px}#execution-result{padding:12px}
+#execution-explanation{border-left:0;padding-left:0}
+#failure-ai-ranking{padding:12px}#failure-ai-workspace fieldset{padding:12px}
+#failure-ai-workspace pre{padding:12px;font-size:11px}}
 </style></head><body data-account-mode="""
         + '"'
         + mode

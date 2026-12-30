@@ -250,3 +250,8 @@ hosted provider before enabling it. OAuth sign-in does not grant private-reposit
 Personal execution history now includes [saved-attempt comparisons](docs/personal-execution.md#compare-saved-attempts),
 with explicit baseline/current selection, observed outcome changes and per-side evidence
 retention from one owner-scoped PostgreSQL snapshot. Comparisons do not execute tests.
+
+
+Personal failure explanations now offer optional [AI prioritization](docs/personal-execution.md#optional-ai-failure-prioritization):
+review the metadata, choose a provider/model and explicitly share it with a request-only key.
+Saved orderings cite existing facts and remain advisory; verified outcomes are unchanged.
