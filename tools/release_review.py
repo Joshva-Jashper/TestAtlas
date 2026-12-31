@@ -16,6 +16,7 @@ _spec = importlib.util.spec_from_file_location(
 bundles = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bundles)
 WORKSPACE_MODULES = {
+    "test_account_browser",
     "test_source_dashboard",
     "test_workspace_browser",
     "test_evidence_dashboard_browser",
@@ -210,7 +211,11 @@ def browser(root, source, engine):
         case for case in cases if case.attrib["classname"].split(".")[-1] in WORKSPACE_MODULES
     ]
     identities = {(case.attrib["classname"], case.attrib["name"]) for case in workspace}
-    require(len(identities) == len(workspace) >= 11, "browser_workspace_incomplete")
+    require(
+        len(identities) == len(workspace) >= 11
+        and {case.attrib["classname"].split(".")[-1] for case in workspace} == WORKSPACE_MODULES,
+        "browser_workspace_incomplete",
+    )
     return {
         "engine": engine,
         "versions": sorted(values("dashboard_browser_version")),

@@ -188,11 +188,8 @@ async def worker_configuration(args, probe):
 async def consume_one(database, backend, policy, source, run_id, probe):
     from testatlas.services.execution import ExecutionService
     from testatlas.services.execution_jobs import ExecutionQueueWorker
-    from testatlas.services.run_store import RunPlanStore
 
-    service = ExecutionService(
-        RunPlanStore(database), backend=backend, policy=policy, source=source
-    )
+    service = ExecutionService(database, backend=backend, policy=policy, source=source)
     worker = ExecutionQueueWorker(service)
     try:
         await worker.tick()
