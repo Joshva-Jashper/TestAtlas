@@ -55,6 +55,7 @@ def test_config_contains_only_validated_public_settings():
             "plan_creation_enabled": True,
             "password_recovery_enabled": False,
             "oauth_providers": [],
+            "immediate_controls_enabled": False,
         }
         assert response.headers["cache-control"] == "no-store"
         assert client.get("/", follow_redirects=False).headers["location"] == "/account"
