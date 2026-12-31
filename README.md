@@ -259,3 +259,7 @@ Saved orderings cite existing facts and remain advisory; verified outcomes are u
 Signed-in users can inspect [personal evidence capacity](docs/personal-execution.md#personal-evidence-capacity)
 with exact account-wide bytes, available space and explicit full/uninitialized states.
 The panel refreshes on request and does not change quotas or delete evidence.
+
+Personal results also offer [reviewed evidence retention](docs/personal-execution.md#reviewed-personal-evidence-retention):
+preview one eligible attempt's file count and bytes, then explicitly authorize removal.
+Age, cleanup, ownership and integrity are rechecked atomically; saved outcomes remain.

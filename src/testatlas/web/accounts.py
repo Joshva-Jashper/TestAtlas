@@ -225,9 +225,16 @@ margin:20px 0 12px}.storage-values dt{font-size:12px;text-transform:uppercase;co
 #storage-observation meter{display:block;width:100%;height:12px;accent-color:var(--accent)}
 #storage-observation time{display:block;font-size:12px;color:#526072;margin:8px 0}
 #storage-status{font-size:14px}
+#evidence-retention{padding:20px;background:#fff;margin-top:20px}
+#evidence-retention>summary{font-size:18px;font-weight:600}
+#evidence-retention fieldset{border:0;padding:0;margin:16px 0;min-width:0}
+#retention-preview:not(:empty){padding:12px;margin:16px 0;background:#f1f5fb;
+border-left:3px solid var(--accent)}
+#retention-preview .identity-stamp{overflow-wrap:anywhere}
+#evidence-retention button[type=submit]{background:#923c35;color:#fff;border-color:#923c35}
 @media(max-width:680px){#personal-storage{padding:16px}
 .storage-values{grid-template-columns:1fr;gap:12px}
-.storage-values dd{font-size:18px}}
+.storage-values dd{font-size:18px}#evidence-retention{padding:12px}}
 @media(min-width:1000px){#personal-workspace{display:grid;
 grid-template-columns:minmax(280px,.7fr) minmax(0,1.3fr);gap:0 28px;align-items:start}
 #personal-workspace>h2,#personal-workspace>.workspace-intro,
@@ -340,7 +347,8 @@ requires entering it again.</p></fieldset>
 <details id="personal-storage"><summary>Evidence capacity</summary>
 <p class="account-note">Storage for your account's saved evidence. Available space is a
 current observation; it does not guarantee that another bundle will fit or that a worker
-is ready. Limits and retention are managed by the operator.</p>
+is ready. Limits are managed by the operator. Open a saved result to review removal
+of old evidence.</p>
 <button type="button" id="refresh-storage">Refresh capacity</button>
 <p id="storage-status" role="status" aria-live="polite"></p>
 <div id="storage-observation"></div>

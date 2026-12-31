@@ -22,13 +22,13 @@ Each page reads the owned parent plan, cursor, attempt records and retention fla
 
 **Download execution report** exports the existing standalone HTML metadata report. It uses one validated read snapshot, includes recorded outcomes and retention state, escapes repository-controlled text, and contains no scripts, raw captures, input payloads or temporary download grants. The report can still contain private repository names, check titles and paths; review it before sharing. Historical reports and explanations remain readable while new execution admissions are disabled.
 
-The browser resets history cursors, result selections and explanations when switching runs or signing out. Late page, result, explanation and download responses cannot restore another account's screen. Private/credentialed immediate execution and evidence administration remain follow-up work.
+The browser resets history cursors, result selections and explanations when switching runs or signing out. Late page, result, explanation and download responses cannot restore another account's screen. Private/credentialed immediate execution and broader storage administration remain follow-up work.
 
 ## Results and evidence
 
 A job with an attempt opens **View result**, showing saved status, reason, phases, cleanup confirmation and individual test outcomes. Plans retain their proposal status; the UI does not turn queued, blocked or cancelled work into passed checks. The result API validates run, attempt, commit and test identities, outcome status expectations and complete successful suites before returning records. It refuses inconsistent stored identities.
 
-Evidence downloads use bearer-authenticated requests and the existing owner/attempt scope, retention checks, metadata/size/SHA-256 verification and attachment-only response headers. Downloads do not create shareable capability links. Expired artifacts stay unavailable while saved outcomes remain visible. Evidence quota changes, purge/recovery administration and private/credentialed immediate execution are separate follow-up work.
+Evidence downloads use bearer-authenticated requests and the existing owner/attempt scope, retention checks, metadata/size/SHA-256 verification and attachment-only response headers. Downloads do not create shareable capability links. Expired artifacts stay unavailable while saved outcomes remain visible. Evidence quota changes, recovery administration and private/credentialed immediate execution are separate follow-up work. Reviewed personal retention is described below.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
@@ -175,8 +175,8 @@ The response contains `observed_at` and `capacity`. Capacity is `null` when this
 account has no initialized policy; the screen states that explicitly and does not
 invent a default quota. The assigned worker's existing initialization establishes
 the policy. This endpoint never initializes policy, acquires a write lock, provisions
-workers, changes limits or deletes artifacts. Quota changes and reviewed retention
-remain operator tasks scoped to the same account UUID.
+workers, changes limits or deletes artifacts. Quota changes remain operator tasks scoped to the same account UUID. Users may
+review removal of eligible owned evidence through the personal retention flow below.
 
 A full or over-limit policy can block later evidence writes while saved evidence and
 outcomes remain retained. Available bytes do not reserve space or guarantee admission,
@@ -191,3 +191,60 @@ usage, full/over-limit limits, unchanged storage, read-only query behavior, fixe
 and absence of personal mutation routes. Three-engine browser checks cover manual
 refresh, attention/error recovery, late responses, sign-out/account switching and
 320px overflow. Hosted Supabase and operator deployment acceptance remain separate.
+
+## Reviewed personal evidence retention
+
+A saved terminal result with retained captures offers **Remove old evidence**. Choose
+a minimum age from 1 to 3650 whole days (default 30), then **Preview evidence removal**.
+The read-only preview verifies the exact attempt/run, terminal-save age, confirmed
+cleanup, absence of an active worker lease/job, complete file inventory, byte sizes
+and SHA-256 integrity. It reads capture bytes internally to verify hashes but returns
+only IDs, counts, bytes, age, timestamps and a review digest. Previewing never removes
+files, changes quotas, initializes storage or acquires the owner write lock.
+
+An eligible preview displays the exact attempt, artifact count, bytes and terminal
+save time. Review these and explicitly check the removal authorization before choosing
+**Remove reviewed evidence**. Changing the minimum age, re-previewing, closing the
+panel/result, changing results/plans or signing out clears the confirmation. Late
+preview/removal responses cannot restore a closed or replaced result. Fresh/blocked
+attempts show a fixed eligibility explanation without an actionable review digest.
+
+The verified-bearer API uses the saved attempt's owner scope:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/v2/runs/{run_id}/executions/{attempt_id}/evidence-retention?minimum_age_days=30` | Read-only eligibility/metadata review |
+| POST | `/api/v2/runs/{run_id}/executions/{attempt_id}/evidence-retention` | Explicitly confirmed exact-attempt removal |
+
+POST accepts only `expected_digest` (the reviewed 64-character lowercase hex digest),
+a strict integer `minimum_age_days` and literal boolean `confirm_removal: true`. It
+requires a same-origin request and verified personal bearer; Basic credentials, owner
+or attempt overrides, force options, keys and replacement payloads cannot authorize
+removal. Missing/foreign run/attempt pairs return the same not-found response, even
+if the evidence was already removed. Reads and removal remain available when new
+plan/execution admissions are disabled.
+
+The shared retention service rechecks run scope, full execution identity, eligibility,
+current file hashes and the reviewed digest inside the same owner-serialized write
+transaction that deletes the exact attempt's evidence rows and records its audit.
+Changed age, clock, metadata, inventory or ownership blocks the operation. An audit
+write failure rolls back the deletion. A committed removal cannot be replayed and
+purged artifacts cannot be resurrected by resaving the attempt. No other attempt is
+selected or removed; there is no batch, force or scheduled deletion option.
+
+The UI refreshes the saved result, history and any open capacity panel after confirmed
+removal. Original tests, outcomes, artifact metadata/hashes and failure observations
+remain; evidence links disappear and authenticated downloads return 410. Existing
+downloads, requests already reading bytes, PostgreSQL historical versions, replicas
+and backups are separate. This is logical retention, not forensic erasure or backup
+purge. A submitted removal may commit after the client closes/signs out or loses its
+connection; refresh the saved result before retrying an unconfirmed request.
+
+Acceptance uses disposable PostgreSQL and synthetic evidence, with controlled
+Auth/GitHub traffic. It exercises owner/run isolation, strict confirmation, same-origin
+checks, stale proofs/age, recent/active/unclean/corrupt attempts, rollback on audit
+failure, preserved outcomes/other artifacts, expired downloads, readonly previews,
+late responses after committed removal, confirmation clearing and mobile overflow.
+Hosted Supabase/worker and wider release/security acceptance remain separate. Quota
+editing, backup administration and automatic account lifecycle cleanup remain
+operator/follow-up work.

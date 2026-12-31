@@ -74,3 +74,13 @@ future work.
 Purging evidence also restores logical capacity under the
 [shared evidence storage quota](evidence-storage.md). Retention eligibility and the
 reviewed proof remain required; quota pressure does not enable automatic deletion.
+
+## Personal account controls
+
+Verified personal accounts can now [review exact-attempt evidence retention](personal-execution.md#reviewed-personal-evidence-retention)
+from their saved result. The same eligibility, digest, integrity and atomic-audit
+checks apply. This adds a same-origin, explicitly confirmed owner-bound removal API;
+it does not add a public unauthenticated endpoint, force mode or scheduled deletion.
+The request's run/attempt pair is verified inside the retention transaction. The
+shared service also validates the complete saved execution identity before eligibility
+is accepted. Quota editing and backup administration remain operator workflows.

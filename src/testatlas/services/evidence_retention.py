@@ -8,6 +8,7 @@ from hashlib import sha256
 
 from testatlas.domain.execution import ExecutionAttempt
 from testatlas.domain.run_plan import SavedRunPlan
+from testatlas.services.execution_identity import validate_execution_identity
 
 
 class RetentionRejected(ValueError):
@@ -23,17 +24,17 @@ class EvidenceRetention:
         self.store = store
         self.clock = clock or (lambda: datetime.now(UTC))
 
-    def _preview(self, db, attempt_id, days):
+    def _preview(self, db, attempt_id, days, *, expected_run_id=None):
         if type(days) is not int or not 1 <= days <= 3650:
             raise RetentionRejected("retention_days_outside_profile")
         identity = str(attempt_id)
-        if db.execute("SELECT 1 FROM evidence_purges WHERE attempt_id=%s", (identity,)).fetchone():
-            raise RetentionRejected("evidence_already_purged")
         row = db.execute(
             "SELECT run_id,payload FROM executions WHERE id=%s", (identity,)
         ).fetchone()
-        if row is None:
+        if row is None or (expected_run_id is not None and row[0] != str(expected_run_id)):
             raise RetentionRejected("execution_not_found")
+        if db.execute("SELECT 1 FROM evidence_purges WHERE attempt_id=%s", (identity,)).fetchone():
+            raise RetentionRejected("evidence_already_purged")
         attempt = ExecutionAttempt.model_validate_json(row[1])
         if str(attempt.attempt_id) != identity or str(attempt.run_id) != row[0]:
             raise RetentionRejected("execution_identity_mismatch")
@@ -88,6 +89,10 @@ class EvidenceRetention:
             ).fetchone()[0]
             if sha256(content).hexdigest() != artifact.sha256:
                 raise RetentionRejected("artifact_integrity_mismatch")
+        try:
+            validate_execution_identity(plan, attempt, attempt_id)
+        except ValueError:
+            raise RetentionRejected("execution_identity_mismatch") from None
         proof = dict(
             attempt_sha256=sha256(row[1].encode()).hexdigest(),
             saved_at=stamp[0],
@@ -106,17 +111,19 @@ class EvidenceRetention:
             proof_digest=digest(proof),
         )
 
-    def preview(self, attempt_id, *, minimum_age_days=30):
+    def preview(self, attempt_id, *, minimum_age_days=30, expected_run_id=None):
         with self.store._connect() as db:
-            return self._preview(db, attempt_id, minimum_age_days)
+            return self._preview(db, attempt_id, minimum_age_days, expected_run_id=expected_run_id)
 
-    def apply(self, attempt_id, expected_digest, *, minimum_age_days=30):
+    def apply(self, attempt_id, expected_digest, *, minimum_age_days=30, expected_run_id=None):
         if not re.fullmatch(r"[0-9a-f]{64}", expected_digest or ""):
             raise RetentionRejected("reviewed_digest_required")
         with self.store._connect() as db:
             # Delete current evidence rows atomically; historical pages and backups are separate.
 
-            preview = self._preview(db, attempt_id, minimum_age_days)
+            preview = self._preview(
+                db, attempt_id, minimum_age_days, expected_run_id=expected_run_id
+            )
             if not secrets.compare_digest(preview["proof_digest"], expected_digest):
                 raise RetentionRejected("retention_preview_changed")
             removed = db.execute("DELETE FROM evidence WHERE attempt_id=%s", (str(attempt_id),))
