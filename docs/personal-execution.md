@@ -4,6 +4,10 @@ Signed-in users can choose **Execution** next to an owned plan to view saved job
 
 New admissions require `TESTATLAS_TENANT_EXECUTION_ENABLED=true` with complete Supabase database/Auth configuration. This flag is independent of plan creation and is off by default. Reads and cancellation remain available when new admissions are disabled. The tenant runtime still supports development/test only; enabling this flag is not production release approval.
 
+Private/credentialed execution now has an opt-in [dedicated immediate-worker control API](personal-immediate-worker.md).
+Its fixed owner, request-only inputs and reviewed admission are separate from this durable queue.
+The account screen's immediate-execution form and proxy deployment acceptance remain follow-up work.
+
 This queue supports public, credential-free plans with one to 25 tests. Private plans, application credentials and API bearer requirements cannot enter the durable queue. Requests accept only an empty JSON object; users cannot choose an owner, attach credentials, change commands or provide a replacement plan. Active submissions for the same saved plan reuse the same queued/running job. Admission checks the stored plan digest atomically and retains the existing per-owner limit of 100 active jobs.
 
 ## Assign the worker to the account
