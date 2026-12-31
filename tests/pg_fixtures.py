@@ -1,6 +1,8 @@
 """Disposable PostgreSQL helpers; labels identify test owners, never databases."""
 
 import os
+from datetime import UTC, datetime
+from hashlib import sha256
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import psycopg
@@ -92,3 +94,22 @@ def rejecting_factory(store, fragment):
             yield Proxy(db)
 
     return failure
+
+
+def seed_execution_jobs(store, plan, count=43):
+    ids = [UUID(int=i + 1) for i in range(count)]
+    with store._connect() as db:
+        for index, job_id in enumerate(ids):
+            db.execute(
+                "INSERT INTO execution_jobs VALUES (%s,%s,%s,%s,%s,%s,NULL,%s)",
+                (
+                    str(job_id),
+                    str(plan.run_id),
+                    plan.inventory.commit_sha,
+                    sha256(plan.model_dump_json().encode()).hexdigest(),
+                    datetime(2026, 12, 29, tzinfo=UTC).isoformat(),
+                    "cancelled" if index else "queued",
+                    1 if index else 0,
+                ),
+            )
+    return ids

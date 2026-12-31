@@ -5,7 +5,7 @@ from hashlib import sha256
 from uuid import UUID, uuid4
 
 import pytest
-from pg_fixtures import dump_store, trace_queries
+from pg_fixtures import dump_store, seed_execution_jobs, trace_queries
 from test_tenant_execution import saved_result
 from test_tenant_source_review import A, B
 from test_tenant_source_review import personal as personal
@@ -13,29 +13,10 @@ from test_tenant_source_review import personal as personal
 from testatlas.services.personal_execution_jobs import execution_jobs
 
 
-def seed_jobs(store, plan, count=43):
-    ids = [UUID(int=i + 1) for i in range(count)]
-    with store._connect() as db:
-        for index, job_id in enumerate(ids):
-            db.execute(
-                "INSERT INTO execution_jobs VALUES (%s,%s,%s,%s,%s,%s,NULL,%s)",
-                (
-                    str(job_id),
-                    str(plan.run_id),
-                    plan.inventory.commit_sha,
-                    sha256(plan.model_dump_json().encode()).hexdigest(),
-                    datetime(2026, 12, 29, tzinfo=UTC).isoformat(),
-                    "cancelled" if index else "queued",
-                    1 if index else 0,
-                ),
-            )
-    return ids
-
-
 def seeded(personal, count=43):
     client, root, own, foreign, calls = personal
     parent = own.get(UUID(root.rsplit("/", 1)[1]))
-    return client, root, own, foreign, calls, parent, seed_jobs(own, parent, count)
+    return client, root, own, foreign, calls, parent, seed_execution_jobs(own, parent, count)
 
 
 def test_pages_reach_old_pending_job_with_ties_and_allow_cancellation_when_disabled(personal):
@@ -88,7 +69,7 @@ def test_foreign_and_other_plan_cursors_are_indistinguishable_from_missing(perso
     other = parent.model_copy(update={"run_id": uuid4()})
     own.save(other)
     foreign.save(parent)
-    seed_jobs(foreign, parent, 4)
+    seed_execution_jobs(foreign, parent, 4)
     for path, bearer, cursor in (
         (root, A, uuid4()),
         (root, A, UUID(int=4)),  # Exists only under the other owner.

@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import uvicorn
-from pg_fixtures import owner_for, store_for
+from pg_fixtures import owner_for, seed_execution_jobs, store_for
 from test_postgres_runs import plan
 
 from testatlas.ai.source_planning import SourceProposalSet
@@ -279,9 +279,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
     state["finish_queued_fixture"] = finish_queued_fixture
 
     def seed_jobs_fixture():
-        from test_personal_execution_jobs import seed_jobs
-
-        return seed_jobs(store_for(owners[0]), saved[0])
+        return seed_execution_jobs(store_for(owners[0]), saved[0])
 
     state["seed_jobs_fixture"] = seed_jobs_fixture
 
