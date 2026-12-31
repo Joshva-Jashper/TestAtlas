@@ -124,6 +124,121 @@ def test_execution_worker_cli_help_does_not_require_docker():
         timeout=10,
     )
     assert result.returncode == 0 and "--runner-policy" in result.stdout
+    assert "--serve" in result.stdout and "--browser-origin" in result.stdout
+
+
+@pytest.mark.parametrize("value", ["0", "65536", "not-a-port"])
+def test_control_port_is_bounded(value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        worker.gateway_port(value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"credentials_file": "private-input-file"},
+        {"queue": True},
+        {"run_id": "saved-run"},
+        {"host": "0.0.0.0"},
+        {"browser_origin": None},
+        {},
+    ],
+)
+async def test_control_gateway_configuration_fails_before_storage_or_docker(change):
+    args = argparse.Namespace(
+        owner_id=None,
+        run_id=None,
+        queue=False,
+        serve=True,
+        credentials_file=None,
+        host="127.0.0.1",
+        browser_origin="https://account.example",
+    )
+    for k, v in change.items():
+        setattr(args, k, v)
+    with pytest.raises(ValueError):
+        await worker.run(args)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", ["browser_origin", "allow_immediate_execution"])
+async def test_immediate_control_options_cannot_enable_other_worker_modes(flag):
+    args = argparse.Namespace(owner_id=None, queue=True, serve=False, credentials_file=None)
+    setattr(args, flag, "https://account.example" if flag == "browser_origin" else True)
+    with pytest.raises(ValueError, match="require gateway mode"):
+        await worker.run(args)
+
+
+@pytest.mark.asyncio
+async def test_gateway_worker_uses_loopback_and_closes_service(tmp_path, monkeypatch):
+    from pydantic import SecretStr
+
+    from testatlas.config import Settings
+    from testatlas.services.supabase_identity import SupabaseIdentityVerifier
+
+    store = store_for(tmp_path / "gateway")
+    request = request_for()
+    policy, runner = tmp_path / "app.json", tmp_path / "runner.json"
+    policy.write_text(
+        json.dumps(
+            {"security": request.security.model_dump(), "limits": request.limits.model_dump()}
+        )
+    )
+    runner.write_text(
+        json.dumps(
+            {
+                "image_ref": request.security.image_ref,
+                "seccomp_digest": request.security.seccomp_profile_digest,
+                "apparmor_digest": request.security.mandatory_lsm_profile_digest,
+            }
+        )
+    )
+    monkeypatch.setattr(worker, "build_workspace_store", lambda *a, **kw: store)
+    monkeypatch.setattr(
+        worker,
+        "build_tenant_runtime",
+        lambda *a: (SupabaseIdentityVerifier("a" * 20, SecretStr("sb_publishable_fixture")), None),
+    )
+    monkeypatch.setattr(worker, "Settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr(worker, "DockerExecutionBackend", lambda *a: FixtureExecution())
+    seen = []
+
+    class Server:
+        started = True
+
+        def __init__(self, config):
+            seen.append(config)
+
+        async def serve(self):
+            pass
+
+    monkeypatch.setattr(worker.uvicorn, "Server", Server)
+    args = argparse.Namespace(
+        owner_id=store.owner_id,
+        run_id=None,
+        queue=False,
+        serve=True,
+        credentials_file=None,
+        browser_origin="https://account.example",
+        host="127.0.0.1",
+        port=8766,
+        allow_immediate_execution=False,
+        policy=policy,
+        runner_policy=runner,
+        seccomp=tmp_path / "app-seccomp",
+        apparmor=tmp_path / "app-apparmor",
+        apparmor_name="app",
+        runner_seccomp=tmp_path / "runner-seccomp",
+        runner_apparmor=tmp_path / "runner-apparmor",
+        runner_apparmor_name="runner",
+    )
+    assert await worker.run(args) == 0
+    config = seen[0]
+    assert config.host == "127.0.0.1" and config.port == 8766
+    assert not config.access_log and not config.proxy_headers and not config.server_header
+    assert not config.app.state.immediate_execution_enabled
+    assert worker.gateway_port("8766") == 8766
 
 
 @pytest.mark.asyncio

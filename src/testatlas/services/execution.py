@@ -15,6 +15,7 @@ from testatlas.sandbox.process import ProcessLimit
 from testatlas.sandbox.source import GitHubSource, SourceRejected
 from testatlas.services.evidence_storage import EvidenceStorageFull
 from testatlas.services.preflight import PreflightBusy, PreflightService
+from testatlas.services.reviewed_execution import claim_reviewed_execution
 from testatlas.services.run_store import RunPlanStore
 from testatlas.services.worker_tasks import durable_write
 
@@ -37,17 +38,22 @@ class ExecutionService:
         *,
         job_id=None,
         private_source=None,
+        review=None,
     ) -> ExecutionAttempt:
         try:
             return await self._start(
-                plan, credentials, job_id=job_id, private_source=private_source
+                plan, credentials, job_id=job_id, private_source=private_source, review=review
             )
         except BaseException:
             if private_source is not None:
                 private_source.discard()
             raise
 
-    async def _start(self, plan, credentials=None, *, job_id=None, private_source=None):
+    async def _start(
+        self, plan, credentials=None, *, job_id=None, private_source=None, review=None
+    ):
+        if job_id is not None and review is not None:
+            raise ValueError("Queue jobs cannot use immediate admission.")
         if job_id is not None and private_source is not None:
             raise ValueError("Queue jobs cannot carry GitHub credentials.")
         if plan.repository_access == "private" and private_source is None:
@@ -83,11 +89,15 @@ class ExecutionService:
                     from testatlas.services.execution_jobs import ExecutionJobStore
 
                     await durable_write(ExecutionJobStore(self.store).claim, job_id, plan, attempt)
+                elif review is not None:
+                    await durable_write(
+                        claim_reviewed_execution, self.store, plan, attempt, *review
+                    )
                 else:
                     await asyncio.to_thread(self.store.claim_worker, attempt.attempt_id)
             except psycopg.IntegrityError as exc:
                 raise PreflightBusy("Another setup or execution owns this worker.") from exc
-            if job_id is None:
+            if job_id is None and review is None:
                 try:
                     await durable_write(self.store.save_execution, attempt)
                 except Exception:
