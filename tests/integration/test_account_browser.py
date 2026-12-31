@@ -883,10 +883,12 @@ def test_late_job_page_cannot_restore_closed_or_replaced_workspace(account_brows
     from playwright.sync_api import expect
 
     page, base, saved, _, state = account_browser
-    state["seed_jobs_fixture"]()
     other = None
     if action == "switch_plan":
-        _, other = state["seed_inspection_fixture"](components=0)
+        own, parent = state["seed_inspection_fixture"](components=0)
+        other = parent.model_copy(update={"run_id": uuid4(), "created_at": datetime.now(UTC)})
+        own.save(other)
+    state["seed_jobs_fixture"]()
     login(page, base)
     page.locator('#personal-plans li[data-run-id="' + str(saved[0].run_id) + '"]').get_by_role(
         "button", name="Execution", exact=True
