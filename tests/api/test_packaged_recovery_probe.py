@@ -24,6 +24,32 @@ def modules():
     return container, container.support("packaged_recovery.py"), container.support()
 
 
+@pytest.mark.asyncio
+async def test_packaged_worker_consumes_only_the_supplied_postgres_owner(tmp_path):
+    from test_execution import mixed_plan
+
+    container, _, helper = modules()
+    own = helper.test_store(tmp_path / "worker-owner")
+    foreign = helper.test_store(tmp_path / "other-owner")
+    plan = mixed_plan()
+    own.save(plan)
+    foreign.save(plan)
+    job = ExecutionJobStore(own).enqueue(plan)
+    other = ExecutionJobStore(foreign).enqueue(plan)
+    probe = helper.Probe()
+    # Exercise the packaged consumer's real owner/queue binding without Docker.
+    # An unconfigured backend must persist an honest blocker, never a pass.
+    await container.consume_one(own, None, None, None, plan.run_id, probe)
+    observed = ExecutionJobStore(own, initialize=False).get(plan.run_id, job.job_id)
+    assert observed.status == "blocked"
+    attempt = own.get_execution(plan.run_id, observed.attempt_id)
+    assert attempt.reason_code == "execution_not_configured" and not attempt.outcomes
+    assert attempt.cleanup_confirmed
+    assert ExecutionJobStore(foreign, initialize=False).get(plan.run_id, other.job_id) == other
+    assert foreign.latest_execution(plan.run_id) is None
+    assert probe.checks == ["queued_attempt_claimed", "queue_consumer_idle_after_attempt"]
+
+
 @pytest.mark.parametrize("expired", [False, True])
 def test_recovery_preserves_results_pending_work_and_rotation_without_publishing_secrets(
     tmp_path, expired

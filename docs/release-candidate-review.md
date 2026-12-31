@@ -53,7 +53,9 @@ Neither editing a report nor passing this command can grant production approval.
 - Both successful isolated Python 3.12/3.13 install reports, verified release ZIPs,
   exact manifest/requirements/wheel hashes and matching wheel/bundle identities.
 - All three JUnit reports with actual engine/version and source properties, no failed
-  or skipped cases, and the same complete workspace scenario identities.
+  or skipped cases, and the same complete workspace scenario identities. Personal
+  account scenarios and each of the four operator-workspace modules must be present;
+  matching operator-only reports cannot silently omit the account boundary.
 - The unchanged known-defect plan and ten-variant calibration: eight modeled faults
   detected, one known blind spot missed, zero healthy false failures and thirty
   recorded outcomes. The miss remains visible in the review index.

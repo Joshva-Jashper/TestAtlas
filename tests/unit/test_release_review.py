@@ -75,7 +75,7 @@ def evidence(tmp_path, inputs):
         directory = root / "ci" / ("workspace-" + engine)
         directory.mkdir()
         xml = ET.Element("testsuites")
-        suite = ET.SubElement(xml, "testsuite", tests="11", errors="0", failures="0", skipped="0")
+        suite = ET.SubElement(xml, "testsuite", tests="15", errors="0", failures="0", skipped="0")
         props = ET.SubElement(suite, "properties")
         for name, value in (
             ("source_commit", SOURCE),
@@ -83,11 +83,12 @@ def evidence(tmp_path, inputs):
             ("dashboard_browser_version", "123.0"),
         ):
             ET.SubElement(props, "property", name=name, value=value)
-        for index in range(11):
+        for index in range(15):
             ET.SubElement(
                 suite,
                 "testcase",
-                classname="tests.integration.test_workspace_browser",
+                classname="tests.integration."
+                + sorted(reviewer.WORKSPACE_MODULES)[index % len(reviewer.WORKSPACE_MODULES)],
                 name="test_" + str(index),
             )
         ET.ElementTree(xml).write(directory / ("workspace-" + engine + ".xml"))
@@ -315,6 +316,22 @@ def test_all_proofs_verified_but_operator_gates_never_approved(tmp_path, evidenc
     assert again.returncode == 2 and json.loads(output.read_bytes()) == report
 
 
+def test_matching_operator_only_reports_cannot_omit_all_account_scenarios(evidence):
+    root, ci, container = evidence
+    for engine in ("chromium", "firefox", "webkit"):
+        path = root / "ci" / ("workspace-" + engine) / ("workspace-" + engine + ".xml")
+        xml = ET.parse(path)
+        suite = xml.find("testsuite")
+        for case in list(suite.findall("testcase")):
+            if case.attrib["classname"].endswith("test_account_browser"):
+                suite.remove(case)
+        # The remaining reports still agree and exceed the old 11-case floor.
+        suite.set("tests", str(len(suite.findall("testcase"))))
+        xml.write(path)
+    with pytest.raises(reviewer.ReviewError, match="browser_workspace_incomplete"):
+        reviewer.review(root, SOURCE, REPO, ci, container)
+
+
 @pytest.mark.parametrize(
     "fault",
     [
@@ -329,6 +346,7 @@ def test_all_proofs_verified_but_operator_gates_never_approved(tmp_path, evidenc
         "hidden_failure",
         "browser_source",
         "browser_case",
+        "missing_account",
         "benchmark_miss",
         "benchmark_claimed_assertion",
         "benchmark_suite",
@@ -365,7 +383,13 @@ def test_inconsistent_or_missing_proofs_block_without_success_output(tmp_path, e
         change(package, lambda d: d.update(checks=[]))
     elif fault == "missing_browser":
         browser.unlink()
-    elif fault in {"skipped_browser", "hidden_failure", "browser_source", "browser_case"}:
+    elif fault in {
+        "skipped_browser",
+        "hidden_failure",
+        "browser_source",
+        "browser_case",
+        "missing_account",
+    }:
         xml = ET.parse(browser)
         if fault == "skipped_browser":
             xml.getroot().find("testsuite").set("skipped", "1")
@@ -373,6 +397,10 @@ def test_inconsistent_or_missing_proofs_block_without_success_output(tmp_path, e
             ET.SubElement(xml.find(".//testcase"), "failure").text = "private-do-not-copy"
         elif fault == "browser_source":
             xml.find(".//property[@name='source_commit']").set("value", "f" * 40)
+        elif fault == "missing_account":
+            for case in xml.findall(".//testcase"):
+                if case.attrib["classname"].endswith("test_account_browser"):
+                    case.set("classname", "tests.integration.test_workspace_browser")
         else:
             xml.find(".//testcase").set("name", "different")
         xml.write(browser)
