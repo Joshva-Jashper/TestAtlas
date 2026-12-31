@@ -2115,7 +2115,7 @@ def test_old_plan_response_cannot_replace_a_new_selection(account_browser):
     )
 
 
-def immediate_fixture(page, saved, state, *, hold=False):
+def immediate_fixture(page, saved, state, *, hold=False, running=False):
     state["app"].state.tenant_immediate_controls_enabled = True
     plan = saved[0]
     seen, held = [], []
@@ -2138,8 +2138,8 @@ def immediate_fixture(page, saved, state, *, hold=False):
                     "suite_kind": plan.suite_kind,
                     "test_count": len(plan.tests),
                     "plan_sha256": "f" * 64,
-                    "latest_attempt_id": None,
-                    "latest_status": None,
+                    "latest_attempt_id": attempt if running else None,
+                    "latest_status": "running" if running else None,
                     "named_secrets": [],
                     "api_bearer_tests": [],
                 }
@@ -2237,3 +2237,19 @@ def test_private_immediate_checkout_clears_token_before_sending(account_browser)
     expect(page.locator("#immediate-status")).to_contain_text("Admission unconfirmed")
     assert page.locator("#immediate-controls input[type=password]").count() == 0
     assert len(seen) == 1
+
+
+def test_reopened_immediate_worker_can_cancel_latest_running_attempt(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    seen, _ = immediate_fixture(page, saved, state, running=True)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Review worker requirements", exact=True).click()
+    expect(page.get_by_role("button", name="Start immediate execution", exact=True)).to_have_count(
+        0
+    )
+    page.get_by_role("button", name="Cancel immediate execution", exact=True).click()
+    expect(page.locator("#immediate-status")).to_contain_text("cancelled")
+    assert not seen

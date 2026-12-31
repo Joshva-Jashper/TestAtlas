@@ -19,6 +19,19 @@ export function createImmediateControls({target, request, openResult}) {
     const reload = element('button', 'Review worker requirements'); reload.type = 'button';
     const content = document.createElement('div');
     target.append(heading, element('p', 'Uses your assigned dedicated worker. Credentials are used for this request. A lost response does not prove execution stopped; refresh saved history before retrying.'), reload, feedback, content);
+    function resultActions(attemptId, active) {
+            const show = element('button', 'Open immediate result'); show.type = 'button';
+            show.addEventListener('click', () => { if (active()) openResult(plan.run_id, attemptId); });
+            const cancel = element('button', 'Cancel immediate execution'); cancel.type = 'button';
+            cancel.addEventListener('click', async () => {
+              cancel.disabled = true;
+              try {
+                const result = await (await request(root + '/executions/' + attemptId + '/cancel', {method:'POST', body:'{}'})).json();
+                if (active()) feedback.textContent = result.run_id === plan.run_id && result.attempt_id === attemptId ? 'Recorded execution status: ' + result.status + '. Review the saved result.' : 'Cancellation response inconsistent. Review saved history.';
+              } catch { if (active()) feedback.textContent = 'Cancellation unconfirmed. Review saved history and worker cleanup.'; }
+            });
+            content.append(show, cancel);
+    }
     let reviewSequence = 0;
     reload.addEventListener('click', async () => {
       const sequence = ++reviewSequence, active = () => current() && sequence === reviewSequence;
@@ -35,7 +48,9 @@ export function createImmediateControls({target, request, openResult}) {
         if (JSON.stringify([...review.named_secrets].sort()) !== JSON.stringify(names) || JSON.stringify([...review.api_bearer_tests].sort()) !== JSON.stringify(plan.tests.filter(t => t.requires_bearer).map(t => t.test_id).sort())) throw new Error();
         content.append(element('p', 'Commit: ' + review.commit_sha + ' · Checks: ' + review.test_count + ' · Latest attempt: ' + (review.latest_attempt_id || 'none')));
         if (!status.enabled || !status.backend_configured || review.latest_status === 'running' || !['smoke','contract','interaction'].includes(review.suite_kind) || review.test_count < 1 || review.test_count > 25) {
-          feedback.textContent = 'New execution is unavailable. Review saved history and worker configuration.'; return;
+          feedback.textContent = 'New execution is unavailable. Review saved history and worker configuration.';
+          if (review.latest_attempt_id && review.latest_status === 'running') resultActions(review.latest_attempt_id, active);
+          return;
         }
         if ((review.named_secrets.length || review.api_bearer_tests.length) && !status.supports_credentials) throw new Error();
         const form = document.createElement('form'), fields = document.createElement('fieldset');
@@ -71,17 +86,7 @@ export function createImmediateControls({target, request, openResult}) {
             if (!active()) return;
             if (attempt.run_id !== plan.run_id || attempt.commit_sha !== review.commit_sha || !uuid.test(attempt.attempt_id)) throw new Error();
             content.replaceChildren(); feedback.textContent = 'Execution admitted. Refresh saved history for progress; admission is not a test pass.';
-            const show = element('button', 'Open immediate result'); show.type = 'button';
-            show.addEventListener('click', () => { if (active()) openResult(plan.run_id, attempt.attempt_id); });
-            const cancel = element('button', 'Cancel immediate execution'); cancel.type = 'button';
-            cancel.addEventListener('click', async () => {
-              cancel.disabled = true;
-              try {
-                const result = await (await request(root + '/executions/' + attempt.attempt_id + '/cancel', {method:'POST', body:'{}'})).json();
-                if (active()) feedback.textContent = result.run_id === plan.run_id && result.attempt_id === attempt.attempt_id ? 'Recorded execution status: ' + result.status + '. Review the saved result.' : 'Cancellation response inconsistent. Review saved history.';
-              } catch { if (active()) feedback.textContent = 'Cancellation unconfirmed. Review saved history and worker cleanup.'; }
-            });
-            content.append(show, cancel);
+            resultActions(attempt.attempt_id, active);
           } catch { if (active()) { content.replaceChildren(); feedback.textContent = 'Admission unconfirmed or review stale. Refresh saved history before reviewing requirements again. No automatic retry was sent.'; } }
           finally { if (active()) reload.disabled = false; }
         });
