@@ -1,4 +1,5 @@
 import { AuthClient } from '@supabase/auth-js';
+import { renderPlanInspection } from './plan-inspection.js';
 
 const $ = id => document.getElementById(id);
 const status = message => { $('account-status').textContent = message; };
@@ -60,7 +61,7 @@ function clearWorkspace() {
   recoveryVerified = false;
   generation++; document.body.classList.remove('workspace-open');
   for (const controller of pending) controller.abort();
-  pending.clear(); cursor = null; closeReview(); closeExecution();
+  pending.clear(); cursor = null; closeReview(); closeExecution(); closePlanInspection(false);
   capacitySequence++;
   $('personal-storage').open = false;
   $('storage-observation').replaceChildren(); $('storage-status').textContent = '';
@@ -272,13 +273,46 @@ async function loadPlans(append = false) {
     review.addEventListener('click', () => openReview(plan));
     const execute = document.createElement('button'); execute.type = 'button'; execute.textContent = 'Execution';
     execute.addEventListener('click', () => openExecution(plan));
+    const inspect = textElement('button', 'Inspect plan'); inspect.type = 'button';
+    inspect.addEventListener('click', () => openPlanInspection(plan.run_id, inspect));
     const actions = document.createElement('div'); actions.className = 'row-actions';
-    actions.append(download, review, execute); li.append(badge, label, identity, actions); $('personal-plans').append(li);
+    li.dataset.runId = plan.run_id;
+    actions.append(inspect, download, review, execute); li.append(badge, label, identity, actions); $('personal-plans').append(li);
   }
   cursor = uuid.test(data.next_before || '') ? data.next_before : null;
   $('more-plans').hidden = !cursor;
   status($('personal-plans').children.length ? 'Your saved plans are ready.' : 'No saved plans yet.');
 }
+let inspectionSequence = 0, inspectionRun = null, inspectionOpener = null;
+function closePlanInspection(restoreFocus = true) {
+  inspectionSequence++; inspectionRun = null;
+  $('plan-inspection').hidden = true; $('inspection-content').replaceChildren();
+  $('inspection-status').textContent = ''; $('reload-inspection').disabled = false;
+  if (restoreFocus && inspectionOpener?.isConnected && !$('personal-workspace').hidden) inspectionOpener.focus();
+  inspectionOpener = null;
+}
+async function openPlanInspection(run, opener = null) {
+  const stamp = generation, sequence = ++inspectionSequence;
+  const current = () => stamp === generation && sequence === inspectionSequence;
+  inspectionRun = run; if (opener) inspectionOpener = opener;
+  $('plan-inspection').hidden = false;
+  $('inspection-content').replaceChildren(); $('inspection-status').textContent = 'Loading saved plan…';
+  $('reload-inspection').disabled = true; $('inspection-heading').focus();
+  try {
+    const plan = await (await api('/runs/' + run)).json();
+    if (!current()) return;
+    if (plan.run_id !== run) throw new Error();
+    renderPlanInspection(plan, $('inspection-content'));
+    $('inspection-status').textContent = 'Saved plan loaded. No source was fetched and no tests were run.';
+  } catch {
+    if (current()) {
+      $('inspection-content').replaceChildren();
+      $('inspection-status').textContent = 'Plan inspection unavailable. Reload the saved plan to try again.';
+    }
+  } finally { if (current()) $('reload-inspection').disabled = false; }
+}
+$('close-inspection').addEventListener('click', () => closePlanInspection());
+$('reload-inspection').addEventListener('click', () => { if (inspectionRun && !$('reload-inspection').disabled) void openPlanInspection(inspectionRun); });
 let sourceProviders = [];
 let reviewPlan = null, reviewRun = null, revision = null, reviewSequence = 0, sourceBusy = false;
 const sourceStatus = message => { $('source-status').textContent = message; };

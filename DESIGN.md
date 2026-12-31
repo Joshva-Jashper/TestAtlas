@@ -51,3 +51,13 @@ Design audit and pass methodology adapted from **Unslop by Damir Sokolovsky (@he
 Original: <https://github.com/heydamir/unslop> · reference revision `86c7e48a902b3ebab404a79489efdf16ae068773`.
 
 Changes here derive the QA-workbench palette, typography, composition and components from TestAtlas's implemented workflows; the reference skill is not bundled or installed by this change.
+
+## Personal plan inspection
+
+The saved-plan library now opens a full-width inspection dossier using the same
+sans/mono hierarchy and restrained surfaces. Whole-plan metadata counts precede
+setup evidence and a searchable, paginated module list. Neutral/amber bars represent
+saved not-run/blocked definitions only. Check definitions expand within their own
+module; recorded execution results remain in the separate ledger. Mobile stacks the
+filters, facts and counts, with wrapping source paths and capped code panes. Closing
+restores focus to the plan card and clears the inspection DOM.

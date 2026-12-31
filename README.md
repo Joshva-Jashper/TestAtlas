@@ -263,3 +263,8 @@ The panel refreshes on request and does not change quotas or delete evidence.
 Personal results also offer [reviewed evidence retention](docs/personal-execution.md#reviewed-personal-evidence-retention):
 preview one eligible attempt's file count and bytes, then explicitly authorize removal.
 Age, cleanup, ownership and integrity are rechecked atomically; saved outcomes remain.
+
+Signed-in users can [inspect saved plans](docs/personal-plan-inspection.md) before
+execution: review the pinned commit, setup blockers, all discovered modules and exact
+saved check definitions. Searchable, paginated module counts describe planning gaps;
+recorded execution outcomes remain in the execution ledger.

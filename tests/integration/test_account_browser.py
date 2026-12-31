@@ -70,6 +70,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
             "password_updates": [],
             "oauth_authorizations": [],
             "oauth_exchanges": [],
+            "github_reads": [],
         },
     )
 
@@ -114,6 +115,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
     state["private_state"] = private_state
 
     def github(request):
+        state["github_reads"].append(request.url.path)
         if request.url.path.startswith("/repos/example/vault"):
             return private_app.state.github_transport.handle_request(request)
         assert "/repos/example/fixture/" in request.url.path
@@ -275,6 +277,37 @@ def account_browser(tmp_path, launch_dashboard_browser):
 
     state["seed_history_fixture"] = seed_history_fixture
     state["finish_queued_fixture"] = finish_queued_fixture
+
+    def seed_inspection_fixture(*, private=False, components=30):
+        own = store_for(owners[0])
+        paths = (
+            "app/page.tsx",
+            "app/reports/page.tsx",
+            "app/api/health/route.ts",
+            "components/Status.tsx",
+            "services/health.ts",
+            "tests/health.test.ts",
+            *(f"components/Module{i:02}.tsx" for i in range(components)),
+        )
+        inventory = discover_repository_modules(
+            GitHubRepositoryRef("example", "fixture"), "a" * 40, paths
+        )
+        parent = saved[0]
+        enriched = build_run_plan(parent.run_id, inventory, parent.setup).model_copy(
+            update={
+                "created_at": parent.created_at,
+                "repository_access": "private" if private else "public",
+            }
+        )
+        with own._connect() as db:
+            db.execute(
+                "UPDATE run_plans SET payload=%s WHERE id=%s",
+                (enriched.model_dump_json(), str(parent.run_id)),
+            )
+        saved[0] = enriched
+        return own, enriched
+
+    state["seed_inspection_fixture"] = seed_inspection_fixture
 
     def seed_retention_fixture():
         # Old, owned synthetic result; no live application or user capture is removed.
@@ -1681,4 +1714,261 @@ def test_late_retention_responses_cannot_restore_closed_or_signed_out_result(
     assert (own.artifact_purge(attempt.attempt_id) is not None) is (stage == "removal")
     assert own.read_artifact(attempt.attempt_id, artifact.artifact_id) == (
         None if stage == "removal" else raw
+    )
+
+
+def test_personal_plan_inspection_counts_filters_definitions_and_mobile(account_browser):
+    from pathlib import Path
+
+    from pg_fixtures import dump_store
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    own, plan = state["seed_inspection_fixture"]()
+    before = dump_store(own)
+    login(page, base)
+    opener = page.get_by_role("button", name="Inspect plan", exact=True)
+    opener.click()
+    panel = page.locator("#plan-inspection")
+    expect(page.locator("#inspection-status")).to_contain_text("Saved plan loaded")
+    expect(page.locator("#inspection-heading")).to_be_focused()
+    expect(panel).to_contain_text(plan.inventory.commit_sha)
+    expect(panel).to_contain_text("Saved definitions only")
+    assert [
+        int(value) for value in panel.locator(".inspection-metrics dd").all_text_contents()
+    ] == [
+        len(plan.inventory.modules),
+        len(plan.tests),
+        len(plan.inventory.modules) - len(plan.tests),
+    ]
+    expect(page.locator("#inspection-modules>li")).to_have_count(25)
+    page.get_by_role("button", name="Next modules", exact=True).click()
+    expect(page.locator("#inspection-modules>li")).to_have_count(11)
+    expect(page.locator("#inspection-module-status")).to_contain_text("26–36 of 36")
+    page.get_by_role("button", name="Previous modules", exact=True).click()
+    search = page.get_by_label("Search modules", exact=True)
+    search.fill("Module29")
+    expect(page.locator("#inspection-modules>li")).to_have_count(1)
+    expect(search).to_be_focused()
+    search.fill("no-such-module")
+    expect(page.locator("#inspection-module-status")).to_have_text(
+        "No modules match these filters."
+    )
+    search.fill("")
+    page.get_by_label("Module group", exact=True).select_option("api")
+    expect(page.locator("#inspection-modules>li")).to_have_count(1)
+    page.locator("#inspection-modules .inspection-module>summary").click()
+    expect(panel).to_contain_text("Expectation basis: assumption")
+    page.get_by_role("link", name="Open pinned source", exact=True).first.wait_for()
+    for href in panel.locator("a").evaluate_all("nodes => nodes.map(node => node.href)"):
+        assert href.startswith(
+            "https://github.com/example/fixture/blob/" + plan.inventory.commit_sha + "/"
+        )
+    page.get_by_text("Full saved definition", exact=True).click()
+    expect(panel.locator(".inspection-check pre")).to_contain_text(
+        plan.tests[0].test_id
+        if plan.tests[0].kind == "api"
+        else next(t.test_id for t in plan.tests if t.kind == "api")
+    )
+    page.get_by_label("Module group", exact=True).select_option("support")
+    expect(page.locator("#inspection-modules>li")).to_have_count(2)
+    page.locator("#inspection-modules .inspection-module>summary").first.click()
+    expect(panel).to_contain_text("No saved check references this module")
+    page.get_by_label("Module group", exact=True).select_option("all")
+    search.fill("app/page.tsx")
+    page.locator("#inspection-modules .inspection-module>summary").click()
+    page.locator("#inspection-setup>summary").click()
+    expect(panel).to_contain_text("Setup inference does not verify")
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    output = os.environ.get("TESTATLAS_DESIGN_OUTPUT")
+    if output:
+        Path(output).mkdir(parents=True, exist_ok=True)
+        panel.screenshot(path=str(Path(output) / "12-plan-inspection-desktop.png"))
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if output:
+        panel.screenshot(path=str(Path(output) / "13-plan-inspection-mobile.png"))
+    assert not state["github_reads"] and dump_store(own) == before
+    page.get_by_role("button", name="Close plan inspection", exact=True).click()
+    expect(panel).to_be_hidden()
+    expect(opener).to_be_focused()
+    expect(page.locator("#inspection-content")).to_be_empty()
+
+
+def test_private_plan_inspection_escapes_text_and_rejects_unpinned_links(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    own, plan = state["seed_inspection_fixture"](private=True, components=0)
+    payload = plan.model_dump(mode="json")
+    marker = '<img src=x onerror="window.inspectionInjected=true">'
+    payload["tests"][0]["title"] = marker
+    payload["inventory"]["modules"][0]["source_url"] = "https://evil.invalid/track"
+    payload["setup"]["blockers"] = [marker]
+    with own._connect() as db:
+        db.execute(
+            "UPDATE run_plans SET payload=%s WHERE id=%s", (json.dumps(payload), str(plan.run_id))
+        )
+    login(page, base)
+    page.get_by_role("button", name="Inspect plan", exact=True).click()
+    expect(page.locator("#inspection-status")).to_contain_text("Saved plan loaded")
+    panel = page.locator("#plan-inspection")
+    expect(panel).to_contain_text("Private repository")
+    page.locator("#inspection-modules .inspection-module>summary").first.click()
+    expect(panel).to_contain_text(marker)
+    expect(panel).to_contain_text("No verified pinned GitHub source link")
+    assert panel.locator("img").count() == 0
+    assert panel.locator('a[href*="evil.invalid"]').count() == 0
+    assert page.evaluate("typeof window.inspectionInjected") == "undefined"
+    assert panel.locator("input[type=password]").count() == 0
+    assert not state["github_reads"] and not state["private_calls"]
+
+
+@pytest.mark.parametrize("failure", ["unmapped", "duplicate", "wrong_run"])
+def test_plan_inspection_rejects_inconsistent_data_and_can_reload(account_browser, failure):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    _, plan = state["seed_inspection_fixture"](components=0)
+    login(page, base)
+    pattern = "**/api/v2/runs/" + str(plan.run_id)
+
+    def inconsistent(route):
+        response = route.fetch()
+        assert response.status == 200
+        data = response.json()
+        if failure == "unmapped":
+            data["tests"][0]["module_id"] = "not-a-discovered-module"
+        elif failure == "duplicate":
+            data["inventory"]["modules"].append(data["inventory"]["modules"][0])
+        else:
+            data["run_id"] = str(uuid4())
+        route.fulfill(json=data)
+
+    page.route(pattern, inconsistent)
+    page.get_by_role("button", name="Inspect plan", exact=True).click()
+    expect(page.locator("#inspection-status")).to_contain_text("Plan inspection unavailable")
+    expect(page.locator("#inspection-content")).to_be_empty()
+    page.unroute(pattern, inconsistent)
+    page.get_by_role("button", name="Reload plan", exact=True).click()
+    expect(page.locator("#inspection-status")).to_contain_text("Saved plan loaded")
+    expect(page.locator("#inspection-modules>li")).to_have_count(6)
+
+
+def test_plan_inspection_empty_inventory_and_setup_blockers_are_explicit(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    own, plan = state["seed_inspection_fixture"](components=0)
+    empty = plan.model_copy(
+        update={
+            "inventory": plan.inventory.model_copy(update={"modules": ()}),
+            "tests": (),
+            "setup": plan.setup.model_copy(
+                update={
+                    "status": "needs_review",
+                    "blockers": ("Missing controlled setup declaration.",),
+                }
+            ),
+        }
+    )
+    with own._connect() as db:
+        db.execute(
+            "UPDATE run_plans SET payload=%s WHERE id=%s",
+            (empty.model_dump_json(), str(plan.run_id)),
+        )
+    login(page, base)
+    page.get_by_role("button", name="Inspect plan", exact=True).click()
+    expect(page.locator("#inspection-module-status")).to_have_text(
+        "No modules were discovered in this saved plan."
+    )
+    assert page.locator(".inspection-metrics dd").all_text_contents() == ["0", "0", "0"]
+    page.locator("#inspection-setup>summary").click()
+    expect(page.locator("#inspection-setup")).to_contain_text(
+        "Missing controlled setup declaration."
+    )
+    expect(page.get_by_role("button", name="Next modules", exact=True)).to_be_disabled()
+
+
+@pytest.mark.parametrize("action", ["close", "sign_out"])
+def test_late_plan_inspection_cannot_restore_closed_or_other_account_view(account_browser, action):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    _, plan = state["seed_inspection_fixture"](private=True, components=0)
+    login(page, base)
+    held = []
+
+    def hold(route):
+        response = route.fetch()
+        assert response.status == 200
+        held.append((route, response))
+        page.locator("#plan-inspection").evaluate("node => node.dataset.responseHeld = 'true'")
+
+    page.route("**/api/v2/runs/" + str(plan.run_id), hold)
+    opener = page.get_by_role("button", name="Inspect plan", exact=True)
+    opener.click()
+    expect(page.locator("#plan-inspection")).to_have_attribute("data-response-held", "true")
+    page.get_by_role(
+        "button", name="Close plan inspection" if action == "close" else "Sign out", exact=True
+    ).click()
+    route, response = held.pop()
+    route.fulfill(response=response)
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(page.locator("#inspection-content")).to_be_empty()
+    expect(page.locator("#plan-inspection")).to_be_hidden()
+    if action == "close":
+        expect(opener).to_be_focused()
+    else:
+        login(page, base, "b@example.com")
+        expect(page.locator("#inspection-content")).to_be_empty()
+        response = page.request.get(
+            base + "/api/v2/runs/" + str(plan.run_id),
+            headers={"Authorization": "Bearer " + state["token1"]},
+        )
+        assert response.status == 404
+
+
+def test_old_plan_response_cannot_replace_a_new_selection(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    own, plan = state["seed_inspection_fixture"](components=0)
+    other = plan.model_copy(
+        update={
+            "run_id": uuid4(),
+            "created_at": datetime.now(UTC),
+            "tests": (),
+            "inventory": plan.inventory.model_copy(update={"modules": ()}),
+        }
+    )
+    own.save(other)
+    login(page, base)
+    held = []
+
+    def hold(route):
+        response = route.fetch()
+        held.append((route, response))
+        page.locator("#plan-inspection").evaluate("node => node.dataset.responseHeld = 'true'")
+
+    page.route("**/api/v2/runs/" + str(plan.run_id), hold)
+    page.locator('#personal-plans li[data-run-id="' + str(plan.run_id) + '"]').get_by_role(
+        "button", name="Inspect plan", exact=True
+    ).click()
+    expect(page.locator("#plan-inspection")).to_have_attribute("data-response-held", "true")
+    page.locator('#personal-plans li[data-run-id="' + str(other.run_id) + '"]').get_by_role(
+        "button", name="Inspect plan", exact=True
+    ).click()
+    expect(page.locator("#inspection-status")).to_contain_text("Saved plan loaded")
+    expect(page.locator("#inspection-content")).to_contain_text(str(other.run_id))
+    route, response = held.pop()
+    route.fulfill(response=response)
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(page.locator("#inspection-content")).to_contain_text(str(other.run_id))
+    expect(page.locator("#inspection-module-status")).to_have_text(
+        "No modules were discovered in this saved plan."
     )

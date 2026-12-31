@@ -225,6 +225,41 @@ margin:20px 0 12px}.storage-values dt{font-size:12px;text-transform:uppercase;co
 #storage-observation meter{display:block;width:100%;height:12px;accent-color:var(--accent)}
 #storage-observation time{display:block;font-size:12px;color:#526072;margin:8px 0}
 #storage-status{font-size:14px}
+#plan-inspection{min-width:0;border-top:3px solid var(--accent);border-radius:8px;
+padding:24px;margin-top:24px;background:#fff;grid-column:1/-1}
+#inspection-heading{font-size:28px;margin:8px 0 16px;letter-spacing:-.025em}
+#inspection-content{overflow-wrap:anywhere}
+#inspection-content>h4{font-size:24px;margin:24px 0 12px}
+#inspection-content>details{border:1px solid var(--line);border-radius:8px;
+padding:16px;margin:16px 0}
+#inspection-content summary{font-weight:600;cursor:pointer}
+.inspection-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;
+padding:20px 0;margin:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.inspection-metrics dt{font-size:13px;color:var(--muted)}
+.inspection-metrics dd{margin:4px 0 0;font-size:32px;font-weight:600;
+font-variant-numeric:tabular-nums}
+.inspection-facts{display:grid;grid-template-columns:minmax(120px,.3fr) minmax(0,1fr);gap:8px 20px}
+.inspection-facts dt{color:var(--muted)}.inspection-facts dd{margin:0}
+.inspection-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.5fr);
+gap:16px;align-items:end}
+#inspection-modules{list-style:none;padding:0;margin:16px 0}
+#inspection-modules>li{padding:20px 0;border-top:1px solid var(--line)}
+#inspection-modules>li>p{font-size:13px;color:var(--muted);margin:8px 0}
+.inspection-module{border:0;padding:0;margin:0}
+.inspection-module>summary{font-family:var(--mono);font-size:14px;overflow-wrap:anywhere}
+.inspection-module>p{font-size:14px;color:var(--muted)}
+.inspection-check{border-left:3px solid #b8c9ea;background:#f8faff;padding:16px;margin:20px 0}
+.inspection-check h5{font-size:17px;font-weight:600;margin:0 0 12px}
+.inspection-check>details{margin-top:16px}.inspection-check pre{margin-bottom:0}
+.inspection-bar{display:flex;width:100%;height:8px;background:#eef2f6;border-radius:4px;overflow:hidden;margin-top:16px}
+.inspection-not_run{background:#7792c4}.inspection-blocked{background:#b18a4c}
+@media(max-width:680px){#plan-inspection{padding:16px}
+.inspection-metrics,.inspection-filters,.inspection-facts{grid-template-columns:minmax(0,1fr)}
+.inspection-metrics{gap:12px}.inspection-metrics>div{display:flex;align-items:baseline;
+justify-content:space-between;gap:12px}
+.inspection-metrics dd{font-size:26px}.inspection-facts{gap:4px}
+.inspection-facts dd{margin-bottom:8px}
+.inspection-check{padding:12px}.inspection-check pre{padding:12px;font-size:11px}}
 #evidence-retention{padding:20px;background:#fff;margin-top:20px}
 #evidence-retention>summary{font-size:18px;font-weight:600}
 #evidence-retention fieldset{border:0;padding:0;margin:16px 0;min-width:0}
@@ -354,6 +389,13 @@ of old evidence.</p>
 <div id="storage-observation"></div>
 <p class="account-note">Refreshing does not change limits or delete evidence. Saved
 outcomes remain available after evidence expires. Backup retention is separate.</p></details>
+<section id="plan-inspection" hidden aria-labelledby="inspection-heading">
+<p class="dossier-label">Plan / Saved definitions</p>
+<h3 id="inspection-heading" tabindex="-1">Inspect saved plan</h3>
+<button type="button" id="reload-inspection">Reload plan</button>
+<button type="button" id="close-inspection">Close plan inspection</button>
+<p id="inspection-status" role="status" aria-live="polite"></p>
+<div id="inspection-content"></div></section>
 <section id="source-review" hidden aria-labelledby="source-heading">
 <p class="dossier-label">01 / Source dossier</p>
 <h3 id="source-heading" tabindex="-1">Review pinned source</h3>
