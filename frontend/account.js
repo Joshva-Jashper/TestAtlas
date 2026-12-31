@@ -613,6 +613,7 @@ for (const [id, append] of [['reload-plans', false], ['more-plans', true]]) {
 }
 
 let executionLoadSequence = 0, executionResultSequence = 0;
+let executionJobsCursor = null, executionJobsBusy = false;
 let executionHistorySequence = 0, executionHistoryCursor = null, executionHistoryBusy = false;
 let comparisonSequence = 0, comparisonBusy = false;
 let executionPlan = null, executionSequence = 0, executionBusy = false, executionEnabled = false;
@@ -633,6 +634,8 @@ function closeExecution() {
   $('execution-history').replaceChildren(); $('execution-history-status').textContent = '';
   $('older-executions').hidden = true; $('refresh-history').disabled = false;
   executionSequence++; executionLoadSequence++; executionResultSequence++; executionPlan = null; executionBusy = false; executionEnabled = false;
+  executionJobsCursor = null; executionJobsBusy = false;
+  $('older-jobs').hidden = true; $('older-jobs').disabled = false;
   $('execution-workspace').hidden = true; $('execution-jobs').replaceChildren();
   $('execution-result').replaceChildren(); $('worker-contact').textContent = ''; executionStatus('');
   $('queue-tests').disabled = true;
@@ -641,38 +644,59 @@ function queueControls() {
   $('queue-tests').disabled = executionBusy || !executionEnabled || !executionPlan ||
     executionPlan.repository_access === 'private' || !executionPlan.tests.length || executionPlan.tests.length > 25;
 }
-async function loadJobs() {
+async function loadJobs(append = false) {
+  if (!executionPlan || (append && (executionJobsBusy || !executionJobsCursor))) return;
   const stamp = generation, sequence = executionSequence, loadSequence = ++executionLoadSequence, run = executionPlan.run_id;
-  const [response, statusResponse] = await Promise.all([api('/runs/' + run + '/jobs'), api('/execution-status')]);
-  const data = await response.json(), observation = await statusResponse.json();
-  if (!currentExecution(stamp, sequence) || loadSequence !== executionLoadSequence) return;
-  if (!Array.isArray(data.items) || data.items.some(item => !uuid.test(item.job_id) || item.run_id !== run)) throw new Error();
-  executionEnabled = observation.enabled === true;
-  $('worker-contact').textContent = observation.queue.explanation;
-  $('execution-jobs').replaceChildren();
-  for (const job of data.items) {
-    const row = textElement('li', job.status + (job.cancel_requested ? ' · cancellation requested' : '') +
-      (job.reason_code ? ' · ' + job.reason_code : ''));
-    if (['queued', 'running'].includes(job.status)) {
-      const cancel = textElement('button', 'Cancel job'); cancel.type = 'button';
-      cancel.disabled = job.cancel_requested;
-      cancel.addEventListener('click', () => changeJob('/jobs/' + job.job_id + '/cancel'));
-      row.append(cancel);
+  const current = () => currentExecution(stamp, sequence) && loadSequence === executionLoadSequence;
+  const cursor = append ? executionJobsCursor : null;
+  executionJobsBusy = true; $('older-jobs').disabled = true;
+  if (!append) { executionJobsCursor = null; $('older-jobs').hidden = true; $('execution-jobs').replaceChildren(); }
+  try {
+    const [response, statusResponse] = await Promise.all([api('/runs/' + run + '/jobs' + (cursor ? '?before=' + encodeURIComponent(cursor) : '')), api('/execution-status')]);
+    const data = await response.json(), observation = await statusResponse.json();
+    if (!current()) return;
+    if (!Array.isArray(data.items) || data.items.length > 20 ||
+        data.items.some(item => !uuid.test(item.job_id) || item.run_id !== run) ||
+        new Set(data.items.map(item => item.job_id)).size !== data.items.length ||
+        (data.next_before !== null && (!uuid.test(data.next_before) || data.next_before !== data.items.at(-1)?.job_id || data.next_before === cursor))) throw new Error();
+    const seen = new Set(append ? Array.from($('execution-jobs').children, row => row.dataset.job) : []);
+    if (data.items.some(item => seen.has(item.job_id))) throw new Error();
+    executionEnabled = observation.enabled === true;
+    $('worker-contact').textContent = observation.queue.explanation;
+    const rows = [];
+    for (const job of data.items) {
+      const row = textElement('li', job.created_at + ' · ' + job.status + (job.cancel_requested ? ' · cancellation requested' : '') +
+        (job.reason_code ? ' · ' + job.reason_code : ''));
+      row.dataset.job = job.job_id; row.tabIndex = -1;
+      if (['queued', 'running'].includes(job.status)) {
+        const cancel = textElement('button', 'Cancel job'); cancel.type = 'button';
+        cancel.disabled = job.cancel_requested;
+        cancel.addEventListener('click', () => changeJob('/jobs/' + job.job_id + '/cancel'));
+        row.append(cancel);
+      }
+      if (uuid.test(job.attempt_id || '')) {
+        const show = textElement('button', 'View result'); show.type = 'button';
+        show.addEventListener('click', () => showResult(run, job.attempt_id)); row.append(show);
+      }
+      rows.push(row);
     }
-    if (uuid.test(job.attempt_id || '')) {
-      const show = textElement('button', 'View result'); show.type = 'button';
-      show.addEventListener('click', () => showResult(run, job.attempt_id)); row.append(show);
-    }
-    $('execution-jobs').append(row);
+    $('execution-jobs').append(...rows); executionJobsCursor = data.next_before;
+    $('older-jobs').hidden = !executionJobsCursor;
+    if (append) rows[0]?.focus();
+    queueControls();
+    executionStatus(executionPlan.repository_access === 'private' ?
+      'Private execution requires immediate credentials and cannot use this queue.' :
+      !executionEnabled ? 'New execution requests are disabled. Saved results and cancellation remain available.' :
+      !executionPlan.tests.length ? 'This plan has no executable tests. Review source and compile checks first.' :
+      executionPlan.tests.length > 25 ? 'This queue supports up to 25 tests per plan.' :
+      $('execution-jobs').children.length ? 'Jobs loaded. Refresh to check for worker updates.' : 'No jobs yet. Queue tests to save a request.');
+  } catch {
+    if (current()) executionStatus('Jobs unavailable. Refresh or retry loading older jobs.');
+  } finally {
+    if (current()) { executionJobsBusy = false; $('older-jobs').disabled = false; }
   }
-  queueControls();
-  executionStatus(executionPlan.repository_access === 'private' ?
-    'Private execution requires immediate credentials and cannot use this queue.' :
-    !executionEnabled ? 'New execution requests are disabled. Saved results and cancellation remain available.' :
-    !executionPlan.tests.length ? 'This plan has no executable tests. Review source and compile checks first.' :
-    executionPlan.tests.length > 25 ? 'This queue supports up to 25 tests per plan.' :
-    data.items.length ? 'Jobs loaded. Refresh to check for worker updates.' : 'No jobs yet. Queue tests to save a request.');
 }
+$('older-jobs').addEventListener('click', () => { void loadJobs(true); });
 async function openExecution(plan) {
   closeReview(); closeExecution(); executionPlan = plan; $('execution-workspace').hidden = false;
   $('execution-compare-form').hidden = plan.suite_kind === 'discovery';

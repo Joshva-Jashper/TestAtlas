@@ -446,6 +446,7 @@ must process it. A queued or blocked job is not a passed test.</p>
 <button type="button" id="refresh-jobs">Refresh jobs</button>
 <button type="button" id="close-execution">Close execution</button>
 <ul id="execution-jobs"></ul>
+<button type="button" id="older-jobs" hidden>Load older jobs</button>
 <h4>Execution history</h4><p id="execution-history-status" role="status" aria-live="polite"></p>
 <button type="button" id="refresh-history">Refresh history</button>
 <ul id="execution-history"></ul><button type="button" id="older-executions" hidden>

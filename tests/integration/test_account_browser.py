@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import uvicorn
-from pg_fixtures import owner_for, store_for
+from pg_fixtures import owner_for, seed_execution_jobs, store_for
 from test_postgres_runs import plan
 
 from testatlas.ai.source_planning import SourceProposalSet
@@ -277,6 +277,11 @@ def account_browser(tmp_path, launch_dashboard_browser):
 
     state["seed_history_fixture"] = seed_history_fixture
     state["finish_queued_fixture"] = finish_queued_fixture
+
+    def seed_jobs_fixture():
+        return seed_execution_jobs(store_for(owners[0]), saved[0])
+
+    state["seed_jobs_fixture"] = seed_jobs_fixture
 
     def seed_inspection_fixture(*, private=False, components=30):
         own = store_for(owners[0])
@@ -794,6 +799,141 @@ def test_personal_queue_cancel_result_evidence_and_account_switch(account_browse
     login(page, base, "b@example.com")
     page.get_by_role("button", name="Execution", exact=True).click()
     expect(page.locator("#execution-jobs li")).to_have_count(0)
+
+
+def test_personal_jobs_pages_reach_and_cancel_old_pending_request(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    ids = state["seed_jobs_fixture"]()
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    rows, older = (
+        page.locator("#execution-jobs li"),
+        page.get_by_role("button", name="Load older jobs", exact=True),
+    )
+    expect(rows).to_have_count(20)
+    expect(page.get_by_role("button", name="Cancel job", exact=True)).to_have_count(0)
+    older.click()
+    expect(rows).to_have_count(40)
+    expect(rows.nth(20)).to_be_focused()
+    older.click()
+    expect(rows).to_have_count(43)
+    expect(older).to_be_hidden()
+    expect(rows.nth(40)).to_be_focused()
+    assert rows.evaluate_all("nodes => nodes.map(node => node.dataset.job)") == list(
+        map(str, reversed(ids))
+    )
+    expect(page.locator("#execution-history li")).to_have_count(0)
+    assert page.locator("#execution-result").inner_text() == ""
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.get_by_role("button", name="Cancel job", exact=True).click()
+    expect(rows).to_have_count(20)
+    response = page.request.get(
+        base + "/api/v2/runs/" + str(saved[0].run_id) + "/jobs/" + str(ids[0]),
+        headers={"Authorization": "Bearer " + state["token0"]},
+    )
+    assert response.status == 200 and response.json()["status"] == "cancelled"
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    login(page, base, "b@example.com")
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(rows).to_have_count(0)
+    expect(older).to_be_hidden()
+
+
+@pytest.mark.parametrize("fault", ["unavailable", "duplicate", "cursor", "foreign"])
+def test_personal_jobs_reject_incomplete_or_inconsistent_pages_and_retry(account_browser, fault):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    ids = state["seed_jobs_fixture"]()
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    expect(page.locator("#execution-jobs li")).to_have_count(20)
+
+    def corrupt(route):
+        if fault == "unavailable":
+            route.fulfill(status=503, json={"detail": "unavailable"})
+            return
+        response = route.fetch()
+        body = response.json()
+        if fault == "duplicate":
+            body["items"][0]["job_id"] = str(ids[-1])
+        elif fault == "cursor":
+            body["next_before"] = str(uuid4())
+        else:
+            body["items"][0]["run_id"] = str(uuid4())
+        route.fulfill(response=response, json=body)
+
+    pattern = "**/api/v2/runs/*/jobs?before=*"
+    page.route(pattern, corrupt)
+    older = page.get_by_role("button", name="Load older jobs", exact=True)
+    older.click()
+    expect(page.locator("#execution-status")).to_contain_text("Jobs unavailable")
+    expect(page.locator("#execution-jobs li")).to_have_count(20)
+    expect(older).to_be_enabled()
+    page.unroute(pattern, corrupt)
+    older.click()
+    expect(page.locator("#execution-jobs li")).to_have_count(40)
+
+
+@pytest.mark.parametrize("action", ["close", "sign_out", "refresh", "switch_plan"])
+def test_late_job_page_cannot_restore_closed_or_replaced_workspace(account_browser, action):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    other = None
+    if action == "switch_plan":
+        own, parent = state["seed_inspection_fixture"](components=0)
+        other = parent.model_copy(update={"run_id": uuid4(), "created_at": datetime.now(UTC)})
+        own.save(other)
+    state["seed_jobs_fixture"]()
+    login(page, base)
+    page.locator('#personal-plans li[data-run-id="' + str(saved[0].run_id) + '"]').get_by_role(
+        "button", name="Execution", exact=True
+    ).click()
+    expect(page.locator("#execution-jobs li")).to_have_count(20)
+    held = []
+
+    def hold(route):
+        response = route.fetch()
+        assert response.status == 200
+        held.append((route, response))
+        page.locator("#execution-workspace").evaluate("node => node.dataset.pageHeld = 'true'")
+
+    page.route("**/api/v2/runs/*/jobs?before=*", hold)
+    page.get_by_role("button", name="Load older jobs", exact=True).click()
+    expect(page.locator("#execution-workspace")).to_have_attribute("data-page-held", "true")
+    if action == "switch_plan":
+        page.locator('#personal-plans li[data-run-id="' + str(other.run_id) + '"]').get_by_role(
+            "button", name="Execution", exact=True
+        ).click()
+        expect(page.locator("#execution-status")).to_contain_text("No jobs yet")
+    else:
+        page.get_by_role(
+            "button",
+            name={"close": "Close execution", "sign_out": "Sign out", "refresh": "Refresh jobs"}[
+                action
+            ],
+            exact=True,
+        ).click()
+    if action == "refresh":
+        expect(page.locator("#execution-jobs li")).to_have_count(20)
+        expect(page.locator("#execution-status")).to_contain_text("Jobs loaded")
+    route, response = held.pop()
+    route.fulfill(response=response)
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(page.locator("#execution-jobs li")).to_have_count(20 if action == "refresh" else 0)
+    if action in ("close", "sign_out"):
+        expect(page.locator("#execution-workspace")).to_be_hidden()
+        expect(page.get_by_role("button", name="Load older jobs", exact=True)).to_be_hidden()
+    if action == "sign_out":
+        login(page, base, "b@example.com")
+        page.get_by_role("button", name="Execution", exact=True).click()
+        expect(page.locator("#execution-jobs li")).to_have_count(0)
 
 
 def test_personal_history_pages_direct_attempts_explains_and_exports(account_browser):

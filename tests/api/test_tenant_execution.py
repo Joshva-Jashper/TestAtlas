@@ -63,7 +63,7 @@ def test_queue_is_default_off_and_reads_do_not_write(personal):
     client, root, own, _, _ = personal
     before = dump_store(own)
     assert client.post(root + "/jobs", json={}, headers=A).status_code == 503
-    assert client.get(root + "/jobs", headers=A).json() == {"items": []}
+    assert client.get(root + "/jobs", headers=A).json() == {"items": [], "next_before": None}
     status = client.get("/api/v2/execution-status", headers=A).json()
     assert status["enabled"] is False and status["queue"]["dispatch_state"] == "no_consumer"
     assert dump_store(own) == before
@@ -235,18 +235,21 @@ def test_corrupt_execution_identity_fails_closed(personal, corruption):
     assert client.get(root + "/executions/" + str(result.attempt_id), headers=A).status_code == 409
 
 
-@pytest.mark.parametrize("method", ["enqueue", "list_recent", "get", "request_cancel"])
+@pytest.mark.parametrize("method", ["enqueue", "page", "get", "request_cancel"])
 def test_queue_storage_errors_never_echo_private_details(personal, monkeypatch, method):
     client, root, _, _, _ = enabled(personal)
     job = submit(client, root)
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise psycopg.OperationalError("private-db-password")
 
-    monkeypatch.setattr(ExecutionJobStore, method, fail)
+    if method == "page":
+        monkeypatch.setattr("testatlas.api.tenant_execution.execution_jobs", fail)
+    else:
+        monkeypatch.setattr(ExecutionJobStore, method, fail)
     if method == "enqueue":
         response = client.post(root + "/jobs", json={}, headers=A)
-    elif method == "list_recent":
+    elif method == "page":
         response = client.get(root + "/jobs", headers=A)
     elif method == "get":
         response = client.get(root + "/jobs/" + job["job_id"], headers=A)

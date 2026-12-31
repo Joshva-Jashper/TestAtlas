@@ -1,6 +1,6 @@
 # Personal queued execution
 
-Signed-in users can choose **Execution** next to an owned plan to view its latest 20 jobs, queue a supported public suite, request cancellation, inspect a saved result and download its evidence. The API derives the owner from the online-verified Supabase identity and uses that owner's PostgreSQL RLS boundary for every job, result and artifact lookup. Operator Basic credentials never select a personal workspace.
+Signed-in users can choose **Execution** next to an owned plan to view saved jobs, queue a supported public suite, request cancellation, inspect a saved result and download its evidence. Jobs load newest first in pages of 20; **Load older jobs** reaches earlier requests, including cancelled requests that never created a test attempt. The API derives the owner from the online-verified Supabase identity and uses that owner's PostgreSQL RLS boundary for every job, result and artifact lookup. Operator Basic credentials never select a personal workspace.
 
 New admissions require `TESTATLAS_TENANT_EXECUTION_ENABLED=true` with complete Supabase database/Auth configuration. This flag is independent of plan creation and is off by default. Reads and cancellation remain available when new admissions are disabled. The tenant runtime still supports development/test only; enabling this flag is not production release approval.
 
@@ -11,6 +11,10 @@ This queue supports public, credential-free plans with one to 25 tests. Private 
 Use the existing dedicated execution worker's `--owner-id` argument with the participating Supabase user's verified UUID and `--queue`. Follow the [execution queue setup](execution-queue.md) and existing security/runner policy instructions. Provision a dedicated worker for each participating account; this change does not introduce a multi-owner dispatcher, discover users, impersonate them, launch containers from the API process or automatically start worker processes. The explicitly assigned worker uses the same owner-scoped store as the user's API requests. An owner B worker cannot claim owner A's queued rows.
 
 The screen reports the account's queue-consumer observations. A missing consumer leaves pending jobs saved; a recent heartbeat does not establish runtime readiness or guarantee dispatch. Use **Refresh jobs** to check progress. There is no automatic polling, replay or lease stealing. A queued job is a request, not a result. Running cancellation sets a request flag; the worker remains responsible for stopping work and confirming cleanup. Cancelling a pending job marks it cancelled without execution.
+
+**Refresh jobs** and successful queue/cancel changes restart at the newest page. Older loaded rows are saved observations and can become stale while a worker runs. Pagination never dispatches or replays a job. Each page validates the owned plan, job cursor and joined attempt identities in one read-only, repeatable-read PostgreSQL transaction. Creation time and job UUID break ordering ties; a new submission does not shift an existing cursor. Missing or foreign cursors receive the same not-found response. Inconsistent plans, job digests, timestamps or linked outcomes reject the entire page. No evidence BLOBs or worker leases are read or changed. Read pages and cancellation remain available when new admissions are disabled.
+
+Loading older jobs moves keyboard focus to the first appended row. A failed page preserves the existing rows and cursor for retry. Closing execution, switching plans or signing out clears loaded pages; a refresh supersedes older in-flight page responses. Late responses cannot restore those rows or another account's screen.
 
 ## Execution history and explanations
 
@@ -34,7 +38,7 @@ Evidence downloads use bearer-authenticated requests and the existing owner/atte
 | --- | --- | --- |
 | GET | `/api/v2/execution-status` | Owner-scoped queue observations and admission flag |
 | POST | `/api/v2/runs/{run_id}/jobs` | Empty JSON; enqueue supported owned plan |
-| GET | `/api/v2/runs/{run_id}/jobs` | Latest 20 owned jobs |
+| GET | `/api/v2/runs/{run_id}/jobs?limit=20&before={job_id}` | Owned job page and `next_before`; cursor optional, limit one to 50 |
 | GET | `/api/v2/runs/{run_id}/jobs/{job_id}` | Scoped job and associated attempt status |
 | POST | `/api/v2/runs/{run_id}/jobs/{job_id}/cancel` | Empty JSON; cancel pending job or request running cancellation |
 | GET | `/api/v2/runs/{run_id}/executions?limit=20&before={attempt_id}` | Owned paginated attempt summaries; cursor optional |
