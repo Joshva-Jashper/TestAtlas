@@ -117,3 +117,27 @@ named/bearer inputs, atomic rollback, competing claims, stale reviews, cancellat
 restart holds and real loopback HTTP handoff. These do not establish hosted Auth/TLS,
 live private GitHub/Docker execution, proxy deployment or independent sandbox security
 acceptance. Existing release gates remain open. No schema migration is required.
+
+## Account-screen controls
+
+Set `TESTATLAS_TENANT_IMMEDIATE_CONTROLS_ENABLED=true` on the account API only after
+configuring a reviewed same-origin proxy route at `/workers/{verified-account-uuid}/`.
+Strip that prefix when forwarding to the account's fixed loopback worker. The browser
+gets its UUID from the online-verified `/api/v2/me` response; it cannot enter an upstream
+URL. The worker independently verifies its assigned owner. This flag requires complete
+Supabase database settings and defaults to false. It does not create proxy routes or
+workers or enable admissions on a worker.
+
+Open **Execution**, then **Review worker requirements**. Review the commit, selected
+checks and latest attempt. Private checkout asks for a fresh GitHub token and separate
+source consent. Required named and API-bearer fields ask for explicit credential consent.
+Changes to inputs clear execution consent. Submission clears all values and checkboxes
+before starting the request. Closing the screen, changing plans or signing out clears
+the form and invalidates late responses. Inputs stay out of browser persistent storage.
+
+Admission shows an acknowledgement with **Open immediate result** and exact-attempt
+cancellation. Use saved history/result controls for outcomes and evidence. Failed or
+ambiguous admission clears the form and requires a fresh requirements review; the
+browser does not retry automatically. A closed browser cannot prove an admitted run
+stopped. The UI and routing are development/test capabilities; live proxy, hosted Auth
+and private Docker acceptance remain separate release gates.

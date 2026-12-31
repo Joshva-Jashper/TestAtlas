@@ -503,6 +503,7 @@ def account_browser(tmp_path, launch_dashboard_browser):
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             try:
+                state["app"] = app
                 yield page, base, saved, calls, state
                 assert not errors
             finally:
@@ -2112,3 +2113,143 @@ def test_old_plan_response_cannot_replace_a_new_selection(account_browser):
     expect(page.locator("#inspection-module-status")).to_have_text(
         "No modules were discovered in this saved plan."
     )
+
+
+def immediate_fixture(page, saved, state, *, hold=False, running=False):
+    state["app"].state.tenant_immediate_controls_enabled = True
+    plan = saved[0]
+    seen, held = [], []
+    attempt = str(uuid4())
+
+    def gateway(route):
+        request = route.request
+        assert request.headers["authorization"] == "Bearer " + state["token0"]
+        path = urlsplit(request.url).path
+        if path.endswith("/status"):
+            route.fulfill(
+                json={"enabled": True, "backend_configured": True, "supports_credentials": True}
+            )
+        elif path.endswith("/requirements"):
+            route.fulfill(
+                json={
+                    "run_id": str(plan.run_id),
+                    "commit_sha": plan.inventory.commit_sha,
+                    "repository_access": plan.repository_access,
+                    "suite_kind": plan.suite_kind,
+                    "test_count": len(plan.tests),
+                    "plan_sha256": "f" * 64,
+                    "latest_attempt_id": attempt if running else None,
+                    "latest_status": "running" if running else None,
+                    "named_secrets": [],
+                    "api_bearer_tests": [],
+                }
+            )
+        elif path.endswith("/cancel"):
+            route.fulfill(
+                json={"run_id": str(plan.run_id), "attempt_id": attempt, "status": "cancelled"}
+            )
+        else:
+            seen.append(request.post_data_json)
+            body = {
+                "run_id": str(plan.run_id),
+                "commit_sha": plan.inventory.commit_sha,
+                "attempt_id": attempt,
+                "status": "running",
+            }
+            if hold:
+                held.append((route, body))
+                page.locator("#immediate-controls").evaluate("node => node.dataset.held = 'true'")
+            else:
+                route.fulfill(status=202, json=body)
+
+    page.route("**/workers/*/api/worker/v1/**", gateway)
+    return seen, held
+
+
+def test_immediate_review_consent_admission_and_exact_cancellation(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    seen, _ = immediate_fixture(page, saved, state)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Review worker requirements", exact=True).click()
+    submit = page.get_by_role("button", name="Start immediate execution", exact=True)
+    expect(submit).to_be_disabled()
+    page.locator("#immediate-consent").check()
+    submit.click()
+    expect(page.locator("#immediate-status")).to_contain_text("Execution admitted")
+    assert seen == [{"plan_sha256": "f" * 64, "latest_attempt_id": None, "allow_execution": True}]
+    page.get_by_role("button", name="Cancel immediate execution", exact=True).click()
+    expect(page.locator("#immediate-status")).to_contain_text("cancelled")
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.get_by_role("button", name="Review worker requirements", exact=True).click()
+    expect(submit).to_be_disabled()
+
+
+@pytest.mark.parametrize("action", ["close", "sign_out"])
+def test_late_immediate_admission_cannot_restore_closed_or_signed_out_view(account_browser, action):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    seen, held = immediate_fixture(page, saved, state, hold=True)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Review worker requirements", exact=True).click()
+    page.locator("#immediate-consent").check()
+    page.get_by_role("button", name="Start immediate execution", exact=True).click()
+    expect(page.locator("#immediate-controls")).to_have_attribute("data-held", "true")
+    expect(page.locator("#immediate-consent")).not_to_be_checked()
+    page.get_by_role(
+        "button", name="Close execution" if action == "close" else "Sign out", exact=True
+    ).click()
+    route, body = held.pop()
+    route.fulfill(status=202, json=body)
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    expect(page.locator("#immediate-controls")).to_be_hidden()
+    expect(page.locator("#immediate-controls")).to_be_empty()
+    assert len(seen) == 1
+
+
+def test_private_immediate_checkout_clears_token_before_sending(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    state["seed_inspection_fixture"](private=True, components=0)
+    seen, held = immediate_fixture(page, saved, state, hold=True)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Review worker requirements", exact=True).click()
+    token = "github_pat_" + "z" * 70
+    page.locator("#immediate-github").fill(token)
+    page.locator("#immediate-source-consent").check()
+    page.locator("#immediate-consent").check()
+    page.get_by_role("button", name="Start immediate execution", exact=True).click()
+    expect(page.locator("#immediate-controls")).to_have_attribute("data-held", "true")
+    expect(page.locator("#immediate-github")).to_have_value("")
+    expect(page.locator("#immediate-source-consent")).not_to_be_checked()
+    assert seen[0]["private_access"] == {"github_token": token, "allow_private_source": True}
+    route, body = held.pop()
+    route.fulfill(status=409, json={"detail": "review changed"})
+    expect(page.locator("#immediate-status")).to_contain_text("Admission unconfirmed")
+    assert page.locator("#immediate-controls input[type=password]").count() == 0
+    assert len(seen) == 1
+
+
+def test_reopened_immediate_worker_can_cancel_latest_running_attempt(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    seen, _ = immediate_fixture(page, saved, state, running=True)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Review worker requirements", exact=True).click()
+    expect(page.get_by_role("button", name="Start immediate execution", exact=True)).to_have_count(
+        0
+    )
+    page.get_by_role("button", name="Cancel immediate execution", exact=True).click()
+    expect(page.locator("#immediate-status")).to_contain_text("cancelled")
+    assert not seen

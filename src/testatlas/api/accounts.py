@@ -29,6 +29,7 @@ async def configuration(request: Request):
         "plan_creation_enabled": request.app.state.tenant_plan_creation_enabled,
         "password_recovery_enabled": request.app.state.tenant_password_recovery_enabled,
         "oauth_providers": request.app.state.tenant_oauth_providers,
+        "immediate_controls_enabled": request.app.state.tenant_immediate_controls_enabled,
     }
 
 

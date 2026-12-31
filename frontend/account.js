@@ -1,5 +1,6 @@
 import { AuthClient } from '@supabase/auth-js';
 import { renderPlanInspection } from './plan-inspection.js';
+import { createImmediateControls } from './immediate-execution.js';
 
 const $ = id => document.getElementById(id);
 const status = message => { $('account-status').textContent = message; };
@@ -21,7 +22,8 @@ history.replaceState(null, '', location.pathname);
 window.addEventListener('hashchange', () => {
   if (location.hash !== '#account-content') location.reload();
 });
-let config, client, subscription, generation = 0, cursor = null;
+let config, client, subscription, generation = 0, cursor = null, accountOwner = null;
+const immediateControls = createImmediateControls({target: $("immediate-controls"), request: (path, options) => api(path, options, false, true), openResult: (run, attempt) => showResult(run, attempt)});
 let authBusy = false, oauth = null;
 let recoveryVerified = false;
 function recoveryScreen(id) {
@@ -58,7 +60,7 @@ function privateIntakeMode() {
 $('plan-access').addEventListener('change', privateIntakeMode);
 privateIntakeMode();
 function clearWorkspace() {
-  recoveryVerified = false;
+  recoveryVerified = false; accountOwner = null;
   generation++; document.body.classList.remove('workspace-open');
   for (const controller of pending) controller.abort();
   pending.clear(); cursor = null; closeReview(); closeExecution(); closePlanInspection(false);
@@ -216,7 +218,9 @@ window.addEventListener('message', async event => {
     if (oauth === flow) await stopOAuth(null, false);
   } catch { if (oauth === flow) await stopOAuth('Provider identity could not be verified. Please sign in again.'); }
 });
-async function api(path, options = {}, allowMissing = false) {
+async function api(path, options = {}, allowMissing = false, worker = false) {
+  if (worker && !uuid.test(accountOwner || "")) throw new Error("Verified worker identity unavailable.");
+  const base = worker ? "/workers/" + accountOwner + "/api/worker/v1" : "/api/v2";
   const current = client, stamp = generation;
   if (!current) throw new Error('Sign in again to continue.');
   const {data, error} = await current.getSession();
@@ -228,7 +232,7 @@ async function api(path, options = {}, allowMissing = false) {
   const controller = new AbortController(); pending.add(controller);
   const timer = setTimeout(() => controller.abort(), 100000);
   try {
-    const response = await fetch('/api/v2' + path, {...options, signal: controller.signal,
+    const response = await fetch(base + path, {...options, signal: controller.signal,
       credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token}});
     if (response.status === 401) {
@@ -508,6 +512,7 @@ async function openWorkspace(stamp) {
   const identity = await (await api('/me')).json();
   if (stamp !== generation) return;
   if (!uuid.test(identity.user_id)) throw new Error('Identity verification unavailable.');
+  accountOwner = identity.user_id;
   $('account-forms').hidden = true; $('personal-workspace').hidden = false;
   document.body.classList.add('workspace-open');
   $('plan-form').hidden = !config.plan_creation_enabled;
@@ -627,6 +632,7 @@ function clearEvidenceReview() {
   if ($('retention-confirm')) $('retention-confirm').checked = false;
 }
 function closeExecution() {
+  immediateControls.close();
   clearEvidenceReview();
   clearFailureAI();
   resetComparison(true);
@@ -701,6 +707,7 @@ async function openExecution(plan) {
   closeReview(); closeExecution(); executionPlan = plan; $('execution-workspace').hidden = false;
   $('execution-compare-form').hidden = plan.suite_kind === 'discovery';
   $('execution-heading').focus(); executionStatus('Loading jobs…');
+  immediateControls.open(plan, config.immediate_controls_enabled === true);
   const stamp = generation, sequence = executionSequence;
   await Promise.all([loadHistory(), (async () => {
     try { await loadJobs(); } catch { if (currentExecution(stamp, sequence)) executionStatus('Jobs unavailable. Refresh to try again.'); }

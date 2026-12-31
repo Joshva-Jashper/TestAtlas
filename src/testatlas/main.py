@@ -153,6 +153,7 @@ def create_app(
     app.state.tenant_postgres_connection_factory = tenant_postgres_connection_factory
     app.state.tenant_plan_creation_enabled = tenant_plan_creation_enabled is True
     app.state.tenant_execution_enabled = tenant_execution_enabled is True
+    app.state.tenant_immediate_controls_enabled = app_settings.tenant_immediate_controls_enabled
     app.state.tenant_password_recovery_enabled = app_settings.tenant_password_recovery_enabled
     app.state.tenant_oauth_providers = app_settings.tenant_oauth_providers
 

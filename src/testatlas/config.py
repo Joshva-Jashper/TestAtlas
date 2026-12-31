@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     tenant_database_ca: Path | None = None
     tenant_plan_creation_enabled: bool = False
     tenant_execution_enabled: bool = False
+    tenant_immediate_controls_enabled: bool = False
     tenant_password_recovery_enabled: bool = False
     tenant_oauth_providers: tuple[Literal["github", "google"], ...] = ()
 
