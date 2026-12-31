@@ -4,7 +4,7 @@ import asyncio
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Path, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 
 from testatlas.api.artifact_files import artifact_response, load_artifact
 from testatlas.api.tenant_reads import require_tenant_origin, run
@@ -13,6 +13,7 @@ from testatlas.domain.execution_job import QueueExecutionRequest
 from testatlas.services.artifact_grants import metadata_digest
 from testatlas.services.execution_identity import validate_execution_identity
 from testatlas.services.execution_jobs import ExecutionJobStore, QueueFull
+from testatlas.services.personal_execution_jobs import execution_jobs
 from testatlas.services.worker_tasks import durable_write
 from testatlas.services.workspace_status import ObservationStore, read_queue
 
@@ -53,15 +54,20 @@ async def enqueue(
 
 
 @router.get("/api/v2/runs/{run_id}/jobs")
-async def jobs(run_id: UUID, plans: OwnedStore):
-    await run(run_id, plans)
+async def jobs(
+    run_id: UUID,
+    plans: OwnedStore,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before: UUID | None = None,
+):
     try:
-        items = await asyncio.to_thread(
-            ExecutionJobStore(ObservationStore(plans), initialize=False).list_recent, run_id
-        )
+        return await asyncio.to_thread(execution_jobs, plans, run_id, limit=limit, before=before)
+    except LookupError:
+        raise HTTPException(404, "Run or job cursor not found.") from None
+    except ValueError:
+        raise HTTPException(409, "Saved execution jobs are inconsistent.") from None
     except Exception:
         raise HTTPException(503, "Execution jobs unavailable.") from None
-    return {"items": items}
 
 
 @router.get("/api/v2/runs/{run_id}/jobs/{job_id}")
