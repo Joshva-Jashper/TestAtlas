@@ -66,6 +66,15 @@ jobs:
       - name: Lint
         run: uv run --locked ruff check .
 
+      - name: Prepare TLS proxy validation binary
+        run: |
+          sudo apt-get update
+          mkdir -p "$RUNNER_TEMP/proxy-packages" "$RUNNER_TEMP/proxy-nginx"
+          cd "$RUNNER_TEMP/proxy-packages"
+          apt-get download nginx nginx-core
+          for package in *.deb; do dpkg-deb -x "$package" "$RUNNER_TEMP/proxy-nginx"; done
+          echo "TESTATLAS_NGINX=$RUNNER_TEMP/proxy-nginx/usr/sbin/nginx" >> "$GITHUB_ENV"
+
       - name: Run tests with coverage
         run: uv run --locked pytest --cov=testatlas --cov-report=term-missing --cov-fail-under=95 -q
 
