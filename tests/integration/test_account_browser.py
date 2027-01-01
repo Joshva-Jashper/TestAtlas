@@ -2115,7 +2115,7 @@ def test_old_plan_response_cannot_replace_a_new_selection(account_browser):
     )
 
 
-def immediate_fixture(page, saved, state, *, hold=False, running=False):
+def immediate_fixture(page, saved, state, *, hold=False, running=False, invalid=None):
     state["app"].state.tenant_immediate_controls_enabled = True
     plan = saved[0]
     seen, held = [], []
@@ -2127,7 +2127,11 @@ def immediate_fixture(page, saved, state, *, hold=False, running=False):
         path = urlsplit(request.url).path
         if path.endswith("/status"):
             route.fulfill(
-                json={"enabled": True, "backend_configured": True, "supports_credentials": True}
+                json={
+                    "enabled": "false" if invalid == "status" else True,
+                    "backend_configured": True,
+                    "supports_credentials": True,
+                }
             )
         elif path.endswith("/requirements"):
             route.fulfill(
@@ -2146,7 +2150,12 @@ def immediate_fixture(page, saved, state, *, hold=False, running=False):
             )
         elif path.endswith("/cancel"):
             route.fulfill(
-                json={"run_id": str(plan.run_id), "attempt_id": attempt, "status": "cancelled"}
+                json={
+                    "run_id": str(plan.run_id),
+                    "attempt_id": attempt,
+                    "status": "unverified" if invalid == "cancel" else "cancelled",
+                    "cleanup_confirmed": True,
+                }
             )
         else:
             seen.append(request.post_data_json)
@@ -2252,4 +2261,29 @@ def test_reopened_immediate_worker_can_cancel_latest_running_attempt(account_bro
     )
     page.get_by_role("button", name="Cancel immediate execution", exact=True).click()
     expect(page.locator("#immediate-status")).to_contain_text("cancelled")
+    assert not seen
+
+
+@pytest.mark.parametrize("invalid", ["status", "cancel"])
+def test_immediate_worker_malformed_responses_fail_closed(account_browser, invalid):
+    from playwright.sync_api import expect
+
+    page, base, saved, _, state = account_browser
+    seen, _ = immediate_fixture(page, saved, state, running=True, invalid=invalid)
+    login(page, base)
+    page.get_by_role("button", name="Execution", exact=True).click()
+    page.get_by_role("button", name="Review worker requirements", exact=True).click()
+    if invalid == "status":
+        expect(page.locator("#immediate-status")).to_contain_text(
+            "requirements unavailable or inconsistent"
+        )
+        expect(
+            page.get_by_role("button", name="Cancel immediate execution", exact=True)
+        ).to_have_count(0)
+    else:
+        page.get_by_role("button", name="Cancel immediate execution", exact=True).click()
+        expect(page.locator("#immediate-status")).to_contain_text("response inconsistent")
+    expect(page.get_by_role("button", name="Start immediate execution", exact=True)).to_have_count(
+        0
+    )
     assert not seen

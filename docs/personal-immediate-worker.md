@@ -141,3 +141,11 @@ ambiguous admission clears the form and requires a fresh requirements review; th
 browser does not retry automatically. A closed browser cannot prove an admitted run
 stopped. The UI and routing are development/test capabilities; live proxy, hosted Auth
 and private Docker acceptance remain separate release gates.
+
+Worker responses are validated before the account form appears. Capability flags must
+be literal booleans; the latest attempt ID and status must agree, and requirement names
+and bearer IDs must match the selected saved plan. Malformed responses leave credential
+fields unavailable. Unsupported setup cannot submit through this form. Repeated submit
+events are guarded locally as well as by the worker's atomic reviewed admission.
+Cancellation displays a recorded status only for a matching attempt and a valid status
+and cleanup flag; inconsistent responses require reviewing saved history.
