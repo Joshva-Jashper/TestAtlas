@@ -387,7 +387,12 @@ Maps repository paths and infers supported setup profiles. To draft AI-assisted 
 open Review source on a saved plan and provide your model key.</p><label>Repository access
 <select id="plan-access" name="repository_access"><option value="public">Public</option>
 <option value="private">Private</option></select></label><label>GitHub repository URL
-<input type="url" name="repository_url" required placeholder="https://github.com/owner/repository"></label>
+<input type="url" name="repository_url" required
+aria-describedby="repository-url-help repository-url-error"
+placeholder="https://github.com/owner/repository"></label>
+<p id="repository-url-help" class="account-note">Paste only the repository URL, without
+link labels or extra text. Optional .git and trailing slash are accepted.</p>
+<p id="repository-url-error" role="alert" class="account-note" hidden></p>
 <fieldset id="private-plan-access" hidden disabled><legend>Private repository access</legend>
 <label>GitHub token for intake<input type="password" name="github_token" required
 minlength="20" maxlength="512" autocomplete="off" spellcheck="false"></label>
