@@ -365,16 +365,20 @@ maxlength="256" autocomplete="new-password"></label>
 maxlength="256" autocomplete="new-password"></label>
 <button disabled>Save new password</button><p><a href="/login">Cancel and sign in</a></p></form>
 <p class="account-note">Your session stays in this tab. Reloading requires signing in again.</p>
-</div><section id="personal-workspace" hidden><h2>Your saved plans</h2>
+</div><section id="personal-workspace" hidden>
+<h2 id="workspace-heading" tabindex="-1">Your test workspace</h2>
 <p class="workspace-intro">Your repositories, reviewed checks and execution evidence
 in one place.</p>
-<ol class="workspace-path" aria-label="Repository testing workflow">
-<li><span class="path-number" aria-hidden="true">01</span><div><strong>Connect your source</strong>
-<small>Rule-based discovery. No AI call.</small></div></li>
-<li><span class="path-number" aria-hidden="true">02</span><div><strong>Review and refine</strong>
-<small>Inspect modules. Bring your own model.</small></div></li>
-<li><span class="path-number" aria-hidden="true">03</span><div><strong>Run and investigate</strong>
-<small>Worker execution. Recorded evidence.</small></div></li></ol>
+<nav class="workspace-navigation" aria-label="Repository workflow">
+<button type="button" data-workflow="library" aria-current="step">
+<span aria-hidden="true">01</span>Repositories</button>
+<button type="button" data-workflow="modules" disabled>
+<span aria-hidden="true">02</span>Module map</button>
+<button type="button" data-workflow="design" disabled>
+<span aria-hidden="true">03</span>Generate tests</button>
+<button type="button" data-workflow="execution" disabled>
+<span aria-hidden="true">04</span>Run &amp; evidence</button></nav>
+<p id="workflow-context" class="account-note">Connect a repository to begin.</p>
 <button type="button" id="sign-out">Sign out</button>
 <p id="plan-creation-status" class="account-note" hidden>Repository intake is disabled
 by the workspace operator.
@@ -445,10 +449,9 @@ New source reads require a fresh request-only credential.</p></fieldset>
 <p class="analysis-method"><strong>Source review, then optional AI</strong>
 Analyze pinned source uses supported parsing rules. Generate AI proposals sends the saved
 analysis to the provider and model you choose below. Neither step runs tests.</p>
-<p id="source-summary"></p><ul id="source-files"></ul><ul id="source-warnings"></ul>
-<div id="source-evidence"></div>
 <form id="ai-proposal-form" hidden><fieldset id="ai-fields" disabled>
-<legend>Optional AI assistance · Your model, your key</legend>
+<legend>Generate test proposals · Your model, your key</legend>
+<p id="ai-setup-note" class="account-note">Analyze pinned source to enable your model inputs.</p>
 <p class="account-note">Send this saved analysis, including its source excerpts, to your chosen
 provider. This can include private repository content. Your API key is used only for this
 request. Model proposals still need your review; no tests run here.</p>
@@ -464,6 +467,12 @@ autocomplete="off" spellcheck="false"></label>
 <label><input type="checkbox" id="ai-consent" required>
 I authorize sharing this saved analysis with the selected AI provider.</label>
 <button id="generate-proposals">Generate AI proposals</button></fieldset></form>
+<p id="source-summary"></p><ul id="source-files"></ul><ul id="source-warnings"></ul>
+<div id="source-evidence"></div>
+
+<h4>Review generated checks</h4>
+<p class="account-note">Select checks below and save a reviewed plan. Open Run &amp; evidence
+to execute a supported saved plan with your assigned worker.</p>
 <form id="compile-form"><div id="source-proposals"></div>
 <label><input type="checkbox" id="source-reviewed" required>
 I reviewed the selected expectations and their source evidence.</label>
@@ -471,6 +480,9 @@ I reviewed the selected expectations and their source evidence.</label>
 </section><section id="execution-workspace" hidden aria-labelledby="execution-heading">
 <p class="dossier-label">02 / Execution ledger</p>
 <h3 id="execution-heading" tabindex="-1">Execution jobs</h3>
+<p class="analysis-method"><strong>Run saved tests here</strong>Queue tests sends the selected
+plan to your assigned worker. Worker status and saved history appear below. Credentials for
+private execution belong in Review worker requirements, not in the AI model form.</p>
 <p id="execution-status" role="status" aria-live="polite"></p>
 <p id="worker-contact" class="account-note"></p>
 <p class="account-note">Queueing saves a request. A dedicated worker assigned to your account

@@ -649,6 +649,9 @@ def test_personal_source_review_rejects_stale_selection_and_saves_owned_plan(acc
         compiled = json.loads(archive.read("plan.json"))
         assert compiled["compilation"]["source_run_id"] == str(saved[0].run_id)
         assert compiled["suite_kind"] == "contract" and compiled["tests"]
+    expect(page.locator("#personal-plans>li[data-selected=true]")).to_have_attribute(
+        "data-run-id", compiled["run_id"]
+    )
     page.get_by_role("button", name="Sign out", exact=True).click()
     expect(page.locator("#source-review")).to_be_hidden()
     assert page.locator("#source-evidence details").count() == 0
@@ -2369,8 +2372,8 @@ def test_workspace_motion_respects_preference_and_explains_analysis(account_brow
     page, base, _, _, _ = account_browser
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     login(page, base)
-    expect(page.get_by_role("list", name="Repository testing workflow")).to_be_visible()
-    expect(page.get_by_text("Rule-based discovery. No AI call.", exact=True)).to_be_visible()
+    expect(page.get_by_role("navigation", name="Repository workflow")).to_be_visible()
+    expect(page.get_by_text("Rule-based intake", exact=True)).to_be_visible()
     expect(page.locator("#plans-empty")).to_be_hidden()
     expect(page.locator("#personal-plans")).not_to_have_attribute("aria-busy", "true")
     if reduced:
@@ -2380,7 +2383,7 @@ def test_workspace_motion_respects_preference_and_explains_analysis(account_brow
     page.get_by_role("button", name="Review source", exact=True).click()
     expect(page.get_by_text("Source review, then optional AI", exact=True)).to_be_visible()
     expect(page.locator("#ai-proposal-form legend")).to_have_text(
-        "Optional AI assistance · Your model, your key"
+        "Generate test proposals · Your model, your key"
     )
     page.set_viewport_size({"width": 320, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -2429,3 +2432,48 @@ def test_rejected_repository_url_has_actionable_error_and_can_be_corrected(accou
     assert corrected.value.status == 201
     expect(page.get_by_role("status")).to_have_text("Plan saved. No tests were run.")
     expect(page.locator("#personal-plans li")).to_have_count(2)
+
+
+def test_workflow_navigation_exposes_model_inputs_module_map_and_execution(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    state["seed_inspection_fixture"](components=3)
+    attempts = state["seed_history_fixture"](count=2)
+    login(page, base)
+    nav = page.get_by_role("navigation", name="Repository workflow")
+    nav.get_by_role("button", name="Module map", exact=True).click()
+    expect(page.locator("#plan-inspection")).to_be_visible()
+    expect(page.locator(".module-map svg")).to_have_attribute("role", "img")
+    expect(page.locator(".module-map svg")).to_have_attribute(
+        "aria-label",
+        "UI pages & components: 6 modules, 2 saved checks. "
+        "API endpoints: 1 modules, 1 saved checks. "
+        "Services & existing tests: 2 modules, 0 saved checks",
+    )
+    page.get_by_role("button", name="API endpoints (1)", exact=True).click()
+    expect(page.locator("#inspection-group")).to_have_value("api")
+    expect(page.locator("#inspection-modules>li")).to_have_count(1)
+    nav.get_by_role("button", name="Generate tests", exact=True).click()
+    expect(page.locator("#plan-inspection")).to_be_hidden()
+    expect(page.get_by_label("Provider API key", exact=True)).to_be_visible()
+    expect(page.locator("#ai-setup-note")).to_contain_text("Analyze pinned source first")
+    expect(page.locator("#ai-key")).to_be_disabled()
+    page.get_by_role("button", name="Analyze pinned source", exact=True).click()
+    expect(page.locator("#ai-key")).to_be_enabled()
+    page.get_by_label("Provider API key", exact=True).fill(MODEL_KEY)
+    nav.get_by_role("button", name="Module map", exact=True).click()
+    expect(page.locator("#ai-key")).to_have_value("")
+    nav.get_by_role("button", name="Run & evidence", exact=True).click()
+    expect(page.locator("#source-review")).to_be_hidden()
+    expect(page.locator("#execution-workspace")).to_be_visible()
+    expect(page.locator("#execution-status")).not_to_be_empty()
+    page.get_by_role("button", name="Open attempt " + str(attempts[-1]), exact=True).click()
+    expect(page.locator(".outcome-chart dd")).to_have_text(["0", "3", "0"])
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    nav.get_by_role("button", name="Repositories", exact=True).click()
+    expect(page.locator("#execution-workspace")).to_be_hidden()
+    expect(page.locator("#plan-form")).to_be_visible()
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(page.locator("[data-workflow=design]")).to_be_disabled()

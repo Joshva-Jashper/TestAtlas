@@ -1,3 +1,4 @@
+import { moduleMap } from './workflow-graphs.js';
 // Read-only saved-plan inspection. Counts describe definitions, never execution results.
 const kinds = {page: 'Page', component: 'Component', api_endpoint: 'API endpoint', service: 'Service', existing_test: 'Existing test file'};
 const group = kind => ['page', 'component'].includes(kind) ? 'ui' : kind === 'api_endpoint' ? 'api' : 'support';
@@ -81,7 +82,10 @@ export function renderPlanInspection(plan, target) {
     const option = text('option', label); option.value = value; kind.append(option);
   }
   const kindControl = document.createElement('div'); kindControl.append(kindLabel, kind);
-  filters.append(searchLabel, kindControl); fragment.append(filters);
+  filters.append(searchLabel, kindControl);
+  fragment.append(moduleMap(entries, selected => {
+    search.value = ''; kind.value = selected; kind.dispatchEvent(new Event('change'));
+  }), filters);
   const heading = text('h4', 'Matching modules'); heading.tabIndex = -1;
   const status = document.createElement('p'); status.id = 'inspection-module-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const list = document.createElement('ul'); list.id = 'inspection-modules';
