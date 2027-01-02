@@ -487,13 +487,14 @@ analysis to the provider and model you choose below. Neither step runs tests.</p
 <p class="account-note">Send this saved analysis, including its source excerpts, to your chosen
 provider. This can include private repository content. Your API key is used only for this
 request. Model proposals still need your review; no tests run here.</p>
-<label>AI provider<select id="ai-provider" required></select></label>
+<div class="model-field"><label for="ai-provider">AI provider</label>
+<select id="ai-provider" required></select></div>
 <label>Exact model ID<input id="ai-model" required maxlength="200" spellcheck="false"
 autocomplete="off"></label>
-<label>API format<select id="ai-format">
+<div class="model-field"><label for="ai-format">API format</label><select id="ai-format">
 <option value="default">Provider default</option>
 <option value="chat">Chat completions</option><option value="responses">Responses</option>
-</select></label>
+</select></div>
 <label>Provider API key<input type="password" id="ai-key" required maxlength="8192"
 autocomplete="off" spellcheck="false"></label>
 <label class="model-consent"><input type="checkbox" id="ai-consent" required>
