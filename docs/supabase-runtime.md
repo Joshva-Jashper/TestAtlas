@@ -54,3 +54,39 @@ the existing two-user create/read/export and hosted Auth acceptance separately.
 The automated catalog tests use disposable PostgreSQL; TLS downgrade checks use
 controlled connection metadata. They do not claim a live hosted connection. The real
 command must still be run in the intended environment with its private runtime settings.
+
+
+## Local storage troubleshooting
+
+Successful `/api/v2/me` proves online Auth verification, not PostgreSQL access.
+If saved plans or evidence capacity return 503, run this from the repository root
+with the same private `.env` used by the server:
+
+```sh
+uv run --locked python -m testatlas.services.runtime_check --preflight
+```
+
+This checks hostname-verified TLS, the expected forced-RLS tables and readable
+owner columns under `testatlas_app`, without owner IDs or application writes.
+`runtime_connection_unavailable` means a connection could not be opened: check the
+exact session-pooler host, database password, network access and trusted CA locally.
+`runtime_schema_or_permissions_unavailable` means a connection opened but schema or
+role access failed. `forced_rls_required` means expected tables or their protection
+are missing. Fixed codes omit raw connection errors and secrets. A successful
+preflight does not verify writes, live Auth or two-user isolation.
+
+After storage works, enable repository intake and reviewed compilation explicitly:
+
+```dotenv
+TESTATLAS_TENANT_PLAN_CREATION_ENABLED=true
+```
+
+Restart, sign in at `/account`, create a plan, then use **Inspect plan**,
+**Review source** and **Execution** beside it. Provider/model/key inputs are in
+source review after analysis. Queue execution requires a separately configured
+owner-assigned Docker worker before enabling `TESTATLAS_TENANT_EXECUTION_ENABLED`.
+Private/credentialed immediate execution additionally requires the dedicated worker
+and fixed-owner proxy; see [worker setup](personal-immediate-worker.md).
+These controls support defined suite/setup profiles, not every arbitrary repository.
+The `/dashboard/*` pages are the separate operator workspace and require operator
+configuration; personal account sign-in does not configure that workspace.

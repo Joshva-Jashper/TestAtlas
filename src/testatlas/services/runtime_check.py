@@ -77,6 +77,53 @@ def inspect_database(db, owners):
     }
 
 
+def preflight(factory):
+    """Check transport and readable schema without test users or application writes."""
+    connected = False
+    try:
+        with factory() as db:
+            connected = True
+            require_tls(db)
+            with db.transaction():
+                db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                db.execute("SET LOCAL search_path=public,pg_catalog")
+                tables = (*TABLES, "testatlas_profiles")
+                rows = db.execute(
+                    "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity "
+                    "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n "
+                    "ON n.oid=c.relnamespace WHERE n.nspname='public' "
+                    "AND c.relkind='r' AND c.relname=ANY(%s)",
+                    (list(tables),),
+                ).fetchall()
+                if {r[0] for r in rows} != set(tables) or not all(r[1] and r[2] for r in rows):
+                    raise RuntimeCheckFailed("forced_rls_required")
+                db.execute("SET LOCAL ROLE testatlas_app")
+                for table in TABLES:
+                    # Resolve the table, owner column and SELECT privileges; return no rows.
+                    db.execute(
+                        sql.SQL("SELECT owner_id FROM {} LIMIT 0").format(sql.Identifier(table))
+                    )
+        return {
+            "schema": 1,
+            "status": "connection_and_schema_readable",
+            "public_tables_checked": len(tables),
+            "verified_tls_observed": True,
+            "writes_performed": False,
+            "auth_flows_verified": False,
+            "write_isolation_verified": False,
+            "production_ready": False,
+        }
+    except RuntimeCheckFailed:
+        raise
+    except Exception:
+        code = (
+            "runtime_schema_or_permissions_unavailable"
+            if connected
+            else "runtime_connection_unavailable"
+        )
+        raise RuntimeCheckFailed(code) from None
+
+
 def check(factory, owners):
     try:
         with factory() as db:
@@ -94,13 +141,22 @@ def main():
     parser = argparse.ArgumentParser(
         description="Read-only Supabase runtime check; no release approval"
     )
-    parser.add_argument("--owner-id", type=UUID, action="append", required=True)
+    parser.add_argument("--owner-id", type=UUID, action="append")
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="Read-only connection/schema check without owner IDs",
+    )
     args = parser.parse_args()
+    if (args.preflight and args.owner_id) or (not args.preflight and not args.owner_id):
+        parser.error("Choose --preflight or provide two distinct --owner-id values.")
     try:
         _, factory = build_tenant_runtime(Settings())
         if factory is None:
             raise RuntimeCheckFailed("complete_runtime_configuration_required")
-        result = check(factory, args.owner_id)
+        result = preflight(factory) if args.preflight else check(factory, args.owner_id)
+    except RuntimeCheckFailed as error:
+        parser.exit(2, f"Runtime check failed: {error}. No writes performed.\n")
     except (ValueError, RuntimeError):
         parser.exit(
             2,
