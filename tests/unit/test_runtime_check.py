@@ -203,3 +203,66 @@ def test_cli_emits_only_the_bounded_observation_report(monkeypatch, capsys):
         "production_ready": False,
         "writes_performed": False,
     }
+
+
+def test_preflight_distinguishes_connection_and_schema_failures_without_secrets():
+    from contextlib import contextmanager
+
+    from testatlas.services.runtime_check import preflight
+
+    def failed_connection():
+        raise RuntimeError("synthetic-private-password")
+
+    with pytest.raises(RuntimeCheckFailed, match="^runtime_connection_unavailable$"):
+        preflight(failed_connection)
+
+    @contextmanager
+    def failed_schema():
+        yield SimpleNamespace(
+            pgconn=SimpleNamespace(ssl_in_use=True),
+            info=SimpleNamespace(get_parameters=lambda: {"sslmode": "verify-full"}),
+        )
+
+    with pytest.raises(RuntimeCheckFailed, match="^runtime_schema_or_permissions_unavailable$"):
+        preflight(failed_schema)
+
+
+def test_preflight_reads_schema_without_users_or_writes(tmp_path):
+    from contextlib import contextmanager
+
+    from testatlas.services.runtime_check import preflight
+
+    store = store_for(tmp_path)
+    before = dump_store(store)
+
+    @contextmanager
+    def factory():
+        with store.connection_factory() as db:
+
+            class Database:
+                pgconn = SimpleNamespace(ssl_in_use=True)
+                info = SimpleNamespace(get_parameters=lambda: {"sslmode": "verify-full"})
+
+                def __getattr__(self, name):
+                    return getattr(db, name)
+
+            yield Database()
+
+    result = preflight(factory)
+    assert result["status"] == "connection_and_schema_readable"
+    assert result["public_tables_checked"] == 17
+    assert not result["writes_performed"] and not result["production_ready"]
+    assert dump_store(store) == before
+
+
+def test_cli_preflight_requires_no_owner_ids(monkeypatch, capsys):
+    import sys
+
+    from testatlas.services import runtime_check
+
+    monkeypatch.setattr(sys, "argv", ["runtime-check", "--preflight"])
+    monkeypatch.setattr(runtime_check, "Settings", lambda: None)
+    monkeypatch.setattr(runtime_check, "build_tenant_runtime", lambda _: (None, object()))
+    monkeypatch.setattr(runtime_check, "preflight", lambda _: {"writes_performed": False})
+    runtime_check.main()
+    assert capsys.readouterr().out.strip() == '{"writes_performed": false}'

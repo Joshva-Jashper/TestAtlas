@@ -1,9 +1,11 @@
+import { enhancePasswordInputs, clearPasswordInputs } from './password-inputs.js';
 import { AuthClient } from '@supabase/auth-js';
 import { renderPlanInspection } from './plan-inspection.js';
 import { createImmediateControls } from './immediate-execution.js';
 
 const $ = id => document.getElementById(id);
 const status = message => { $('account-status').textContent = message; };
+enhancePasswordInputs($('account-forms'));
 const mode = document.body.dataset.accountMode;
 $('register-form').hidden = mode !== 'register';
 $('login-form').hidden = mode === 'register';
@@ -73,7 +75,7 @@ function clearWorkspace() {
   $('personal-workspace').hidden = true;
   $('account-forms').hidden = false;
   $('more-plans').hidden = true;
-  for (const field of document.querySelectorAll('input[type=password]')) field.value = '';
+  clearPasswordInputs(document);
 }
 async function endRecovery(message) {
   recoveryHash = null; recoveryVerified = false;
@@ -96,7 +98,7 @@ $('forgot-password').addEventListener('click', () => {
 });
 $('recovery-request-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const form = event.currentTarget, button = form.querySelector('button');
+  const form = event.currentTarget, button = form.querySelector('button:not([type=button])');
   if (!form.reportValidity() || button.disabled || !config?.password_recovery_enabled) return;
   button.disabled = true;
   try {
@@ -127,7 +129,7 @@ $('verify-recovery').addEventListener('click', async () => {
 });
 $('recovery-password-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const form = event.currentTarget, button = form.querySelector('button');
+  const form = event.currentTarget, button = form.querySelector('button:not([type=button])');
   if (!form.reportValidity() || button.disabled || !recoveryVerified || !client) return;
   if (form.elements.password.value !== form.elements.confirmation.value) {
     status('Passwords must match.'); return;
@@ -175,7 +177,7 @@ async function startOAuth(provider) {
   // Open during the user's click, before awaiting anything, to support popup policies.
   const popup = window.open('about:blank', '_blank', 'popup,width=520,height=700');
   if (!popup) { status('Allow popups for this site, then try provider sign-in again.'); return; }
-  for (const field of document.querySelectorAll('#account-forms input[type=password]')) field.value = '';
+  clearPasswordInputs($('account-forms'));
   const state = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
   const flow = {popup, state, stamp: ++generation, started: Date.now()};
   oauth = flow; authBusy = true; authButtons(true); $('cancel-oauth').hidden = false;
@@ -516,6 +518,7 @@ async function openWorkspace(stamp) {
   $('account-forms').hidden = true; $('personal-workspace').hidden = false;
   document.body.classList.add('workspace-open');
   $('plan-form').hidden = !config.plan_creation_enabled;
+  $('plan-creation-status').hidden = config.plan_creation_enabled;
   await loadPlans();
 }
 let capacitySequence = 0;
@@ -571,7 +574,7 @@ $('refresh-storage').addEventListener('click', () => { if (!$('refresh-storage')
 for (const id of ['login-form', 'register-form']) {
   $(id).addEventListener('submit', async event => {
     event.preventDefault();
-    const form = event.currentTarget, button = form.querySelector('button');
+    const form = event.currentTarget, button = form.querySelector('button:not([type=button])');
     if (!form.reportValidity() || button.disabled || authBusy) return;
     const email = form.elements.email.value.trim(), password = form.elements.password.value;
     if (id === 'register-form' && password !== form.elements.confirmation.value) {
@@ -588,7 +591,7 @@ for (const id of ['login-form', 'register-form']) {
       await openWorkspace(stamp);
     } catch (error) { if (stamp === generation) status(error.message); }
     finally {
-      for (const field of form.querySelectorAll('input[type=password]')) field.value = '';
+      clearPasswordInputs(form);
       authBusy = false; authButtons(false);
     }
   });
@@ -1146,7 +1149,7 @@ $('refresh-jobs').addEventListener('click', async () => {
 });
 
 $('plan-form').addEventListener('submit', async event => {
-  event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button');
+  event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button:not([type=button])');
   if (!form.reportValidity() || button.disabled) return;
   const isPrivate = $('plan-access').value === 'private';
   const payload = {repository_url: form.elements.repository_url.value.trim()};

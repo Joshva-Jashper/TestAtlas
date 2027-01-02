@@ -55,6 +55,13 @@ background:#f1f3f6;padding:16px;border-radius:4px;font-size:13px;line-height:1.6
 color:var(--ink);border-color:#c9d1dc}
 .auth-shell button[type=button]:hover,.auth-shell .row-action:hover{background:#eef2f6;
 border-color:#a8b3c2;color:#202733}
+.password-input{display:block;position:relative}
+.auth-shell .password-input input{padding-right:52px}
+.auth-shell .password-toggle{position:absolute;right:2px;top:50%;transform:translateY(-50%);
+width:44px;height:44px;padding:10px;margin:0;background:transparent;border:0}
+.password-toggle svg{display:block;pointer-events:none}
+.password-toggle .eye-slash[hidden]{display:none}
+.auth-shell .password-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 .auth-shell #queue-tests,.auth-shell #analyze-source{background:var(--accent);color:#fff;
 border-color:var(--accent)}
 .auth-shell #queue-tests:hover,.auth-shell #analyze-source:hover{background:#173da6}
@@ -359,6 +366,9 @@ maxlength="256" autocomplete="new-password"></label>
 <p class="workspace-intro">A clear trail from repository source to reviewed expectations
 and recorded evidence.</p>
 <button type="button" id="sign-out">Sign out</button>
+<p id="plan-creation-status" class="account-note" hidden>Repository intake is disabled
+by the workspace operator.
+You can still open saved plans once storage is available.</p>
 <form id="plan-form"><span class="workspace-label">Start with source</span>
 <h3>Connect a repository</h3><p class="section-description">Create a saved plan from
 a public or private GitHub repository.</p><label>Repository access

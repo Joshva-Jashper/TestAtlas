@@ -2287,3 +2287,47 @@ def test_immediate_worker_malformed_responses_fail_closed(account_browser, inval
         0
     )
     assert not seen
+
+
+@pytest.mark.parametrize("path", ["login", "register"])
+def test_password_visibility_preserves_submission_and_clears_revealed_values(account_browser, path):
+    from playwright.sync_api import expect
+
+    page, base, _, calls, _ = account_browser
+    page.set_viewport_size({"width": 320, "height": 780})
+    page.goto(base + "/" + path)
+    form = page.locator("#" + path + "-form")
+    password = form.get_by_label("Password", exact=True)
+    password.fill(PASSWORD)
+    toggle = form.get_by_role("button", name="Show password", exact=True)
+    toggle.focus()
+    page.keyboard.press("Space")
+    expect(password).to_have_attribute("type", "text")
+    expect(password).to_have_value(PASSWORD)
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(toggle).to_have_accessible_name("Hide password")
+    assert not calls
+    toggle.click()
+    expect(password).to_have_attribute("type", "password")
+    toggle.click()
+    if path == "register":
+        confirm = form.get_by_label("Confirm password", exact=True)
+        confirm.fill(PASSWORD)
+        form.get_by_role("button", name="Show confirm password", exact=True).click()
+        expect(confirm).to_have_attribute("type", "text")
+    form.get_by_label("Email", exact=True).fill("a@example.com")
+    form.get_by_role(
+        "button", name="Sign in" if path == "login" else "Create account", exact=True
+    ).click()
+    expect(password).to_have_value("")
+    expect(password).to_have_attribute("type", "password")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    if path == "register":
+        expect(page.get_by_role("status")).to_contain_text("Check your email")
+        expect(confirm).to_have_value("")
+        expect(confirm).to_have_attribute("type", "password")
+    else:
+        expect(page.locator("#personal-workspace")).to_be_visible()
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        expect(password).to_have_value("")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
