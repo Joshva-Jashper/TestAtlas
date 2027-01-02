@@ -1,5 +1,6 @@
 """Accessible account entry and a bearer-authenticated personal saved-plan workspace."""
 
+from testatlas.web.account_theme import ACCOUNT_THEME
 from testatlas.web.workspace import CSS
 
 
@@ -300,7 +301,9 @@ body.workspace-open .auth-shell>.panel{padding:0}
 #execution-explanation{border-left:0;padding-left:0}
 #failure-ai-ranking{padding:12px}#failure-ai-workspace fieldset{padding:12px}
 #failure-ai-workspace pre{padding:12px;font-size:11px}}
-</style></head><body data-account-mode="""
+"""
+        + ACCOUNT_THEME
+        + """</style></head><body data-account-mode="""
         + '"'
         + mode
         + '"'
@@ -311,8 +314,8 @@ body.workspace-open .auth-shell>.panel{padding:0}
 <svg viewBox="0 0 24 24" fill="none"><path d="M4 17V7l8-3 8 3v10l-8 3-8-3Z"
 stroke="currentColor" stroke-width="1.4"/><path d="m8 12 3 3 5-6" stroke="currentColor"
 stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>TestAtlas</p>
-<h1>From repository<br>to recorded results</h1>
-<p>Review source, choose test expectations and inspect execution evidence in your own workspace.</p>
+<h1>Know what<br>you’re testing.</h1>
+<p>Map your repository, review the expectations and follow each test to its recorded evidence.</p>
 <div class="workflow-illustration" aria-label="The TestAtlas workflow">
 <div class="workflow-caption">The evidence trail</div>
 <div class="workflow-step"><span>01</span><div><strong>Pin the source</strong>
@@ -363,15 +366,25 @@ maxlength="256" autocomplete="new-password"></label>
 <button disabled>Save new password</button><p><a href="/login">Cancel and sign in</a></p></form>
 <p class="account-note">Your session stays in this tab. Reloading requires signing in again.</p>
 </div><section id="personal-workspace" hidden><h2>Your saved plans</h2>
-<p class="workspace-intro">A clear trail from repository source to reviewed expectations
-and recorded evidence.</p>
+<p class="workspace-intro">Your repositories, reviewed checks and execution evidence
+in one place.</p>
+<ol class="workspace-path" aria-label="Repository testing workflow">
+<li><span class="path-number" aria-hidden="true">01</span><div><strong>Connect your source</strong>
+<small>Rule-based discovery. No AI call.</small></div></li>
+<li><span class="path-number" aria-hidden="true">02</span><div><strong>Review and refine</strong>
+<small>Inspect modules. Bring your own model.</small></div></li>
+<li><span class="path-number" aria-hidden="true">03</span><div><strong>Run and investigate</strong>
+<small>Worker execution. Recorded evidence.</small></div></li></ol>
 <button type="button" id="sign-out">Sign out</button>
 <p id="plan-creation-status" class="account-note" hidden>Repository intake is disabled
 by the workspace operator.
 You can still open saved plans once storage is available.</p>
 <form id="plan-form"><span class="workspace-label">Start with source</span>
 <h3>Connect a repository</h3><p class="section-description">Create a saved plan from
-a public or private GitHub repository.</p><label>Repository access
+a public or private GitHub repository.</p>
+<p class="analysis-method"><strong>Rule-based intake</strong>
+Maps repository paths and infers supported setup profiles. To draft AI-assisted checks,
+open Review source on a saved plan and provide your model key.</p><label>Repository access
 <select id="plan-access" name="repository_access"><option value="public">Public</option>
 <option value="private">Private</option></select></label><label>GitHub repository URL
 <input type="url" name="repository_url" required placeholder="https://github.com/owner/repository"></label>
@@ -388,6 +401,8 @@ requires entering it again.</p></fieldset>
 <h3 id="collection-heading">Saved plans</h3></div>
 <button type="button" id="reload-plans">Refresh plans</button></div>
 <ul id="personal-plans"></ul>
+<div id="plans-empty" class="plan-empty" hidden><strong>Your first repository starts here.</strong>
+Connect a repository to map its modules, review checks and prepare a test run.</div>
 <button type="button" id="more-plans" hidden>Load more</button></section>
 <details id="personal-storage"><summary>Evidence capacity</summary>
 <p class="account-note">Storage for your account's saved evidence. Available space is a
@@ -422,10 +437,13 @@ New source reads require a fresh request-only credential.</p></fieldset>
 <button type="button" id="reload-source">Reload saved review</button>
 <button type="button" id="analyze-source">Analyze pinned source</button>
 <button type="button" id="close-source-review">Close review</button>
+<p class="analysis-method"><strong>Source review, then optional AI</strong>
+Analyze pinned source uses supported parsing rules. Generate AI proposals sends the saved
+analysis to the provider and model you choose below. Neither step runs tests.</p>
 <p id="source-summary"></p><ul id="source-files"></ul><ul id="source-warnings"></ul>
 <div id="source-evidence"></div>
 <form id="ai-proposal-form" hidden><fieldset id="ai-fields" disabled>
-<legend>Draft proposals with your model</legend>
+<legend>Optional AI assistance · Your model, your key</legend>
 <p class="account-note">Send this saved analysis, including its source excerpts, to your chosen
 provider. This can include private repository content. Your API key is used only for this
 request. Model proposals still need your review; no tests run here.</p>

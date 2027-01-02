@@ -1000,14 +1000,20 @@ def test_workbench_desktop_mobile_and_keyboard_layout(account_browser):
     expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_enabled()
     if output:
         Path(output).mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(Path(output) / "01-login-desktop.png"), full_page=True)
+        page.screenshot(
+            path=str(Path(output) / "01-login-desktop.png"), full_page=True, animations="disabled"
+        )
     login(page, base)
     workspace = page.locator("#personal-workspace")
     expect(workspace).to_be_visible()
     expect(page.locator("#personal-plans li")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     if output:
-        page.screenshot(path=str(Path(output) / "02-workbench-desktop.png"), full_page=True)
+        page.screenshot(
+            path=str(Path(output) / "02-workbench-desktop.png"),
+            full_page=True,
+            animations="disabled",
+        )
     page.set_viewport_size({"width": 320, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     page.get_by_role("button", name="Review source", exact=True).click()
@@ -1016,7 +1022,11 @@ def test_workbench_desktop_mobile_and_keyboard_layout(account_browser):
     expect(page.locator("#source-status")).to_contain_text("Select up to 25")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     if output:
-        page.screenshot(path=str(Path(output) / "03-workbench-mobile.png"), full_page=True)
+        page.screenshot(
+            path=str(Path(output) / "03-workbench-mobile.png"),
+            full_page=True,
+            animations="disabled",
+        )
     page.get_by_role("button", name="Sign out", exact=True).click()
     expect(workspace).to_be_hidden()
 
@@ -2331,3 +2341,42 @@ def test_password_visibility_preserves_submission_and_clears_revealed_values(acc
         page.get_by_role("button", name="Sign out", exact=True).click()
         expect(password).to_have_value("")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("reduced", [True, False])
+def test_workspace_motion_respects_preference_and_explains_analysis(account_browser, reduced):
+    from playwright.sync_api import expect
+
+    page, base, _, _, _ = account_browser
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    login(page, base)
+    expect(page.get_by_role("list", name="Repository testing workflow")).to_be_visible()
+    expect(page.get_by_text("Rule-based discovery. No AI call.", exact=True)).to_be_visible()
+    expect(page.locator("#plans-empty")).to_be_hidden()
+    expect(page.locator("#personal-plans")).not_to_have_attribute("aria-busy", "true")
+    if reduced:
+        assert page.locator("#personal-workspace").evaluate(
+            "element => element.getAnimations({subtree:true}).every(a => a.playState !== 'running')"
+        )
+    page.get_by_role("button", name="Review source", exact=True).click()
+    expect(page.get_by_text("Source review, then optional AI", exact=True)).to_be_visible()
+    expect(page.locator("#ai-proposal-form legend")).to_have_text(
+        "Optional AI assistance · Your model, your key"
+    )
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+def test_empty_repository_library_is_explicit_and_cleared_on_signout(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, _, _ = account_browser
+    page.route(
+        "**/api/v2/runs", lambda route: route.fulfill(json={"items": [], "next_before": None})
+    )
+    login(page, base)
+    expect(page.locator("#plans-empty")).to_be_visible()
+    expect(page.locator("#personal-plans li")).to_have_count(0)
+    expect(page.locator("#personal-plans")).not_to_have_attribute("aria-busy", "true")
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    expect(page.locator("#plans-empty")).to_be_hidden()

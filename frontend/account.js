@@ -72,6 +72,7 @@ function clearWorkspace() {
   $('refresh-storage').disabled = false;
   $('plan-form').reset(); privateIntakeMode(); clearPrivateAccess('private-plan-access');
   $('personal-plans').replaceChildren();
+  $('personal-plans').removeAttribute('aria-busy'); $('plans-empty').hidden = true;
   $('personal-workspace').hidden = true;
   $('account-forms').hidden = false;
   $('more-plans').hidden = true;
@@ -247,47 +248,53 @@ async function api(path, options = {}, allowMissing = false, worker = false) {
 }
 async function loadPlans(append = false) {
   const stamp = generation;
-  const query = append && cursor ? '?before=' + encodeURIComponent(cursor) : '';
-  const data = await (await api('/runs' + query)).json();
-  if (stamp !== generation) return;
-  if (!Array.isArray(data.items) || data.items.some(plan => !uuid.test(plan.run_id))) throw new Error('Saved plans unavailable.');
-  if (!append) $('personal-plans').replaceChildren();
-  for (const plan of data.items) {
-    const li = document.createElement('li');
-    const label = document.createElement('span'); label.className = 'repository-name';
-    label.textContent = plan.inventory.repository;
-    const badge = textElement('span', plan.suite_kind + ' · ' + (plan.repository_access === 'private' ? '[private]' : 'public'));
-    badge.className = 'repository-badge';
-    const identity = textElement('p', 'PLAN / ' + plan.run_id); identity.className = 'repository-meta';
-    const download = document.createElement('button');
-    download.type = 'button'; download.textContent = 'Download bundle';
-    download.addEventListener('click', async () => {
-      download.disabled = true;
-      try {
-        const response = await api('/runs/' + plan.run_id + '/bundle');
-        const content = await response.blob();
-        if (stamp !== generation) return;
-        if (content.size > 8 * 1024 * 1024) throw new Error('Bundle exceeds the download limit.');
-        const url = URL.createObjectURL(content), link = document.createElement('a');
-        link.href = url; link.download = 'testatlas-' + plan.run_id + '.zip'; link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } catch (error) { if (stamp === generation) status(error.message); }
-      finally { download.disabled = false; }
-    });
-    const review = document.createElement('button');
-    review.type = 'button'; review.textContent = 'Review source';
-    review.addEventListener('click', () => openReview(plan));
-    const execute = document.createElement('button'); execute.type = 'button'; execute.textContent = 'Execution';
-    execute.addEventListener('click', () => openExecution(plan));
-    const inspect = textElement('button', 'Inspect plan'); inspect.type = 'button';
-    inspect.addEventListener('click', () => openPlanInspection(plan.run_id, inspect));
-    const actions = document.createElement('div'); actions.className = 'row-actions';
-    li.dataset.runId = plan.run_id;
-    actions.append(inspect, download, review, execute); li.append(badge, label, identity, actions); $('personal-plans').append(li);
-  }
-  cursor = uuid.test(data.next_before || '') ? data.next_before : null;
-  $('more-plans').hidden = !cursor;
-  status($('personal-plans').children.length ? 'Your saved plans are ready.' : 'No saved plans yet.');
+  $('personal-plans').setAttribute('aria-busy', 'true'); $('plans-empty').hidden = true;
+  try {
+    const query = append && cursor ? '?before=' + encodeURIComponent(cursor) : '';
+    const data = await (await api('/runs' + query)).json();
+    if (stamp !== generation) return;
+    if (!Array.isArray(data.items) || data.items.some(plan => !uuid.test(plan.run_id))) throw new Error('Saved plans unavailable.');
+    if (!append) $('personal-plans').replaceChildren();
+    for (const plan of data.items) {
+      const li = document.createElement('li');
+      const label = document.createElement('span'); label.className = 'repository-name';
+      label.textContent = plan.inventory.repository;
+      const badge = textElement('span', plan.suite_kind + ' · ' + (plan.repository_access === 'private' ? '[private]' : 'public'));
+      badge.className = 'repository-badge';
+      const identity = textElement('p', 'PLAN / ' + plan.run_id); identity.className = 'repository-meta';
+      const download = document.createElement('button');
+      download.type = 'button'; download.textContent = 'Download bundle';
+      download.addEventListener('click', async () => {
+        download.disabled = true;
+        try {
+          const response = await api('/runs/' + plan.run_id + '/bundle');
+          const content = await response.blob();
+          if (stamp !== generation) return;
+          if (content.size > 8 * 1024 * 1024) throw new Error('Bundle exceeds the download limit.');
+          const url = URL.createObjectURL(content), link = document.createElement('a');
+          link.href = url; link.download = 'testatlas-' + plan.run_id + '.zip'; link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) { if (stamp === generation) status(error.message); }
+        finally { download.disabled = false; }
+      });
+      const review = document.createElement('button');
+      review.type = 'button'; review.textContent = 'Review source';
+      review.addEventListener('click', () => openReview(plan));
+      const execute = document.createElement('button'); execute.type = 'button'; execute.textContent = 'Execution';
+      execute.addEventListener('click', () => openExecution(plan));
+      const inspect = textElement('button', 'Inspect plan'); inspect.type = 'button';
+      inspect.addEventListener('click', () => openPlanInspection(plan.run_id, inspect));
+      const actions = document.createElement('div'); actions.className = 'row-actions';
+      li.dataset.runId = plan.run_id;
+      const facts = textElement('p', plan.inventory.modules.length + (plan.inventory.modules.length === 1 ? ' module · ' : ' modules · ') + plan.tests.length + (plan.tests.length === 1 ? ' saved check' : ' saved checks'));
+      facts.className = 'repository-facts';
+      actions.append(inspect, review, execute, download); li.append(badge, label, facts, identity, actions); $('personal-plans').append(li);
+    }
+    cursor = uuid.test(data.next_before || '') ? data.next_before : null;
+    $('more-plans').hidden = !cursor;
+    $('plans-empty').hidden = $('personal-plans').children.length > 0;
+    status($('personal-plans').children.length ? 'Your saved plans are ready.' : 'No saved plans yet.');
+  } finally { if (stamp === generation) $('personal-plans').removeAttribute('aria-busy'); }
 }
 let inspectionSequence = 0, inspectionRun = null, inspectionOpener = null;
 function closePlanInspection(restoreFocus = true) {
