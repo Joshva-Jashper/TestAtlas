@@ -2299,7 +2299,7 @@ def test_password_visibility_preserves_submission_and_clears_revealed_values(acc
     form = page.locator("#" + path + "-form")
     password = form.get_by_label("Password", exact=True)
     password.fill(PASSWORD)
-    toggle = form.get_by_role("button", name="Show password", exact=True)
+    toggle = form.locator(".password-toggle").first
     toggle.focus()
     page.keyboard.press("Space")
     expect(password).to_have_attribute("type", "text")

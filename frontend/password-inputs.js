@@ -18,7 +18,9 @@ export function enhancePasswordInputs(root) {
     const name = label.textContent.trim().toLowerCase();
     const wrapper = document.createElement('span');
     wrapper.className = 'password-input';
-    field.before(wrapper);
+    field.id ||= field.form.id + '-' + field.name;
+    label.htmlFor = field.id;
+    label.after(wrapper);
     wrapper.append(field);
     field.dataset.passwordToggle = '';
     const button = document.createElement('button');
