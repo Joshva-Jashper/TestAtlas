@@ -1,3 +1,4 @@
+import { outcomeChart } from './workflow-graphs.js';
 import { enhancePasswordInputs, clearPasswordInputs } from './password-inputs.js';
 import { AuthClient } from '@supabase/auth-js';
 import { renderPlanInspection } from './plan-inspection.js';
@@ -38,6 +39,41 @@ if (recoveryLink) recoveryScreen('recovery-confirm');
 const pending = new Set();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+let workflowPlan = null;
+function setWorkflowView(view) {
+  $('personal-workspace').dataset.view = view;
+  for (const button of document.querySelectorAll('[data-workflow]')) {
+    if (button.dataset.workflow === view) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  }
+}
+function updateWorkflowNavigation() {
+  for (const button of document.querySelectorAll('[data-workflow]')) {
+    button.disabled = button.dataset.workflow !== 'library' && !workflowPlan;
+  }
+  $('workflow-context').textContent = workflowPlan ?
+    'Selected: ' + workflowPlan.inventory.repository + ' · commit ' + workflowPlan.inventory.commit_sha.slice(0, 7) + ' · plan ' + workflowPlan.run_id.slice(0, 8) + ' · Choose a step above.' :
+    'Connect a repository to begin. Saved plans unlock the module map, test generation and execution views.';
+  for (const card of document.querySelectorAll('#personal-plans>li')) {
+    card.dataset.selected = String(card.dataset.runId === workflowPlan?.run_id);
+  }
+}
+function chooseWorkflowPlan(plan) { workflowPlan = plan; updateWorkflowNavigation(); }
+for (const button of document.querySelectorAll('[data-workflow]')) {
+  button.addEventListener('click', () => {
+    if (button.disabled) return;
+    const view = button.dataset.workflow;
+    if (view === 'library') {
+      closeReview(); closeExecution(); closePlanInspection(false); setWorkflowView('library');
+      $('workspace-heading').focus();
+    } else if (workflowPlan) {
+      if (view === 'modules') void openPlanInspection(workflowPlan.run_id);
+      if (view === 'design') void openReview(workflowPlan);
+      if (view === 'execution') void openExecution(workflowPlan);
+    }
+  });
+}
+
 async function boundedFetch(input, options = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -62,7 +98,8 @@ function privateIntakeMode() {
 $('plan-access').addEventListener('change', privateIntakeMode);
 privateIntakeMode();
 function clearWorkspace() {
-  recoveryVerified = false; accountOwner = null;
+  recoveryVerified = false; accountOwner = null; workflowPlan = null;
+  setWorkflowView('library'); updateWorkflowNavigation();
   generation++; document.body.classList.remove('workspace-open');
   for (const controller of pending) controller.abort();
   pending.clear(); cursor = null; closeReview(); closeExecution(); closePlanInspection(false);
@@ -259,6 +296,7 @@ async function loadPlans(append = false) {
     if (!Array.isArray(data.items) || data.items.some(plan => !uuid.test(plan.run_id))) throw new Error('Saved plans unavailable.');
     if (!append) $('personal-plans').replaceChildren();
     for (const plan of data.items) {
+      if (!workflowPlan || workflowPlan.run_id === plan.run_id) workflowPlan = plan;
       const li = document.createElement('li');
       const label = document.createElement('span'); label.className = 'repository-name';
       label.textContent = plan.inventory.repository;
@@ -282,17 +320,18 @@ async function loadPlans(append = false) {
       });
       const review = document.createElement('button');
       review.type = 'button'; review.textContent = 'Review source';
-      review.addEventListener('click', () => openReview(plan));
+      review.addEventListener('click', () => { chooseWorkflowPlan(plan); void openReview(plan); });
       const execute = document.createElement('button'); execute.type = 'button'; execute.textContent = 'Execution';
-      execute.addEventListener('click', () => openExecution(plan));
+      execute.addEventListener('click', () => { chooseWorkflowPlan(plan); void openExecution(plan); });
       const inspect = textElement('button', 'Inspect plan'); inspect.type = 'button';
-      inspect.addEventListener('click', () => openPlanInspection(plan.run_id, inspect));
+      inspect.addEventListener('click', () => { chooseWorkflowPlan(plan); void openPlanInspection(plan.run_id, inspect); });
       const actions = document.createElement('div'); actions.className = 'row-actions';
       li.dataset.runId = plan.run_id;
       const facts = textElement('p', plan.inventory.modules.length + (plan.inventory.modules.length === 1 ? ' module · ' : ' modules · ') + plan.tests.length + (plan.tests.length === 1 ? ' saved check' : ' saved checks'));
       facts.className = 'repository-facts';
       actions.append(inspect, review, execute, download); li.append(badge, label, facts, identity, actions); $('personal-plans').append(li);
     }
+    updateWorkflowNavigation();
     cursor = uuid.test(data.next_before || '') ? data.next_before : null;
     $('more-plans').hidden = !cursor;
     $('plans-empty').hidden = $('personal-plans').children.length > 0;
@@ -308,6 +347,7 @@ function closePlanInspection(restoreFocus = true) {
   inspectionOpener = null;
 }
 async function openPlanInspection(run, opener = null) {
+  closeReview(); closeExecution(); setWorkflowView('modules');
   const stamp = generation, sequence = ++inspectionSequence;
   const current = () => stamp === generation && sequence === inspectionSequence;
   inspectionRun = run; if (opener) inspectionOpener = opener;
@@ -327,7 +367,7 @@ async function openPlanInspection(run, opener = null) {
     }
   } finally { if (current()) $('reload-inspection').disabled = false; }
 }
-$('close-inspection').addEventListener('click', () => closePlanInspection());
+$('close-inspection').addEventListener('click', () => { setWorkflowView('library'); closePlanInspection(); });
 $('reload-inspection').addEventListener('click', () => { if (inspectionRun && !$('reload-inspection').disabled) void openPlanInspection(inspectionRun); });
 let sourceProviders = [];
 let reviewPlan = null, reviewRun = null, revision = null, reviewSequence = 0, sourceBusy = false;
@@ -345,6 +385,7 @@ function closeReview() {
   $('source-summary').textContent = ''; sourceStatus('');
 }
 function compilationControls() {
+  $('ai-setup-note').textContent = revision ? 'Choose your provider and exact model ID, enter its API key, then authorize sharing the saved analysis. Review generated proposals below.' : 'Analyze pinned source first to enable the model and API-key inputs. This step does not call an AI model.';
   const count = document.querySelectorAll('#source-proposals input:checked').length;
   $('compile-source').disabled = sourceBusy || !revision || !config.plan_creation_enabled ||
     !count || count > 25 || !$('source-reviewed').checked;
@@ -404,7 +445,7 @@ function renderReview(data) {
     'Select up to 25 supported checks, then confirm your review.' : 'No supported checks. These observations need manual test design.');
 }
 async function openReview(plan) {
-  closeExecution();
+  closePlanInspection(false); setWorkflowView('design'); closeExecution();
   closeReview(); reviewPlan = plan; reviewRun = plan.run_id; $('source-review').hidden = false;
   $('source-heading').focus();
   const stamp = generation, sequence = reviewSequence;
@@ -433,7 +474,7 @@ async function openReview(plan) {
   } catch { if (currentReview(stamp, sequence)) sourceStatus('Source review unavailable. Reload or analyze again.'); }
   finally { if (currentReview(stamp, sequence)) $('analyze-source').disabled = sourceBusy || !config.plan_creation_enabled; }
 }
-$('close-source-review').addEventListener('click', closeReview);
+$('close-source-review').addEventListener('click', () => { closeReview(); setWorkflowView('library'); });
 $('reload-source').addEventListener('click', () => { if (reviewPlan && !sourceBusy) openReview(reviewPlan); });
 $('source-reviewed').addEventListener('change', compilationControls);
 $('analyze-source').addEventListener('click', async () => {
@@ -504,9 +545,10 @@ $('compile-form').addEventListener('submit', async event => {
   sourceBusy = true; compilationControls(); $('analyze-source').disabled = true;
   sourceStatus('Saving reviewed plan…');
   try {
-    await api('/runs/' + reviewRun + '/compile', {method: 'POST', body: JSON.stringify(payload)});
+    const compiled = await (await api('/runs/' + reviewRun + '/compile', {method: 'POST', body: JSON.stringify(payload)})).json();
     if (currentReview(stamp, sequence)) {
-      closeReview(); await loadPlans();
+      if (!uuid.test(compiled.run_id) || compiled.inventory?.repository !== reviewPlan.inventory.repository || compiled.inventory?.commit_sha !== reviewPlan.inventory.commit_sha) throw new Error();
+      chooseWorkflowPlan(compiled); closeReview(); setWorkflowView('library'); await loadPlans();
       if (stamp === generation) status('Reviewed plan saved. No tests were run.');
     }
   } catch {
@@ -717,6 +759,7 @@ async function loadJobs(append = false) {
 }
 $('older-jobs').addEventListener('click', () => { void loadJobs(true); });
 async function openExecution(plan) {
+  closePlanInspection(false); setWorkflowView('execution');
   closeReview(); closeExecution(); executionPlan = plan; $('execution-workspace').hidden = false;
   $('execution-compare-form').hidden = plan.suite_kind === 'discovery';
   $('execution-heading').focus(); executionStatus('Loading jobs…');
@@ -1066,6 +1109,7 @@ async function showResult(run, attemptId) {
       Object.assign(textElement('p', 'Attempt ' + attemptId + ' · commit ' + result.commit_sha), {className: 'identity-stamp'}),
       textElement('p', 'Cleanup confirmed: ' + result.cleanup_confirmed + ' · Reason: ' + (result.reason_code || 'none')),
       textElement('p', 'Phases: ' + result.events.map(event => event.phase).join(' → ')));
+    $('execution-result').append(outcomeChart(result.outcomes));
     for (const outcome of result.outcomes) {
       const test = executionPlan.tests.find(test => test.test_id === outcome.test_id);
       const row = textElement('p', (test?.title || outcome.test_id) + ': ' + outcome.status +
@@ -1149,7 +1193,7 @@ async function showResult(run, attemptId) {
   } catch { if (current()) executionStatus('Result unavailable. Refresh jobs to try again.'); }
 }
 $('queue-tests').addEventListener('click', () => { if (!$('queue-tests').disabled) changeJob('/jobs'); });
-$('close-execution').addEventListener('click', closeExecution);
+$('close-execution').addEventListener('click', () => { closeExecution(); setWorkflowView('library'); });
 $('refresh-jobs').addEventListener('click', async () => {
   if (!executionPlan || executionBusy) return;
   const stamp = generation, sequence = executionSequence;
@@ -1176,8 +1220,10 @@ $('plan-form').addEventListener('submit', async event => {
   clearPrivateAccess('private-plan-access');
   const stamp = generation; button.disabled = true; status('Planning repository…');
   try {
-    await api(isPrivate ? '/private-repositories/runs' : '/runs', {method: 'POST', body: JSON.stringify(payload)});
-    if (stamp === generation) { await loadPlans(); status('Plan saved. No tests were run.'); }
+    const created = await (await api(isPrivate ? '/private-repositories/runs' : '/runs', {method: 'POST', body: JSON.stringify(payload)})).json();
+    if (stamp === generation) {
+      if (!uuid.test(created.run_id) || typeof created.inventory?.repository !== 'string' || !/^[0-9a-f]{40}$/.test(created.inventory.commit_sha)) throw new Error();
+      chooseWorkflowPlan(created); await loadPlans(); status('Plan saved. No tests were run.'); }
   } catch (error) {
     if (stamp === generation) {
       if (error.httpStatus === 422) {

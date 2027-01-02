@@ -117,6 +117,64 @@ animation:atlas-enter 260ms ease-out both}
 #personal-plans>li{animation:atlas-enter 240ms ease-out both}
 #personal-plans>li:nth-child(2){animation-delay:30ms}
 #personal-plans>li:nth-child(3){animation-delay:60ms}}
+
+.workspace-navigation{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+position:sticky;top:0;z-index:5;gap:8px;background:#f5f6f1;padding:12px 0;margin:0 0 12px}
+.auth-shell .workspace-navigation button{margin:0;min-height:56px;justify-content:flex-start;
+font-size:13px;padding:12px 16px;gap:12px;border:1px solid #d4dfd3}
+.workspace-navigation button>span{font:11px var(--mono);opacity:.7}
+.auth-shell .workspace-navigation button[aria-current=step]{background:#19392f;
+color:#f5f7ef;border-color:#19392f}
+#workflow-context{grid-column:1/-1;margin:0 0 24px;padding:10px 14px;border-left:3px solid #b3c6a7;
+background:#edf3e8;overflow-wrap:anywhere;max-width:none}
+#plan-creation-status{grid-column:1/-1}
+#personal-plans>li[data-selected=true]{border-color:#6f9873;border-left:3px solid #23694f}
+#inspection-heading,#source-heading,#execution-heading,#workspace-heading{scroll-margin-top:100px}
+.module-map{border:1px solid #dce4dd;border-radius:12px;padding:20px;margin:24px 0;
+background:#f8faf5;min-width:0}
+.module-map h4{font-size:22px;letter-spacing:-.03em;margin:0 0 10px}
+.module-map p,.outcome-chart p{font-size:12px;line-height:1.7;color:#596a64}
+.graph-canvas{overflow:auto;max-width:100%;margin:16px 0;scrollbar-width:thin}
+.graph-canvas:focus-visible{outline:2px solid #23694f;outline-offset:3px}
+.graph-canvas svg{display:block;width:100%;min-width:520px;height:auto}
+.map-edge{fill:none;stroke:#a8bfa3;stroke-width:2}
+.map-node{fill:#fff;stroke:#cedcc7}.map-root{fill:#19392f}
+.map-title{fill:#243f2f;font:600 16px system-ui}
+.map-count{fill:#5c715e;font:13px system-ui}
+.map-root-title{fill:#f1f6e9;font:600 17px system-ui}
+.map-root-count{fill:#c6dcba;font:12px system-ui}
+.outcome-chart{background:#fff;padding:18px;border:1px solid #d6e1cd;border-radius:10px;
+margin:20px 0}.outcome-chart h5{font-size:16px;margin:0 0 16px}
+.outcome-chart-bar{display:flex;height:14px;border-radius:6px;overflow:hidden;background:#edf1e8}
+.chart-passed{background:#397959}.chart-failed{background:#aa5146}.chart-skipped{background:#96a18b}
+.outcome-chart dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:16px 0}
+.outcome-chart dt{text-transform:capitalize;font-size:12px;color:#596a64}
+.outcome-chart dd{font-size:24px;margin:4px 0 0;font-variant-numeric:tabular-nums}
+@media(min-width:1000px){
+#personal-workspace{grid-template-areas:'title title' 'intro intro' 'workflow workflow'
+'context context' 'notice notice' 'intake library' 'capacity capacity' 'detail detail'}
+#workspace-heading{grid-area:title}.workspace-intro{grid-area:intro}
+.workspace-navigation{grid-area:workflow}#workflow-context{grid-area:context}
+#plan-creation-status{grid-area:notice}#plan-form{grid-area:intake}
+.plan-collection{grid-area:library}#personal-storage{grid-area:capacity}
+#plan-inspection,#source-review,#execution-workspace{grid-area:detail}
+#personal-workspace[data-view]:not([data-view=library]){
+grid-template-columns:minmax(280px,.65fr) minmax(0,1.35fr);
+grid-template-areas:'title title' 'intro intro' 'workflow workflow' 'context context'
+'notice notice' 'library detail' 'capacity capacity'}
+#personal-workspace[data-view]:not([data-view=library]) #plan-form{display:none}
+#personal-workspace[data-view]:not([data-view=library]) .plan-collection{position:sticky;top:88px}
+#personal-workspace[data-view]:not([data-view=library]) #personal-plans{
+max-height:65vh;overflow-y:auto;scrollbar-width:thin}
+#personal-workspace[data-view]:not([data-view=library]) #source-review,
+#personal-workspace[data-view]:not([data-view=library]) #execution-workspace,
+#personal-workspace[data-view]:not([data-view=library]) #plan-inspection{margin-top:0}}
+@media(max-width:680px){.workspace-navigation{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.auth-shell .workspace-navigation button{font-size:12px;padding:10px;gap:8px;min-height:46px}
+#inspection-heading,#source-heading,#execution-heading,#workspace-heading{scroll-margin-top:130px}
+.module-map{padding:14px}.outcome-chart{padding:14px}
+#personal-workspace[data-view]:not([data-view=library]) #personal-plans{
+max-height:280px;overflow:auto}}
 @media(prefers-reduced-motion:reduce){.auth-shell *{animation:none!important;
 transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:999px){.auth-shell{gap:28px}.auth-shell .account-intro{padding:30px}
