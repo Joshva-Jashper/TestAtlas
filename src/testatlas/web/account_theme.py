@@ -198,4 +198,149 @@ body.workspace-open .account-intro>p:not(.account-wordmark){display:none}
 #ai-proposal-form{padding:4px 14px 14px}.analysis-method{padding:12px}
 .auth-shell .row-actions button{min-height:44px}
 #personal-storage{padding:18px}}
+
+/* The signed-in workspace uses a task rail and one focused work surface. */
+body.workspace-open{background:#f3f5f8;--ink:#172b41;--muted:#607186;
+--line:#dce3eb;--accent:#176f60;--soft:#edf4f3}
+body.workspace-open .auth-shell{max-width:1680px;margin:0 auto;padding:28px 32px 48px}
+body.workspace-open .account-intro{display:none}
+body.workspace-open .auth-shell>.panel{border:0;box-shadow:none;border-radius:0}
+body.workspace-open #account-status{margin:0 0 18px 264px}
+#personal-workspace{min-width:0}
+#personal-workspace>h2{color:#172b41;font-size:clamp(28px,2.6vw,38px);margin:4px 0 0}
+.workspace-intro{color:#607186;margin:8px 0 22px;max-width:none}
+.workspace-sidebar{background:#152c3b;color:#dce7ed;border-radius:18px;padding:24px 16px;
+min-width:0;box-shadow:0 10px 32px #152c3b0a}
+.sidebar-brand{display:flex;gap:12px;align-items:center;padding:0 10px 24px}
+.sidebar-brand strong{font-size:20px;letter-spacing:-.04em;color:#fff}
+.sidebar-brand small{display:block;font-size:11px;color:#9db6c3;margin-top:3px}
+.qa-symbol{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;
+background:#c2f0d8;color:#17624c;font-size:24px;font-weight:600;flex:none}
+.sidebar-label{font:10px var(--mono);letter-spacing:.1em;color:#9bb2bf;
+line-height:1.6;margin:12px 10px}
+.workspace-navigation{display:flex;flex-direction:column;position:static;gap:6px;
+background:transparent;margin:0;padding:0}
+.auth-shell .workspace-navigation button{position:relative;display:flex;align-items:center;
+width:100%;min-height:48px;border:1px solid transparent;border-radius:10px;
+background:transparent;color:#d2dfe8;font-size:13px;gap:12px;padding:12px;margin:0;
+box-shadow:none;text-align:left;line-height:1.5;white-space:normal}
+.auth-shell .workspace-navigation button:not(:disabled):hover{background:#243e4e;
+color:#fff;border-color:#3d5867;transform:none;box-shadow:none}
+.auth-shell .workspace-navigation button[aria-current=step]{background:#d2efdf;
+color:#123c33;border-color:#d2efdf;font-weight:650;box-shadow:0 3px 12px #0000000a}
+.auth-shell .workspace-navigation button:disabled{opacity:.55;cursor:not-allowed}
+.workspace-navigation button>span{display:grid;place-items:center;flex:none;width:24px;
+height:24px;border:1px solid currentColor;border-radius:7px;font-size:10px;opacity:.7}
+.sidebar-context{margin:24px 0 20px;padding:16px 10px;border-top:1px solid #36505e}
+.sidebar-context .sidebar-label{margin:0 0 8px}
+.sidebar-context #workflow-context{background:transparent;border:0;padding:0;margin:0;
+color:#ebf3f7;font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+.sidebar-hint{color:#a6bdc9;font-size:11px;line-height:1.8;margin:12px 0 0}
+.auth-shell .workspace-sidebar #sign-out{position:static;display:block;width:100%;
+background:#213d4e;border:1px solid #3d5867;color:#fff;font-size:12px;margin:0}
+.auth-shell .workspace-sidebar #sign-out:hover{background:#305166}
+.workspace-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;
+background:#fff;border:1px solid #dce3eb;border-radius:14px;margin:0 0 24px;overflow:hidden}
+.workspace-metrics>div{padding:20px 24px;border-right:1px solid #e8edf2}
+.workspace-metrics>div:last-of-type{border:0}
+.workspace-metrics>div>span{display:block;font-size:12px;color:#607186}
+.workspace-metrics strong{display:block;font-size:30px;line-height:1.25;color:#172b41;
+font-weight:600;font-variant-numeric:tabular-nums;margin-top:8px;letter-spacing:-.04em}
+.workspace-metrics>p{grid-column:1/-1;display:flex;align-items:center;gap:8px;
+margin:0;padding:10px 24px;background:#f8fafc;border-top:1px solid #e8edf2;
+color:#526779;font-size:11px;line-height:1.6}
+.qa-dot{width:6px;height:6px;background:#397f70;border-radius:50%;flex:none}
+.setup-guide{background:#fff;border:1px solid #dce3eb;border-radius:16px;padding:32px}
+.setup-guide h3{font-size:28px;letter-spacing:-.035em;margin:12px 0;color:#172b41}
+.setup-guide p,.setup-guide li{color:#607186;line-height:1.8;font-size:13px}
+.setup-guide ol{padding-left:20px;margin:24px 0}.setup-guide li{padding:6px 0}
+#plan-form,.plan-collection,#source-review,#execution-workspace,#plan-inspection,
+#personal-storage{border-color:#dce3eb;box-shadow:0 3px 16px #1f344004}
+.workspace-label,.dossier-label{color:#607186}
+.repository-name{color:#172b41}.repository-facts{color:#607186;border-color:#e5ebf1}
+#personal-plans>li[data-selected=true]{border-color:#8cbdae;border-left-color:#176f60}
+#personal-plans>li[data-selected=true] .repository-badge{background:#dff0e8;color:#256050}
+.generation-steps{display:flex;flex-wrap:wrap;gap:8px;list-style:none!important;
+padding:0!important;margin:24px 0;counter-reset:stage}
+.generation-steps li{display:flex;align-items:center;gap:8px;padding:8px 12px;
+border:1px solid #dce3eb;border-radius:8px;background:#f8fafc;color:#526779;font-size:11px}
+.generation-steps li:before{counter-increment:stage;content:counter(stage);
+display:grid;place-items:center;width:20px;height:20px;border-radius:50%;
+background:#e0eee9;color:#17624c;font-size:10px}
+#ai-proposal-form{background:#f2f8f6;border:1px solid #9ec7b9;border-top:3px solid #176f60;
+padding:22px 24px;margin-top:24px;box-shadow:0 5px 20px #176f6005}
+#ai-proposal-form h4{font-size:24px;letter-spacing:-.035em;color:#163e35;margin:0 0 12px}
+#ai-proposal-form legend{font-size:13px;color:#4c675d}
+#ai-proposal-form{max-width:none}
+#ai-proposal-form fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+gap:16px 20px}
+#ai-proposal-form fieldset>p,#ai-proposal-form .model-consent{grid-column:1/-1}
+#ai-proposal-form fieldset>label{margin:0;min-width:0}
+#ai-proposal-form fieldset input,#ai-proposal-form fieldset select{width:100%}
+#ai-proposal-form .model-consent{display:flex;align-items:flex-start;gap:8px;line-height:1.7}
+#ai-proposal-form .model-consent input{width:18px;min-height:18px;flex:none;margin:2px 0 0}
+#ai-proposal-form #generate-proposals{justify-self:start;margin:0;grid-column:1/-1}
+#ai-setup-note{border-left:3px solid #78a998;padding:10px 14px;background:#e5f0eb;
+font-size:13px;line-height:1.7;color:#305a4d}
+.execution-guide{padding:16px 18px;border:1px solid #d9e4ef;border-radius:10px;
+background:#f3f7fb;color:#526779;font-size:13px;line-height:1.8}
+#source-heading,#execution-heading,#inspection-heading,#model-settings-heading,
+#model-start-heading{scroll-margin-top:32px;outline-offset:6px}
+#personal-workspace[data-view=storage] #plan-form,
+#personal-workspace[data-view=storage] .plan-collection,
+#personal-workspace[data-view=model] #plan-form,
+#personal-workspace[data-view=model] .plan-collection{display:none}
+@media(min-width:1000px){
+body.workspace-open #personal-workspace{display:grid;position:relative;
+grid-template-columns:240px minmax(0,.85fr) minmax(0,1.15fr);gap:0 24px;
+grid-template-areas:'sidebar title title' 'sidebar intro intro' 'sidebar metrics metrics'
+'sidebar notice notice' 'sidebar intake library' 'sidebar capacity capacity' 'sidebar guide guide';
+align-items:start}
+.workspace-sidebar{grid-area:sidebar;position:sticky;top:24px;max-height:calc(100vh - 48px);
+overflow:auto;scrollbar-width:thin}
+#personal-workspace>#workspace-heading{grid-area:title}
+#personal-workspace>.workspace-intro{grid-area:intro}
+.workspace-metrics{grid-area:metrics}#model-start{grid-area:guide}
+#plan-creation-status{grid-area:notice}#plan-form{grid-area:intake}
+.plan-collection{grid-area:library}#personal-storage{grid-area:capacity;margin-top:24px}
+#personal-workspace[data-view]:not([data-view=library]){
+grid-template-columns:240px minmax(0,1fr);
+grid-template-areas:'sidebar title' 'sidebar intro' 'sidebar metrics' 'sidebar notice'
+'sidebar guide' 'sidebar detail' 'sidebar capacity'}
+#personal-workspace[data-view]:not([data-view=library]) .plan-collection{display:none}
+#source-review,#execution-workspace,#plan-inspection{grid-area:detail;margin-top:0}
+#personal-workspace[data-view=storage]:not([data-view=library]) #personal-storage{
+display:block;margin-top:0}
+#personal-workspace[data-view]:not([data-view=library]) #source-review,
+#personal-workspace[data-view]:not([data-view=library]) #execution-workspace,
+#personal-workspace[data-view]:not([data-view=library]) #plan-inspection{margin-top:0}}
+@media(max-width:999px){
+body.workspace-open .auth-shell{padding:20px}
+body.workspace-open #account-status{margin:0 0 16px}
+.workspace-sidebar{margin:0 0 24px;padding:16px;border-radius:14px}
+.sidebar-brand{padding:0 4px 12px}.sidebar-label{margin:8px 4px}
+.workspace-navigation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.auth-shell .workspace-navigation button{min-height:48px;padding:10px;font-size:12px;gap:8px}
+.sidebar-context{padding:12px 4px 0;margin:16px 0}.sidebar-hint{display:none}
+.auth-shell .workspace-sidebar #sign-out{width:auto;min-height:40px;padding:8px 16px}
+.workspace-metrics{margin-bottom:20px}
+#personal-workspace[data-view]:not([data-view=library]) #plan-form,
+#personal-workspace[data-view]:not([data-view=library]) .plan-collection{display:none}
+#source-review,#execution-workspace,#plan-inspection{margin-top:0}}
+@media(max-width:560px){
+body.workspace-open .auth-shell{padding:16px 12px 32px}
+.workspace-navigation{grid-template-columns:repeat(2,minmax(0,1fr))}
+.workspace-sidebar{padding:14px}.workspace-metrics>div{padding:16px 12px}
+.workspace-metrics>div>span{font-size:10px}.workspace-metrics strong{font-size:26px}
+.workspace-metrics>p{padding:10px 12px}.setup-guide{padding:20px}
+#ai-proposal-form{padding:18px 14px}#ai-proposal-form h4{font-size:22px}
+#ai-proposal-form fieldset{grid-template-columns:minmax(0,1fr)}
+.generation-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.generation-steps li{padding:8px;font-size:10px;gap:6px}
+#source-heading,#execution-heading,#inspection-heading{font-size:25px}}
+@media(prefers-reduced-motion:no-preference){
+.workspace-sidebar{animation:atlas-enter 320ms ease-out both}
+.workspace-metrics{animation:atlas-enter 360ms ease-out both}
+.setup-guide:not([hidden]){animation:atlas-enter 240ms ease-out both}
+.auth-shell .workspace-navigation button{transition:background-color 150ms,color 150ms}}
 """

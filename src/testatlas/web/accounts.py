@@ -367,19 +367,46 @@ maxlength="256" autocomplete="new-password"></label>
 <p class="account-note">Your session stays in this tab. Reloading requires signing in again.</p>
 </div><section id="personal-workspace" hidden>
 <h2 id="workspace-heading" tabindex="-1">Your test workspace</h2>
-<p class="workspace-intro">Your repositories, reviewed checks and execution evidence
-in one place.</p>
+<p class="workspace-intro">Connect your code. Design meaningful checks.
+Follow every run to its evidence.</p>
+<aside class="workspace-sidebar" aria-label="Workspace sidebar">
+<div class="sidebar-brand"><span class="qa-symbol" aria-hidden="true">✓</span>
+<div><strong>TestAtlas</strong><small>QA workspace</small></div></div>
+<p class="sidebar-label">BUILD YOUR TEST RUN</p>
 <nav class="workspace-navigation" aria-label="Repository workflow">
-<button type="button" data-workflow="library" aria-current="step">
+<button type="button" data-workflow="library" aria-current="step" aria-controls="plan-form">
 <span aria-hidden="true">01</span>Repositories</button>
-<button type="button" data-workflow="modules" disabled>
+<button type="button" data-workflow="modules" aria-controls="plan-inspection" disabled>
 <span aria-hidden="true">02</span>Module map</button>
-<button type="button" data-workflow="design" disabled>
-<span aria-hidden="true">03</span>Generate tests</button>
-<button type="button" data-workflow="execution" disabled>
-<span aria-hidden="true">04</span>Run &amp; evidence</button></nav>
+<button type="button" data-workflow="model" aria-controls="source-review model-start">
+<span aria-hidden="true">03</span>Model &amp; API key</button>
+<button type="button" data-workflow="design" aria-controls="source-review" disabled>
+<span aria-hidden="true">04</span>Generate tests</button>
+<button type="button" data-workflow="execution" aria-controls="execution-workspace" disabled>
+<span aria-hidden="true">05</span>Run &amp; evidence</button>
+<button type="button" data-workflow="storage" aria-controls="personal-storage">
+<span aria-hidden="true">06</span>Evidence storage</button></nav>
+<div class="sidebar-context"><p class="sidebar-label">CURRENT REPOSITORY</p>
 <p id="workflow-context" class="account-note">Connect a repository to begin.</p>
-<button type="button" id="sign-out">Sign out</button>
+<p class="sidebar-hint">Choose a saved plan to unlock its module map, generation and runs.</p></div>
+<button type="button" id="sign-out">Sign out</button></aside>
+<section class="workspace-metrics" aria-label="Selected plan overview">
+<div><span>Plans loaded</span><strong id="metric-plans">0</strong></div>
+<div><span>Mapped modules</span><strong id="metric-modules">—</strong></div>
+<div><span>Saved checks</span><strong id="metric-checks">—</strong></div>
+<p><span class="qa-dot" aria-hidden="true"></span>
+<span id="selection-status">Connect your first repository</span></p>
+</section>
+<section id="model-start" class="setup-guide" hidden aria-labelledby="model-start-heading">
+<span class="workspace-label">Your model, your key</span>
+<h3 id="model-start-heading" tabindex="-1">Bring your AI model</h3>
+<p>Choose a repository first. Its model setup includes a provider, exact model ID and API key.</p>
+<ol><li>Connect a public or private GitHub repository.</li>
+<li>Open Model &amp; API key and analyze the pinned source.</li>
+<li>Enter your key, generate proposals, then review the checks before saving.</li></ol>
+<p class="account-note">Keys are used for one request and cleared when you leave source review.
+Running tests requires a separate assigned Docker worker.</p>
+<button type="button" id="model-connect-repository">Connect a repository</button></section>
 <p id="plan-creation-status" class="account-note" hidden>Repository intake is disabled
 by the workspace operator.
 You can still open saved plans once storage is available.</p>
@@ -432,7 +459,11 @@ outcomes remain available after evidence expires. Backup retention is separate.<
 <div id="inspection-content"></div></section>
 <section id="source-review" hidden aria-labelledby="source-heading">
 <p class="dossier-label">01 / Source dossier</p>
-<h3 id="source-heading" tabindex="-1">Review pinned source</h3>
+<h3 id="source-heading" tabindex="-1">Generate tests from source</h3>
+<p class="section-description">Analyze the saved commit, connect your model,
+then review its proposed checks.</p>
+<ol class="generation-steps" aria-label="Test generation steps"><li>Analyze source</li>
+<li>Connect model &amp; key</li><li>Generate &amp; review</li><li>Save test plan</li></ol>
 <p id="source-status" role="status" aria-live="polite"></p>
 <p class="account-note">Analysis reads the saved commit. Analyzing again replaces its saved
 proposals. Compiling creates a new plan; it does not run tests.</p>
@@ -444,27 +475,29 @@ I authorize reading private source and saving its analysis.</label>
 <p class="account-note">Saved reviews do not need a token to view or compile.
 New source reads require a fresh request-only credential.</p></fieldset>
 <button type="button" id="reload-source">Reload saved review</button>
-<button type="button" id="analyze-source">Analyze pinned source</button>
 <button type="button" id="close-source-review">Close review</button>
 <p class="analysis-method"><strong>Source review, then optional AI</strong>
 Analyze pinned source uses supported parsing rules. Generate AI proposals sends the saved
 analysis to the provider and model you choose below. Neither step runs tests.</p>
-<form id="ai-proposal-form" hidden><fieldset id="ai-fields" disabled>
-<legend>Generate test proposals · Your model, your key</legend>
+<form id="ai-proposal-form" hidden>
+<h4 id="model-settings-heading" tabindex="-1">Model &amp; API key</h4>
 <p id="ai-setup-note" class="account-note">Analyze pinned source to enable your model inputs.</p>
+<button type="button" id="analyze-source">Analyze pinned source</button>
+<fieldset id="ai-fields" disabled><legend>Connect your model</legend>
 <p class="account-note">Send this saved analysis, including its source excerpts, to your chosen
 provider. This can include private repository content. Your API key is used only for this
 request. Model proposals still need your review; no tests run here.</p>
-<label for="ai-provider">AI provider</label><select id="ai-provider" required></select>
+<div class="model-field"><label for="ai-provider">AI provider</label>
+<select id="ai-provider" required></select></div>
 <label>Exact model ID<input id="ai-model" required maxlength="200" spellcheck="false"
 autocomplete="off"></label>
-<label for="ai-format">API format</label><select id="ai-format">
+<div class="model-field"><label for="ai-format">API format</label><select id="ai-format">
 <option value="default">Provider default</option>
 <option value="chat">Chat completions</option><option value="responses">Responses</option>
-</select>
+</select></div>
 <label>Provider API key<input type="password" id="ai-key" required maxlength="8192"
 autocomplete="off" spellcheck="false"></label>
-<label><input type="checkbox" id="ai-consent" required>
+<label class="model-consent"><input type="checkbox" id="ai-consent" required>
 I authorize sharing this saved analysis with the selected AI provider.</label>
 <button id="generate-proposals">Generate AI proposals</button></fieldset></form>
 <p id="source-summary"></p><ul id="source-files"></ul><ul id="source-warnings"></ul>
@@ -479,7 +512,9 @@ I reviewed the selected expectations and their source evidence.</label>
 <button id="compile-source" disabled>Save reviewed plan</button></form>
 </section><section id="execution-workspace" hidden aria-labelledby="execution-heading">
 <p class="dossier-label">02 / Execution ledger</p>
-<h3 id="execution-heading" tabindex="-1">Execution jobs</h3>
+<h3 id="execution-heading" tabindex="-1">Run tests &amp; inspect evidence</h3>
+<p class="execution-guide">Your model designs checks. Your assigned Docker worker runs them.
+Check worker availability below, then queue a saved test plan and follow its recorded outcome.</p>
 <p class="analysis-method"><strong>Run saved tests here</strong>Queue tests sends the selected
 plan to your assigned worker. Worker status and saved history appear below. Credentials for
 private execution belong in Review worker requirements, not in the AI model form.</p>
