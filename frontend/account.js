@@ -43,6 +43,17 @@ let workflowPlan = null;
 function setWorkflowView(view) {
   $('personal-workspace').dataset.view = view;
   $('model-start').hidden = view !== 'model' || Boolean(workflowPlan);
+  const screens = {
+    library: ['Your repositories.', 'Start with a GitHub repository. We’ll map its source before you design or run checks.'],
+    modules: ['Explore your code.', 'Browse the saved modules, search by file, and see where checks are still missing.'],
+    model: ['Your model. Your key.', 'Analyze the source, choose your provider, and connect the model you want to use.'],
+    design: ['Build your test plan.', 'Generate proposals, review their expectations, and save the checks you want to run.'],
+    execution: ['Run. Review. Resolve.', 'Check your worker, run a reviewed plan, and investigate its recorded results.'],
+    storage: ['Your evidence library.', 'Review account storage and keep the evidence that matters.'],
+  };
+  const [heading, description] = screens[view] || screens.library;
+  $('workspace-heading').textContent = heading;
+  $('workspace-intro').textContent = description;
   for (const button of document.querySelectorAll('[data-workflow]')) {
     if (button.dataset.workflow === view) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
@@ -88,6 +99,9 @@ for (const button of document.querySelectorAll('[data-workflow]')) {
 }
 $('model-connect-repository').addEventListener('click', () => {
   setWorkflowView('library'); $('plan-form').elements.repository_url.focus();
+});
+$('inspection-continue').addEventListener('click', () => {
+  document.querySelector('[data-workflow=model]').click();
 });
 
 async function boundedFetch(input, options = {}) {
@@ -275,7 +289,7 @@ window.addEventListener('message', async event => {
     if (oauth === flow) await stopOAuth(null, false);
   } catch { if (oauth === flow) await stopOAuth('Provider identity could not be verified. Please sign in again.'); }
 });
-async function api(path, options = {}, allowMissing = false, worker = false) {
+async function api(path, options = {}, allowMissing = false, worker = false, timeout = 100000) {
   if (worker && !uuid.test(accountOwner || "")) throw new Error("Verified worker identity unavailable.");
   const base = worker ? "/workers/" + accountOwner + "/api/worker/v1" : "/api/v2";
   const current = client, stamp = generation;
@@ -287,7 +301,7 @@ async function api(path, options = {}, allowMissing = false, worker = false) {
     throw new Error('Sign in again to continue.');
   }
   const controller = new AbortController(); pending.add(controller);
-  const timer = setTimeout(() => controller.abort(), 100000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(base + path, {...options, signal: controller.signal,
       credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
@@ -363,7 +377,7 @@ function closePlanInspection(restoreFocus = true) {
   if (restoreFocus && inspectionOpener?.isConnected && !$('personal-workspace').hidden) inspectionOpener.focus();
   inspectionOpener = null;
 }
-async function openPlanInspection(run, opener = null) {
+async function openPlanInspection(run, opener = null, refresh = false) {
   closeReview(); closeExecution(); setWorkflowView('modules');
   const stamp = generation, sequence = ++inspectionSequence;
   const current = () => stamp === generation && sequence === inspectionSequence;
@@ -372,11 +386,16 @@ async function openPlanInspection(run, opener = null) {
   $('inspection-content').replaceChildren(); $('inspection-status').textContent = 'Loading saved plan…';
   $('reload-inspection').disabled = true; $('inspection-heading').focus();
   try {
-    const plan = await (await api('/runs/' + run)).json();
+    // The authenticated library already supplies complete immutable plan snapshots.
+    // Reuse this session's selected snapshot; only Reload plan needs another read.
+    const cached = !refresh && workflowPlan?.run_id === run ? workflowPlan : null;
+    const plan = cached || await (await api('/runs/' + run, {}, false, false, 12000)).json();
     if (!current()) return;
     if (plan.run_id !== run) throw new Error();
     renderPlanInspection(plan, $('inspection-content'));
-    $('inspection-status').textContent = 'Saved plan loaded. No source was fetched and no tests were run.';
+    $('inspection-status').textContent = cached ?
+      'Saved plan loaded from this session. Reload plan to check the latest saved copy. No tests were run.' :
+      'Saved plan loaded. No source was fetched and no tests were run.';
   } catch {
     if (current()) {
       $('inspection-content').replaceChildren();
@@ -385,7 +404,7 @@ async function openPlanInspection(run, opener = null) {
   } finally { if (current()) $('reload-inspection').disabled = false; }
 }
 $('close-inspection').addEventListener('click', () => { setWorkflowView('library'); closePlanInspection(); });
-$('reload-inspection').addEventListener('click', () => { if (inspectionRun && !$('reload-inspection').disabled) void openPlanInspection(inspectionRun); });
+$('reload-inspection').addEventListener('click', () => { if (inspectionRun && !$('reload-inspection').disabled) void openPlanInspection(inspectionRun, null, true); });
 let sourceProviders = [];
 let reviewPlan = null, reviewRun = null, revision = null, reviewSequence = 0, sourceBusy = false;
 const sourceStatus = message => { $('source-status').textContent = message; };
@@ -464,7 +483,13 @@ function renderReview(data) {
   sourceStatus(preview.cases.some(item => item.supported) ?
     'Select up to 25 supported checks, then confirm your review.' : 'No supported checks. These observations need manual test design.');
 }
-async function openReview(plan, view = 'design') {
+async function openReview(plan, view = 'design', refresh = false) {
+  if (!refresh && reviewRun === plan.run_id && !$('source-review').hidden) {
+    setWorkflowView(view);
+    $('source-heading').textContent = view === 'model' ? 'Connect your AI model' : 'Generate tests from source';
+    (view === 'model' ? $('model-settings-heading') : $('review-proposals-heading')).focus();
+    return;
+  }
   closePlanInspection(false); setWorkflowView(view); closeExecution();
   closeReview(); reviewPlan = plan; reviewRun = plan.run_id; $('source-review').hidden = false;
   $('ai-proposal-form').hidden = false;
@@ -497,7 +522,7 @@ async function openReview(plan, view = 'design') {
   finally { if (currentReview(stamp, sequence)) $('analyze-source').disabled = sourceBusy || !config.plan_creation_enabled; }
 }
 $('close-source-review').addEventListener('click', () => { closeReview(); setWorkflowView('library'); });
-$('reload-source').addEventListener('click', () => { if (reviewPlan && !sourceBusy) openReview(reviewPlan); });
+$('reload-source').addEventListener('click', () => { if (reviewPlan && !sourceBusy) openReview(reviewPlan, $('personal-workspace').dataset.view, true); });
 $('source-reviewed').addEventListener('change', compilationControls);
 $('analyze-source').addEventListener('click', async () => {
   if (!reviewRun || sourceBusy || !config.plan_creation_enabled) return;
@@ -514,7 +539,7 @@ $('analyze-source').addEventListener('click', async () => {
   $('source-summary').textContent = ''; sourceStatus('Reading pinned source…');
   try {
     const data = await (await api('/runs/' + reviewRun + (isPrivate ? '/private-source-review' : '/source-review'), {method: 'POST', body: JSON.stringify(payload)})).json();
-    if (currentReview(stamp, sequence)) renderReview(data);
+    if (currentReview(stamp, sequence)) { renderReview(data); $('model-settings-heading').focus(); }
   } catch { if (currentReview(stamp, sequence)) sourceStatus(isPrivate ? 'Private source refresh unavailable. Reload the saved review or re-enter access.' : 'Source analysis unavailable. Please try again.'); }
   finally {
     if (currentReview(stamp, sequence)) {
@@ -548,7 +573,7 @@ $('ai-proposal-form').addEventListener('submit', async event => {
     const response = await api('/runs/' + run + '/source-proposals', {method: 'POST', body: JSON.stringify(payload)});
     if (!currentReview(stamp, sequence)) return;
     const data = await response.json();
-    if (currentReview(stamp, sequence)) renderReview(data);
+    if (currentReview(stamp, sequence)) { renderReview(data); $('review-proposals-heading').focus(); }
   } catch {
     if (currentReview(stamp, sequence)) sourceStatus('AI proposals unavailable. Reload the saved review before trying again.');
   } finally {
@@ -589,6 +614,7 @@ async function openWorkspace(stamp) {
   if (stamp !== generation) return;
   if (!uuid.test(identity.user_id)) throw new Error('Identity verification unavailable.');
   accountOwner = identity.user_id;
+  setWorkflowView('library');
   $('account-forms').hidden = true; $('personal-workspace').hidden = false;
   document.body.classList.add('workspace-open');
   $('plan-form').hidden = !config.plan_creation_enabled;

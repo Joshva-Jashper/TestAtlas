@@ -50,6 +50,17 @@ export function renderPlanInspection(plan, target) {
   }
   fragment.append(metrics);
   const setup = document.createElement('details'); setup.id = 'inspection-setup';
+  if (plan.setup.status !== 'ready') {
+    const note = document.createElement('aside'); note.className = 'setup-admission-note';
+    note.setAttribute('role', 'note');
+    note.append(text('strong', 'Execution setup required'),
+      text('p', plan.setup.blockers[0] || 'This repository needs a supported setup profile before execution.'),
+      text('p', 'You can explore modules and review test proposals. Automated execution still needs a supported setup and an assigned worker.'));
+    const explain = text('button', 'Review setup requirements'); explain.type = 'button';
+    explain.setAttribute('aria-controls', setup.id);
+    explain.addEventListener('click', () => { setup.open = true; setup.querySelector('summary').focus(); });
+    note.append(explain); fragment.append(note);
+  }
   setup.append(text('summary', 'Setup inference: ' + plan.setup.status),
     text('p', 'Setup inference does not verify installed dependencies, worker readiness or execution admission. Commands below are saved declarations; inspecting does not run them.'));
   const facts = document.createElement('dl'); facts.className = 'inspection-facts';
@@ -89,6 +100,7 @@ export function renderPlanInspection(plan, target) {
   const heading = text('h4', 'Matching modules'); heading.tabIndex = -1;
   const status = document.createElement('p'); status.id = 'inspection-module-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const list = document.createElement('ul'); list.id = 'inspection-modules';
+  list.tabIndex = 0; list.setAttribute('aria-label', 'Matching module list');
   const controls = document.createElement('div'); controls.className = 'row-actions';
   const previous = text('button', 'Previous modules'), next = text('button', 'Next modules'); previous.type = next.type = 'button';
   controls.append(previous, next);
