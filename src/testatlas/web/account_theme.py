@@ -102,6 +102,8 @@ padding:4px 18px 18px;margin:24px 0}
 #personal-storage{border-color:#dce4dd;border-radius:12px;padding:20px 24px;background:#fff}
 #personal-storage>summary{font-size:14px}
 #execution-result{background:#f4f8ef;border-color:#c6d6bc;border-top-color:#23694f}
+#repository-url-error{color:#963e32;background:#fff4ef;border-left:3px solid #b45e46;
+padding:12px 14px;border-radius:6px;line-height:1.7}
 #personal-plans[aria-busy=true]:empty:before{content:"Loading saved plans…";
 display:block;padding:24px;color:#68796c;font-size:13px}
 @keyframes atlas-enter{from{opacity:0;transform:translateY(10px)}

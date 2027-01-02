@@ -242,7 +242,10 @@ async function api(path, options = {}, allowMissing = false, worker = false) {
       clearWorkspace(); await discardClient(); status('Session ended. Sign in again.');
       throw new Error('Session ended. Sign in again.');
     }
-    if (!response.ok && !(allowMissing && response.status === 404)) throw new Error(response.status === 404 ? 'Saved plan unavailable.' : 'Workspace unavailable. Please try again.');
+    if (!response.ok && !(allowMissing && response.status === 404)) {
+      const failure = new Error(response.status === 404 ? 'Saved plan unavailable.' : 'Workspace unavailable. Please try again.');
+      failure.httpStatus = response.status; throw failure;
+    }
     return response;
   } finally { clearTimeout(timer); pending.delete(controller); }
 }
@@ -1155,6 +1158,12 @@ $('refresh-jobs').addEventListener('click', async () => {
   })()]);
 });
 
+function clearRepositoryError() {
+  $('repository-url-error').hidden = true; $('repository-url-error').textContent = '';
+  $('plan-form').elements.repository_url.removeAttribute('aria-invalid');
+}
+$('plan-form').addEventListener('input', clearRepositoryError);
+$('plan-form').addEventListener('reset', clearRepositoryError);
 $('plan-form').addEventListener('submit', async event => {
   event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button:not([type=button])');
   if (!form.reportValidity() || button.disabled) return;
@@ -1170,7 +1179,14 @@ $('plan-form').addEventListener('submit', async event => {
     await api(isPrivate ? '/private-repositories/runs' : '/runs', {method: 'POST', body: JSON.stringify(payload)});
     if (stamp === generation) { await loadPlans(); status('Plan saved. No tests were run.'); }
   } catch (error) {
-    if (stamp === generation) status(isPrivate ? 'Private intake unavailable. Check repository access and consent, then try again.' : error.message);
+    if (stamp === generation) {
+      if (error.httpStatus === 422) {
+        const message = isPrivate ? 'Private repository request rejected. Check the plain HTTPS GitHub URL, token and required consent.' : 'Repository request rejected. Paste only an HTTPS GitHub repository URL, such as https://github.com/owner/repository, without labels, parentheses or extra text.';
+        $('repository-url-error').textContent = message; $('repository-url-error').hidden = false;
+        if (!isPrivate) form.elements.repository_url.setAttribute('aria-invalid', 'true');
+        status('Repository request rejected. Check the intake details below.');
+      } else status(isPrivate ? 'Private intake unavailable. Check repository access and consent, then try again.' : error.message);
+    }
   } finally { button.disabled = false; }
 });
 (async () => {

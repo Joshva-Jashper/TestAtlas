@@ -118,7 +118,26 @@ def account_browser(tmp_path, launch_dashboard_browser):
         state["github_reads"].append(request.url.path)
         if request.url.path.startswith("/repos/example/vault"):
             return private_app.state.github_transport.handle_request(request)
+        if request.url.path == "/repos/example/fixture":
+            return httpx.Response(
+                200,
+                json={
+                    "id": 1,
+                    "name": "fixture",
+                    "full_name": "example/fixture",
+                    "html_url": "https://github.com/example/fixture",
+                    "default_branch": "main",
+                    "private": False,
+                    "size": 1,
+                },
+            )
         assert "/repos/example/fixture/" in request.url.path
+        if request.url.path.endswith("/commits"):
+            assert request.url.params["sha"] == "main"
+            return httpx.Response(200, json=[{"sha": "a" * 40}])
+        if request.url.path.endswith("/contents"):
+            assert request.url.params["ref"] == "a" * 40
+            return httpx.Response(200, json=[])
         if "/git/trees/" in request.url.path:
             assert request.url.path.endswith("a" * 40)
             return httpx.Response(
@@ -2380,3 +2399,33 @@ def test_empty_repository_library_is_explicit_and_cleared_on_signout(account_bro
     expect(page.locator("#personal-plans")).not_to_have_attribute("aria-busy", "true")
     page.get_by_role("button", name="Sign out", exact=True).click()
     expect(page.locator("#plans-empty")).to_be_hidden()
+
+
+def test_rejected_repository_url_has_actionable_error_and_can_be_corrected(account_browser):
+    from playwright.sync_api import expect
+
+    page, base, _, calls, _ = account_browser
+    login(page, base)
+    before = list(calls)
+    form = page.locator("#plan-form")
+    field = form.get_by_label("GitHub repository URL", exact=True)
+    field.fill("https://github.com/example/fixture (https://github.com/example/fixture)")
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/v2/runs") and response.request.method == "POST"
+    ) as rejected:
+        form.get_by_role("button", name="Create plan", exact=True).click()
+    assert rejected.value.status == 422
+    expect(page.locator("#repository-url-error")).to_contain_text("without labels, parentheses")
+    expect(field).to_have_attribute("aria-invalid", "true")
+    expect(page.get_by_role("status")).to_contain_text("Repository request rejected")
+    assert calls == before
+    field.fill("https://github.com/example/fixture")
+    expect(page.locator("#repository-url-error")).to_be_hidden()
+    expect(field).not_to_have_attribute("aria-invalid", "true")
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/v2/runs") and response.request.method == "POST"
+    ) as corrected:
+        form.get_by_role("button", name="Create plan", exact=True).click()
+    assert corrected.value.status == 201
+    expect(page.get_by_role("status")).to_have_text("Plan saved. No tests were run.")
+    expect(page.locator("#personal-plans li")).to_have_count(2)
