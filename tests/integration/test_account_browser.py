@@ -2023,6 +2023,7 @@ def test_plan_inspection_rejects_inconsistent_data_and_can_reload(account_browse
 
     page.route(pattern, inconsistent)
     page.get_by_role("button", name="Inspect plan", exact=True).click()
+    page.get_by_role("button", name="Reload plan", exact=True).click()
     expect(page.locator("#inspection-status")).to_contain_text("Plan inspection unavailable")
     expect(page.locator("#inspection-content")).to_be_empty()
     page.unroute(pattern, inconsistent)
@@ -2059,7 +2060,8 @@ def test_plan_inspection_empty_inventory_and_setup_blockers_are_explicit(account
         "No modules were discovered in this saved plan."
     )
     assert page.locator(".inspection-metrics dd").all_text_contents() == ["0", "0", "0"]
-    page.locator("#inspection-setup>summary").click()
+    expect(page.get_by_text("Execution setup required", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Review setup requirements", exact=True).click()
     expect(page.locator("#inspection-setup")).to_contain_text(
         "Missing controlled setup declaration."
     )
@@ -2084,6 +2086,7 @@ def test_late_plan_inspection_cannot_restore_closed_or_other_account_view(accoun
     page.route("**/api/v2/runs/" + str(plan.run_id), hold)
     opener = page.get_by_role("button", name="Inspect plan", exact=True)
     opener.click()
+    page.get_by_role("button", name="Reload plan", exact=True).click()
     expect(page.locator("#plan-inspection")).to_have_attribute("data-response-held", "true")
     page.get_by_role(
         "button", name="Close plan inspection" if action == "close" else "Sign out", exact=True
@@ -2133,6 +2136,7 @@ def test_old_plan_response_cannot_replace_a_new_selection(account_browser):
     page.locator('#personal-plans li[data-run-id="' + str(plan.run_id) + '"]').get_by_role(
         "button", name="Inspect plan", exact=True
     ).click()
+    page.get_by_role("button", name="Reload plan", exact=True).click()
     expect(page.locator("#plan-inspection")).to_have_attribute("data-response-held", "true")
     page.get_by_role("navigation", name="Repository workflow").get_by_role(
         "button", name="Repositories", exact=True
@@ -2481,6 +2485,11 @@ def test_workflow_navigation_exposes_model_inputs_module_map_and_execution(accou
     page.get_by_role("button", name="Analyze pinned source", exact=True).click()
     expect(page.locator("#ai-key")).to_be_enabled()
     page.get_by_label("Provider API key", exact=True).fill(MODEL_KEY)
+    nav.get_by_role("button", name="Model & API key", exact=True).click()
+    expect(page.get_by_label("Provider API key", exact=True)).to_have_value(MODEL_KEY)
+    nav.get_by_role("button", name="Generate tests", exact=True).click()
+    expect(page.locator("#review-proposals-heading")).to_be_focused()
+    expect(page.get_by_label("Provider API key", exact=True)).to_have_value(MODEL_KEY)
     nav.get_by_role("button", name="Module map", exact=True).click()
     expect(page.locator("#ai-key")).to_have_value("")
     nav.get_by_role("button", name="Run & evidence", exact=True).click()
@@ -2539,3 +2548,47 @@ def test_sidebar_model_setup_stays_visible_when_providers_fail(account_browser):
     )
     nav.get_by_role("button", name="Repositories", exact=True).click()
     expect(page.locator("#plan-form")).to_be_visible()
+
+
+def test_large_module_map_opens_without_another_database_request_and_refresh_times_out(
+    account_browser,
+):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, state = account_browser
+    _, plan = state["seed_inspection_fixture"](components=293)
+    login(page, base)
+    held = []
+
+    def hold(route):
+        held.append(route)
+        page.locator("#plan-inspection").evaluate("node => node.dataset.refreshHeld = 'true'")
+
+    page.route("**/api/v2/runs/" + str(plan.run_id), hold)
+    nav = page.get_by_role("navigation", name="Repository workflow")
+    nav.get_by_role("button", name="Module map", exact=True).click()
+    expect(page.locator("#inspection-status")).to_contain_text("loaded from this session")
+    expect(page.locator("#metric-modules")).to_have_text("299")
+    expect(page.locator("#inspection-modules>li")).to_have_count(25)
+    assert not held
+    if output := os.environ.get("TESTATLAS_DESIGN_OUTPUT"):
+        Path(output).mkdir(parents=True, exist_ok=True)
+        page.set_viewport_size({"width": 1440, "height": 1000})
+        page.evaluate("window.scrollTo(0, 0)")
+        page.screenshot(
+            path=str(Path(output) / "portfolio-workspace-module-map.png"),
+            full_page=True,
+            animations="disabled",
+        )
+    page.clock.install()
+    page.get_by_role("button", name="Reload plan", exact=True).click()
+    expect(page.locator("#plan-inspection")).to_have_attribute("data-refresh-held", "true")
+    page.clock.fast_forward(12001)
+    expect(page.locator("#inspection-status")).to_contain_text("Plan inspection unavailable")
+    expect(page.get_by_role("button", name="Reload plan", exact=True)).to_be_enabled()
+    held.pop().fulfill(json=plan.model_dump(mode="json"))
+    page.get_by_role("button", name="Next: connect your model →", exact=True).click()
+    expect(page.locator("#model-settings-heading")).to_be_focused()
+    expect(page.get_by_label("Provider API key", exact=True)).to_be_visible()

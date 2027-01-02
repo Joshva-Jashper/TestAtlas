@@ -366,9 +366,6 @@ maxlength="256" autocomplete="new-password"></label>
 <button disabled>Save new password</button><p><a href="/login">Cancel and sign in</a></p></form>
 <p class="account-note">Your session stays in this tab. Reloading requires signing in again.</p>
 </div><section id="personal-workspace" hidden>
-<h2 id="workspace-heading" tabindex="-1">Your test workspace</h2>
-<p class="workspace-intro">Connect your code. Design meaningful checks.
-Follow every run to its evidence.</p>
 <aside class="workspace-sidebar" aria-label="Workspace sidebar">
 <div class="sidebar-brand"><span class="qa-symbol" aria-hidden="true">✓</span>
 <div><strong>TestAtlas</strong><small>QA workspace</small></div></div>
@@ -388,8 +385,14 @@ Follow every run to its evidence.</p>
 <span aria-hidden="true">06</span>Evidence storage</button></nav>
 <div class="sidebar-context"><p class="sidebar-label">CURRENT REPOSITORY</p>
 <p id="workflow-context" class="account-note">Connect a repository to begin.</p>
-<p class="sidebar-hint">Choose a saved plan to unlock its module map, generation and runs.</p></div>
+<p class="sidebar-hint">Switch plans in Repositories. Your selected commit stays with you.</p></div>
 <button type="button" id="sign-out">Sign out</button></aside>
+<div class="workspace-main"><header class="workspace-header">
+<p class="workspace-eyebrow">TESTATLAS / QUALITY WORKSPACE</p>
+<h2 id="workspace-heading" tabindex="-1">Your repositories.</h2>
+<p id="workspace-intro" class="workspace-intro">Start with your source.
+Build checks you can trust.</p>
+</header>
 <section class="workspace-metrics" aria-label="Selected plan overview">
 <div><span>Plans loaded</span><strong id="metric-plans">0</strong></div>
 <div><span>Mapped modules</span><strong id="metric-modules">—</strong></div>
@@ -452,21 +455,26 @@ of old evidence.</p>
 outcomes remain available after evidence expires. Backup retention is separate.</p></details>
 <section id="plan-inspection" hidden aria-labelledby="inspection-heading">
 <p class="dossier-label">Plan / Saved definitions</p>
-<h3 id="inspection-heading" tabindex="-1">Inspect saved plan</h3>
+<h3 id="inspection-heading" tabindex="-1">Repository map</h3>
 <button type="button" id="reload-inspection">Reload plan</button>
 <button type="button" id="close-inspection">Close plan inspection</button>
 <p id="inspection-status" role="status" aria-live="polite"></p>
+<div class="workflow-continue"><p>Ready to design checks for this source?</p>
+<button type="button" id="inspection-continue">Next: connect your model →</button></div>
 <div id="inspection-content"></div></section>
 <section id="source-review" hidden aria-labelledby="source-heading">
-<p class="dossier-label">01 / Source dossier</p>
+<p class="dossier-label">TEST DESIGN / SOURCE TO CHECKS</p>
 <h3 id="source-heading" tabindex="-1">Generate tests from source</h3>
 <p class="section-description">Analyze the saved commit, connect your model,
 then review its proposed checks.</p>
 <ol class="generation-steps" aria-label="Test generation steps"><li>Analyze source</li>
 <li>Connect model &amp; key</li><li>Generate &amp; review</li><li>Save test plan</li></ol>
 <p id="source-status" role="status" aria-live="polite"></p>
+<details class="source-help"><summary>How source analysis and model generation work</summary>
 <p class="account-note">Analysis reads the saved commit. Analyzing again replaces its saved
 proposals. Compiling creates a new plan; it does not run tests.</p>
+<p>Source analysis uses parsing rules. Model generation sends the saved analysis to your
+chosen provider. Neither step executes tests.</p></details>
 <fieldset id="private-review-access" hidden disabled><legend>Refresh private source</legend>
 <label>GitHub token for source review<input type="password" id="review-github-token" required
 minlength="20" maxlength="512" autocomplete="off" spellcheck="false"></label>
@@ -477,16 +485,15 @@ New source reads require a fresh request-only credential.</p></fieldset>
 <button type="button" id="reload-source">Reload saved review</button>
 <button type="button" id="close-source-review">Close review</button>
 <p class="analysis-method"><strong>Source review, then optional AI</strong>
-Analyze pinned source uses supported parsing rules. Generate AI proposals sends the saved
-analysis to the provider and model you choose below. Neither step runs tests.</p>
+Analyze → connect your model → generate proposals → review and save.</p>
 <form id="ai-proposal-form" hidden>
 <h4 id="model-settings-heading" tabindex="-1">Model &amp; API key</h4>
 <p id="ai-setup-note" class="account-note">Analyze pinned source to enable your model inputs.</p>
 <button type="button" id="analyze-source">Analyze pinned source</button>
 <fieldset id="ai-fields" disabled><legend>Connect your model</legend>
-<p class="account-note">Send this saved analysis, including its source excerpts, to your chosen
-provider. This can include private repository content. Your API key is used only for this
-request. Model proposals still need your review; no tests run here.</p>
+<p class="account-note">Your key is used for this request only. Your chosen provider receives
+the saved analysis, including source excerpts. Private repository content can be included.
+Review the proposed checks before saving.</p>
 <div class="model-field"><label for="ai-provider">AI provider</label>
 <select id="ai-provider" required></select></div>
 <label>Exact model ID<input id="ai-model" required maxlength="200" spellcheck="false"
@@ -503,7 +510,7 @@ I authorize sharing this saved analysis with the selected AI provider.</label>
 <p id="source-summary"></p><ul id="source-files"></ul><ul id="source-warnings"></ul>
 <div id="source-evidence"></div>
 
-<h4>Review generated checks</h4>
+<h4 id="review-proposals-heading" tabindex="-1">Review generated checks</h4>
 <p class="account-note">Select checks below and save a reviewed plan. Open Run &amp; evidence
 to execute a supported saved plan with your assigned worker.</p>
 <form id="compile-form"><div id="source-proposals"></div>
@@ -546,6 +553,6 @@ not proven defects or fixes.</p>
 <p id="comparison-status" role="status" aria-live="polite"></p>
 <section id="execution-comparison" aria-label="Saved execution comparison"></section></section>
 <div id="execution-result"></div>
-</section></section></section></main>
+</section></div></section></section></main>
 <script src="/assets/account.js" defer></script></body></html>"""
     )
