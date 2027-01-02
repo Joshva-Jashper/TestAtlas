@@ -929,6 +929,9 @@ def test_late_job_page_cannot_restore_closed_or_replaced_workspace(account_brows
     page.get_by_role("button", name="Load older jobs", exact=True).click()
     expect(page.locator("#execution-workspace")).to_have_attribute("data-page-held", "true")
     if action == "switch_plan":
+        page.get_by_role("navigation", name="Repository workflow").get_by_role(
+            "button", name="Repositories", exact=True
+        ).click()
         page.locator('#personal-plans li[data-run-id="' + str(other.run_id) + '"]').get_by_role(
             "button", name="Execution", exact=True
         ).click()
@@ -2131,6 +2134,9 @@ def test_old_plan_response_cannot_replace_a_new_selection(account_browser):
         "button", name="Inspect plan", exact=True
     ).click()
     expect(page.locator("#plan-inspection")).to_have_attribute("data-response-held", "true")
+    page.get_by_role("navigation", name="Repository workflow").get_by_role(
+        "button", name="Repositories", exact=True
+    ).click()
     page.locator('#personal-plans li[data-run-id="' + str(other.run_id) + '"]').get_by_role(
         "button", name="Inspect plan", exact=True
     ).click()
@@ -2382,9 +2388,7 @@ def test_workspace_motion_respects_preference_and_explains_analysis(account_brow
         )
     page.get_by_role("button", name="Review source", exact=True).click()
     expect(page.get_by_text("Source review, then optional AI", exact=True)).to_be_visible()
-    expect(page.locator("#ai-proposal-form legend")).to_have_text(
-        "Generate test proposals · Your model, your key"
-    )
+    expect(page.locator("#ai-proposal-form legend")).to_have_text("Connect your model")
     page.set_viewport_size({"width": 320, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
@@ -2400,6 +2404,15 @@ def test_empty_repository_library_is_explicit_and_cleared_on_signout(account_bro
     expect(page.locator("#plans-empty")).to_be_visible()
     expect(page.locator("#personal-plans li")).to_have_count(0)
     expect(page.locator("#personal-plans")).not_to_have_attribute("aria-busy", "true")
+    nav = page.get_by_role("navigation", name="Repository workflow")
+    nav.get_by_role("button", name="Model & API key", exact=True).click()
+    expect(page.locator("#model-start")).to_be_visible()
+    expect(page.locator("#model-start-heading")).to_be_focused()
+    expect(page.locator("#metric-plans")).to_have_text("0")
+    expect(page.locator("#metric-checks")).to_have_text("—")
+    page.locator("#model-connect-repository").click()
+    expect(page.locator("#model-start")).to_be_hidden()
+    expect(page.get_by_label("GitHub repository URL", exact=True)).to_be_focused()
     page.get_by_role("button", name="Sign out", exact=True).click()
     expect(page.locator("#plans-empty")).to_be_hidden()
 
@@ -2442,6 +2455,12 @@ def test_workflow_navigation_exposes_model_inputs_module_map_and_execution(accou
     attempts = state["seed_history_fixture"](count=2)
     login(page, base)
     nav = page.get_by_role("navigation", name="Repository workflow")
+    expect(page.locator("#metric-modules")).to_have_text("9")
+    expect(page.locator("#metric-checks")).to_have_text("3")
+    nav.get_by_role("button", name="Model & API key", exact=True).click()
+    expect(page.locator("#model-settings-heading")).to_be_focused()
+    expect(page.get_by_label("Provider API key", exact=True)).to_be_visible()
+    expect(page.locator("#ai-key")).to_be_disabled()
     nav.get_by_role("button", name="Module map", exact=True).click()
     expect(page.locator("#plan-inspection")).to_be_visible()
     expect(page.locator(".module-map svg")).to_have_attribute("role", "img")
@@ -2470,6 +2489,11 @@ def test_workflow_navigation_exposes_model_inputs_module_map_and_execution(accou
     expect(page.locator("#execution-status")).not_to_be_empty()
     page.get_by_role("button", name="Open attempt " + str(attempts[-1]), exact=True).click()
     expect(page.locator(".outcome-chart dd")).to_have_text(["0", "3", "0"])
+    nav.get_by_role("button", name="Evidence storage", exact=True).click()
+    expect(page.locator("#execution-workspace")).to_be_hidden()
+    expect(page.locator("#personal-storage")).to_have_attribute("open", "")
+    expect(page.locator("#personal-storage>summary")).to_be_focused()
+    expect(page.locator("#ai-key")).to_have_value("")
     page.set_viewport_size({"width": 320, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     nav.get_by_role("button", name="Repositories", exact=True).click()
@@ -2477,3 +2501,41 @@ def test_workflow_navigation_exposes_model_inputs_module_map_and_execution(accou
     expect(page.locator("#plan-form")).to_be_visible()
     page.get_by_role("button", name="Sign out", exact=True).click()
     expect(page.locator("[data-workflow=design]")).to_be_disabled()
+
+
+def test_sidebar_model_setup_stays_visible_when_providers_fail(account_browser):
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    page, base, _, _, _ = account_browser
+    page.route("**/api/v2/source-providers", lambda route: route.fulfill(status=503, json={}))
+    login(page, base)
+    nav = page.get_by_role("navigation", name="Repository workflow")
+    nav.get_by_role("button", name="Model & API key", exact=True).click()
+    expect(page.locator("#source-status")).to_contain_text("Source review unavailable")
+    expect(page.get_by_label("Provider API key", exact=True)).to_be_visible()
+    expect(page.locator("#ai-key")).to_be_disabled()
+    expect(page.locator("#ai-setup-note")).to_contain_text("Model providers are unavailable")
+    output = os.environ.get("TESTATLAS_DESIGN_OUTPUT")
+    for width in (1440, 768, 320):
+        page.set_viewport_size({"width": width, "height": 1000})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        if width == 1440:
+            sidebar = page.locator(".workspace-sidebar").bounding_box()
+            content = page.locator("#source-review").bounding_box()
+            assert sidebar["x"] + sidebar["width"] <= content["x"]
+            assert page.locator("#workspace-heading").bounding_box()["x"] >= content["x"]
+        if output:
+            Path(output).mkdir(parents=True, exist_ok=True)
+            page.evaluate("window.scrollTo(0, 0)")
+            page.screenshot(path=str(Path(output) / f"sidebar-model-{width}.png"), full_page=True)
+    page.emulate_media(reduced_motion="reduce")
+    assert (
+        page.locator(".workspace-sidebar").evaluate(
+            "element => getComputedStyle(element).animationName"
+        )
+        == "none"
+    )
+    nav.get_by_role("button", name="Repositories", exact=True).click()
+    expect(page.locator("#plan-form")).to_be_visible()

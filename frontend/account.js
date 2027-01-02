@@ -42,6 +42,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let workflowPlan = null;
 function setWorkflowView(view) {
   $('personal-workspace').dataset.view = view;
+  $('model-start').hidden = view !== 'model' || Boolean(workflowPlan);
   for (const button of document.querySelectorAll('[data-workflow]')) {
     if (button.dataset.workflow === view) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
@@ -49,11 +50,15 @@ function setWorkflowView(view) {
 }
 function updateWorkflowNavigation() {
   for (const button of document.querySelectorAll('[data-workflow]')) {
-    button.disabled = button.dataset.workflow !== 'library' && !workflowPlan;
+    button.disabled = !['library', 'model', 'storage'].includes(button.dataset.workflow) && !workflowPlan;
   }
   $('workflow-context').textContent = workflowPlan ?
-    'Selected: ' + workflowPlan.inventory.repository + ' · commit ' + workflowPlan.inventory.commit_sha.slice(0, 7) + ' · plan ' + workflowPlan.run_id.slice(0, 8) + ' · Choose a step above.' :
-    'Connect a repository to begin. Saved plans unlock the module map, test generation and execution views.';
+    workflowPlan.inventory.repository + ' · commit ' + workflowPlan.inventory.commit_sha.slice(0, 7) + ' · plan ' + workflowPlan.run_id.slice(0, 8) :
+    'No repository selected.';
+  $('metric-plans').textContent = String($('personal-plans').children.length);
+  $('metric-modules').textContent = workflowPlan ? String(workflowPlan.inventory.modules.length) : '—';
+  $('metric-checks').textContent = workflowPlan ? String(workflowPlan.tests.length) : '—';
+  $('selection-status').textContent = workflowPlan ? 'Plan selected · choose your next step' : 'Connect your first repository';
   for (const card of document.querySelectorAll('#personal-plans>li')) {
     card.dataset.selected = String(card.dataset.runId === workflowPlan?.run_id);
   }
@@ -66,13 +71,24 @@ for (const button of document.querySelectorAll('[data-workflow]')) {
     if (view === 'library') {
       closeReview(); closeExecution(); closePlanInspection(false); setWorkflowView('library');
       $('workspace-heading').focus();
+    } else if (view === 'storage') {
+      closeReview(); closeExecution(); closePlanInspection(false); setWorkflowView('storage');
+      $('personal-storage').open = true;
+      $('personal-storage').querySelector('summary').focus();
+    } else if (view === 'model' && !workflowPlan) {
+      closeReview(); closeExecution(); closePlanInspection(false); setWorkflowView('model');
+      $('model-start-heading').focus();
     } else if (workflowPlan) {
       if (view === 'modules') void openPlanInspection(workflowPlan.run_id);
+      if (view === 'model') void openReview(workflowPlan, 'model');
       if (view === 'design') void openReview(workflowPlan);
       if (view === 'execution') void openExecution(workflowPlan);
     }
   });
 }
+$('model-connect-repository').addEventListener('click', () => {
+  setWorkflowView('library'); $('plan-form').elements.repository_url.focus();
+});
 
 async function boundedFetch(input, options = {}) {
   const controller = new AbortController();
@@ -109,6 +125,7 @@ function clearWorkspace() {
   $('refresh-storage').disabled = false;
   $('plan-form').reset(); privateIntakeMode(); clearPrivateAccess('private-plan-access');
   $('personal-plans').replaceChildren();
+  updateWorkflowNavigation();
   $('personal-plans').removeAttribute('aria-busy'); $('plans-empty').hidden = true;
   $('personal-workspace').hidden = true;
   $('account-forms').hidden = false;
@@ -385,7 +402,10 @@ function closeReview() {
   $('source-summary').textContent = ''; sourceStatus('');
 }
 function compilationControls() {
-  $('ai-setup-note').textContent = revision ? 'Choose your provider and exact model ID, enter its API key, then authorize sharing the saved analysis. Review generated proposals below.' : 'Analyze pinned source first to enable the model and API-key inputs. This step does not call an AI model.';
+  $('ai-setup-note').textContent = !config.plan_creation_enabled ?
+    'Test generation is disabled by the workspace operator. Saved reviews remain available.' :
+    !sourceProviders.length ? 'Model providers are unavailable. Reload the saved review to try again.' :
+    revision ? 'Choose your provider and exact model ID, enter its API key, then authorize sharing the saved analysis. Review generated proposals below.' : 'Analyze pinned source first to enable the model and API-key inputs. This step does not call an AI model.';
   const count = document.querySelectorAll('#source-proposals input:checked').length;
   $('compile-source').disabled = sourceBusy || !revision || !config.plan_creation_enabled ||
     !count || count > 25 || !$('source-reviewed').checked;
@@ -444,10 +464,13 @@ function renderReview(data) {
   sourceStatus(preview.cases.some(item => item.supported) ?
     'Select up to 25 supported checks, then confirm your review.' : 'No supported checks. These observations need manual test design.');
 }
-async function openReview(plan) {
-  closePlanInspection(false); setWorkflowView('design'); closeExecution();
+async function openReview(plan, view = 'design') {
+  closePlanInspection(false); setWorkflowView(view); closeExecution();
   closeReview(); reviewPlan = plan; reviewRun = plan.run_id; $('source-review').hidden = false;
-  $('source-heading').focus();
+  $('ai-proposal-form').hidden = false;
+  $('source-heading').textContent = view === 'model' ? 'Connect your AI model' : 'Generate tests from source';
+  compilationControls();
+  (view === 'model' ? $('model-settings-heading') : $('source-heading')).focus();
   const stamp = generation, sequence = reviewSequence;
   const isPrivate = plan.repository_access === 'private';
   $('private-review-access').hidden = !isPrivate;
@@ -468,7 +491,6 @@ async function openReview(plan) {
         const option = document.createElement('option'); option.value = item.id;
         option.textContent = item.id; $('ai-provider').append(option);
       }
-      $('ai-proposal-form').hidden = !sourceProviders.length;
       providerFormat(); compilationControls();
     }
   } catch { if (currentReview(stamp, sequence)) sourceStatus('Source review unavailable. Reload or analyze again.'); }
